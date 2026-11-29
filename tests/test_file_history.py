@@ -86,6 +86,51 @@ class FileHistoryTests(TestCase):
         self.assertEqual(other.get(f'/inputs/{self.recent.pk}/').status_code, 404)
         self.assertNotContains(other.get('/inputs/'), 'today.txt')
 
+    def test_owner_can_download_standalone_and_conversation_inputs_unchanged(self):
+        standalone = ChatInput.objects.create(
+            owner=self.owner, name='standalone report.csv', media_type='text/plain',
+            payload=b'col\nexact bytes\x00',
+        )
+
+        for item in (standalone, self.recent):
+            with self.subTest(name=item.name):
+                response = self.client.get(f'/inputs/{item.pk}/download/')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, bytes(item.payload))
+                self.assertIn(item.name, response['Content-Disposition'])
+                self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+                self.assertEqual(FileAccessAudit.objects.filter(action='download', file_id=item.pk).count(), 0)
+
+    def test_download_rejects_foreign_owner_and_mismatched_conversation_owner(self):
+        foreign_conversation = Conversation.objects.create(owner=self.other, title='Foreign chat')
+        foreign_message = Message.objects.create(conversation=foreign_conversation, role='user', content='Other')
+        mismatched = ChatInput.objects.create(
+            owner=self.owner, message=foreign_message, name='mismatched.txt',
+            media_type='text/plain', payload=b'private',
+        )
+
+        self.assertEqual(self.client.get(f'/inputs/{self.other_file.pk}/download/').status_code, 404)
+        self.assertEqual(self.client.get(f'/inputs/{mismatched.pk}/download/').status_code, 404)
+
+    def test_input_download_keeps_login_redirect(self):
+        standalone = ChatInput.objects.create(owner=self.owner, name='standalone.txt', payload=b'x')
+        response = Client().get(f'/inputs/{standalone.pk}/download/')
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/login/', response['Location'])
+
+    def test_privileged_owner_download_keeps_existing_audit_record(self):
+        item = ChatInput.objects.create(owner=self.admin, name='admin-owned.txt', payload=b'audited')
+        admin_client = Client()
+        admin_client.force_login(self.admin)
+
+        response = admin_client.get(f'/inputs/{item.pk}/download/')
+
+        self.assertEqual(response.content, b'audited')
+        self.assertTrue(FileAccessAudit.objects.filter(
+            actor=self.admin, owner=self.admin, action='download',
+            file_kind='input', file_id=item.pk, file_name=item.name,
+        ).exists())
+
     def test_conversation_files_use_grouped_tables_and_keep_move_actions(self):
         page = self.client.get(f'/chat/{self.conversation.pk}/files/')
         self.assertContains(page, '<table', html=False)

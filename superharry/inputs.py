@@ -1,5 +1,6 @@
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.utils.http import content_disposition_header
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,7 +15,12 @@ from .file_history import audit_entries, delete_inputs
 @login_required
 @require_GET
 def download(request, pk):
-    item = get_object_or_404(ChatInput, pk=pk, owner=request.user, message__conversation__owner=request.user)
+    item = get_object_or_404(
+        ChatInput.objects.filter(owner=request.user).filter(
+            Q(message__isnull=True) | Q(message__conversation__owner=request.user)
+        ),
+        pk=pk,
+    )
     audit_entries(request.user, "download", [item])
     return HttpResponse(bytes(item.payload), content_type="application/octet-stream", headers={
         "Content-Disposition": content_disposition_header(True, item.name),
