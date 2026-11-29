@@ -3,7 +3,7 @@ const input = document.querySelector("#message");
 const statusMessage = document.querySelector("#chat-status");
 const historyLink = document.querySelector("#chat-history");
 const messages = document.querySelector("#messages");
-const selectedSkill = document.querySelector("#selected-skill");
+const skillMenuSearch = document.querySelector("#skill-menu-search");
 const conversationModel = document.querySelector("#conversation-model");
 const selectedModelLabel = document.querySelector("#selected-model-label");
 const reasoningControl = document.querySelector("#reasoning-effort");
@@ -149,11 +149,19 @@ conversationModel?.addEventListener("change", async () => {
   event.textContent = `Model changed to ${conversationModel.selectedOptions[0].textContent}.`;
   events.append(event);
 });
-selectedSkill?.addEventListener("input", () => {
-  document.querySelector("#selected-skill-label").textContent = selectedSkill.value ? `Skill: ${selectedSkill.value}` : "";
-});
-selectedSkill?.addEventListener("change", () => {
-  selectedSkill.closest("details")?.removeAttribute("open");
+skillMenuSearch?.addEventListener("change", () => {
+  const name = skillMenuSearch.value.trim().replace(/^\//, "");
+  const input = document.querySelector("#message");
+  const names = Array.from(document.querySelectorAll("#available-skills option"), option => option.value);
+  if (!name || !names.some(available => available.toLowerCase() === name.toLowerCase())) return;
+  const mention = `/${name} `;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  input.setRangeText(mention, start, end, "end");
+  input.dispatchEvent(new Event("input", {bubbles: true}));
+  input.focus();
+  skillMenuSearch.value = "";
+  skillMenuSearch.closest("details")?.removeAttribute("open");
 });
 
 const highlights = document.querySelector("#message-highlights");

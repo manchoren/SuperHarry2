@@ -40,7 +40,7 @@
         <strong class="sh-message-label">{% if message.role == "user" %}You{% else %}Assistant{% endif %}</strong>
         {% if message.role == "user" %}{% include 'includes/avatar.html' %}{% endif %}
       </header>
-      {% if message.selected_skills %}
+      {% if message.selected_skills or message.selected_skill %}
         <p class="message-skill-mentions"><span>Skills:</span>
           {% for skill_name in message.selected_skills %}
             {% if skill_name|lower in available_skill_names %}<span class="skill-mention" title="Available skill: /{{ skill_name }}">/{{ skill_name }}</span>
@@ -137,13 +137,12 @@
     </details>
     <details class="composer-popover sh-disclosure">
       <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> Skills</summary>
-      <div class="composer-panel sh-popover"><label for="selected-skill">Skill (optional)</label>
-        <input id="selected-skill" name="selected_skill" list="available-skills" autocomplete="off" placeholder="Search skills">
+      <div class="composer-panel sh-popover"><label for="skill-menu-search">Insert skill mention</label>
+        <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="Search skills">
         <datalist id="available-skills">{% for item in available_skills %}<option value="{{ item.name }}" label="{{ item.purpose }}">{% endfor %}</datalist>
-        <small>Use <code>/summarize</code> followed by text for a quick summary.</small>
+        <small>Select a skill to insert its editable <code>/name</code> mention.</small>
       </div>
     </details>
-    <span id="selected-skill-label" class="selected-skill-label sh-muted" aria-live="polite"></span>
     <details class="composer-popover model-controls sh-disclosure">
       <summary class="sh-button sh-button-quiet"><span>Model</span><span id="selected-model-label">{{ model_selection_label }}</span></summary>
       <div class="composer-panel sh-popover model-controls-panel">

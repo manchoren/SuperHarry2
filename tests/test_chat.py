@@ -130,7 +130,7 @@ class ChatTests(TestCase):
             self.assertEqual(self.client.post('/chat/send/', {'message': 'test', 'attachment': SimpleUploadedFile('large.txt', b'1234')}).status_code, 400)
         self.assertFalse(ChatInput.objects.exists())
 
-    def test_selected_skill_is_sent_with_the_message(self):
+    def test_legacy_selected_skill_is_sent_with_the_message(self):
         page = self.client.get('/')
         self.assertContains(page, 'value="summarize"')
         self.assertEqual(len(self.requests), 0)
@@ -140,6 +140,18 @@ class ChatTests(TestCase):
         self.assertIn('Use it for this request', self.requests[-1][2]['messages'][1]['content'])
         self.assertContains(self.client.get(response['Location']), '/summarize')
         self.assertEqual(self.client.post('/chat/send/', {'message': 'Help', 'selected_skill': 'missing'}).status_code, 400)
+
+    def test_contextual_skill_mentions_are_requests_without_legacy_selector(self):
+        response = self.client.post('/chat/send/', {'message': '/summarize please summarize this'})
+        self.assertEqual(response.status_code, 200)
+        list(response.streaming_content)
+        self.assertIn('does not by itself authorize or trigger code execution', self.requests[-1][2]['messages'][1]['content'])
+
+    def test_chat_renders_skill_insertion_menu_without_separate_selection(self):
+        page = self.client.get('/')
+        self.assertContains(page, 'id="skill-menu-search"')
+        self.assertNotContains(page, 'id="selected-skill"')
+        self.assertNotContains(page, 'id="selected-skill-label"')
 
     def test_playwright_run_waits_for_owner_approval_and_revokes_consent_on_cancel(self):
         from superharry.models import SkillOutbox, SkillRun
@@ -447,7 +459,7 @@ class ChatTests(TestCase):
         self.assertTrue(descriptions[0]["available"])
         self.assertIn("instructions", descriptions[0])
         self.assertFalse(descriptions[1]["available"])
-        self.assertIn("does not by itself authorize or trigger execution", mention_context)
+        self.assertIn("does not by itself authorize or trigger code execution", mention_context)
         self.assertEqual(SkillRun.objects.count(), 0)
 
         history = self.client.get(response["Location"])
