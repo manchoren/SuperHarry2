@@ -100,17 +100,64 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             page.wait_for_function("document.querySelector('#preview-image').naturalWidth === 32")
             page.get_by_role("button", name="Close preview").click()
             page.locator('summary[aria-label="Attach files"]').click()
-            assert page.get_by_text("Image understanding and image generation require a separate compatible capability.", exact=False).is_visible()
+            attachment_panel = page.locator(".chat-attachment-panel")
+            assert attachment_panel.is_visible()
+            assert page.get_by_text("Files are saved with this conversation", exact=False).count() == 0
+            assert attachment_panel.get_by_text("Drop files here or", exact=False).is_visible()
+            assert attachment_panel.get_by_text("browse", exact=True).is_visible()
+            browse_files = attachment_panel.locator(".filepond--browser")
+            attach_summary = page.locator('summary[aria-label="Attach files"]')
+            attach_summary.focus()
+            page.keyboard.press("Enter")
+            assert attachment_panel.is_hidden()
+            page.keyboard.press("Enter")
+            assert attachment_panel.is_visible()
+            page.keyboard.press("Tab")
+            assert page.evaluate("document.activeElement === document.querySelector('.filepond--browser')")
+            assert browse_files.evaluate("element => element.matches(':focus-visible')")
             page.locator('input[type="file"]').first.set_input_files([
                 {"name": "local.pdf", "mimeType": "application/pdf", "buffer": document.getvalue()},
                 {"name": "local.csv", "mimeType": "text/csv", "buffer": b"a,b\n1,2"},
             ])
             page.wait_for_function("window.chatFilePond && window.chatFilePond.getFiles().length === 2")
+            page.locator(".chat-attachment-panel .filepond--item").nth(1).wait_for()
+            file_names = page.locator(".chat-attachment-panel .filepond--file-info-main")
+            assert sorted(file_names.all_text_contents()) == ["local.csv", "local.pdf"]
+            assert page.locator(".chat-attachment-panel .filepond--file-info-sub").count() == 2
+            remove_file = page.locator(".chat-attachment-panel .filepond--action-remove-item").first
+            assert attachment_panel.get_by_role("button", name="Remove").count() == 2
+            page.wait_for_function("getComputedStyle(document.querySelector('.filepond--action-remove-item')).pointerEvents !== 'none'")
+            remove_file.focus()
+            assert page.evaluate("document.activeElement === document.querySelector('.filepond--action-remove-item')")
+            assert remove_file.evaluate("element => element.matches(':focus-visible')")
+            page.keyboard.press("Enter")
+            page.wait_for_function("window.chatFilePond.getFiles().length === 1")
+            page.locator('input[type="file"]').first.set_input_files(
+                {"name": "local.pdf", "mimeType": "application/pdf", "buffer": document.getvalue()}
+            )
+            page.wait_for_function("window.chatFilePond.getFiles().length === 2")
             page.locator("#file-preview").wait_for(state="visible")
+            for value, expected_theme in (("0", "light"), ("2", "dark")):
+                page.locator("[data-theme-select]").evaluate(
+                    "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+                    value,
+                )
+                assert page.locator("html").get_attribute("data-theme") == expected_theme
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                assert page.locator(".chat-attachment-panel .filepond--file").first.evaluate(
+                    "element => getComputedStyle(element).color === getComputedStyle(document.querySelector('#composer')).color"
+                )
             page.set_viewport_size({"width": 390, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert attachment_panel.evaluate("element => element.getBoundingClientRect().right <= window.innerWidth")
+            assert attachment_panel.evaluate("element => element.getBoundingClientRect().height <= window.innerHeight * 0.42 + 1")
             assert page.get_by_role("button", name="Close preview").is_visible()
             page.get_by_role("button", name="Close preview").click()
             assert page.locator("#file-preview").is_hidden()
+            page.evaluate("window.scrollTo(0, 0)")
+            assert page.locator(".chat-heading h1").evaluate(
+                "element => { const box = element.getBoundingClientRect(); const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return hit === element || element.contains(hit); }"
+            )
             page.get_by_label("Message", exact=True).fill("Save both files")
             page.get_by_role("button", name="Send", exact=True).click()
             page.get_by_text("Download local.pdf").wait_for()

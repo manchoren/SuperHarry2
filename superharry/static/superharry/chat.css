@@ -130,6 +130,22 @@ pre { overflow-x: auto; }
 .composer-popover { position: relative; }
 .composer-panel { position: absolute; bottom: 100%; left: 0; z-index: 4; width: min(25rem, 70vw); padding: 1rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--surface); box-shadow: var(--shadow); }
 .composer-panel label, .composer-panel small { display: block; }
+.chat-attachment-panel { width: min(26rem, calc(100vw - 5rem)); max-height: min(42vh, 20rem); overflow-y: auto; padding: .8rem; }
+.chat-attachment-panel > label { margin-bottom: .4rem; }
+#composer .chat-attachment-panel input[type=file] { min-height: 0; padding: 0; border: 0; background: transparent; }
+.chat-attachment-panel .filepond--root { max-width: 100%; margin: .25rem 0 0; color: var(--text); font: inherit; }
+.chat-attachment-panel .filepond--root:has(.filepond--browser:focus-visible) .filepond--drop-label { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: .4rem; }
+.chat-attachment-panel .filepond--panel-root { background-color: var(--bg); }
+.chat-attachment-panel .filepond--drop-label { color: var(--muted); }
+.chat-attachment-panel .filepond--drop-label label { min-height: 4.25rem; padding: .8rem; cursor: pointer; }
+.chat-attachment-panel .filepond--label-action { color: var(--accent); text-decoration-color: currentColor; }
+.chat-attachment-panel .filepond--item-panel { background-color: var(--accent-soft); }
+.chat-attachment-panel .filepond--file { color: var(--text); }
+.chat-attachment-panel .filepond--file-info .filepond--file-info-sub,
+.chat-attachment-panel .filepond--file-status { color: var(--muted); }
+#composer .chat-attachment-panel .filepond--file-action-button { justify-self: auto; min-width: 1.75rem; min-height: 1.75rem; width: 1.75rem; height: 1.75rem; margin: 0; padding: .25rem; border: 1px solid var(--line); border-radius: .4rem; color: var(--text); background: var(--surface); box-shadow: none; }
+#composer .chat-attachment-panel .filepond--file-action-button:hover { color: var(--text); background: var(--accent-soft); }
+#composer .chat-attachment-panel .filepond--file-action-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .composer-model { margin-left: auto; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
 .composer-active-model { display: flex; justify-content: flex-end; align-items: baseline; gap: .45rem; min-width: 0; color: var(--muted); font-size: .8rem; }
 .composer-active-model-label { flex: none; }

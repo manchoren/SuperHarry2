@@ -102,6 +102,10 @@ next.addEventListener("click", () => { if (pdf && currentPage < pdf.numPages) { 
 document.querySelectorAll(".preview-file").forEach((button) => button.addEventListener("click", () => showFile(button.dataset.name, null, button.dataset.url)));
 
 if (window.FilePond && FilePond.supported()) {
-  window.chatFilePond = FilePond.create(document.querySelector("#attachment"), {allowMultiple: true, allowProcess: false});
+  window.chatFilePond = FilePond.create(document.querySelector("#attachment"), {
+    allowMultiple: true,
+    allowProcess: false,
+    labelIdle: 'Drop files here or <span class="filepond--label-action">browse</span>',
+  });
   window.chatFilePond.on("addfile", (error, item) => { if (!error) showFile(item.filename, item.file); });
 }
