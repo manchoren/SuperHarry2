@@ -221,7 +221,7 @@ try:
         assert required_change.is_checked()
         page.get_by_role("button", name="Create account").click()
         assert page.get_by_role("heading", name="Account details").is_visible()
-        assert page.get_by_text("created-in-browser").is_visible()
+        assert page.get_by_role("definition").filter(has_text="created-in-browser").is_visible()
         created_account_url = page.url
         assert page.get_by_text("synthetic-browser-created-account-password").count() == 0
         page.get_by_role("link", name="Edit account").click()
