@@ -123,10 +123,15 @@ document.querySelectorAll(".chat-attachment-image[data-source], .chat-attachment
 window.addEventListener("pagehide", () => attachmentUrls.forEach((url) => URL.revokeObjectURL(url)), {once: true});
 
 if (window.FilePond && FilePond.supported()) {
+  const attachmentPicker = document.querySelector("#attachment")?.closest("details");
   window.chatFilePond = FilePond.create(document.querySelector("#attachment"), {
     allowMultiple: true,
     allowProcess: false,
     labelIdle: 'Drop files here or <span class="filepond--label-action">browse</span>',
   });
-  window.chatFilePond.on("addfile", (error, item) => { if (!error) showFile(item.filename, item.file); });
+  window.chatFilePond.on("addfile", (error, item) => {
+    if (error) return;
+    if (attachmentPicker) attachmentPicker.open = false;
+    showFile(item.filename, item.file);
+  });
 }

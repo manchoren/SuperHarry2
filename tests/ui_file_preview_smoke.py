@@ -139,6 +139,11 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
                 {"name": "local.csv", "mimeType": "text/csv", "buffer": b"a,b\n1,2"},
             ])
             page.wait_for_function("window.chatFilePond && window.chatFilePond.getFiles().length === 2")
+            page.wait_for_function("!document.querySelector('#attachment').closest('details').open")
+            assert attachment_panel.is_hidden()
+            page.get_by_role("button", name="Close preview").click()
+            attach_summary.click()
+            assert attachment_panel.is_visible()
             page.locator(".chat-attachment-panel .filepond--item").nth(1).wait_for()
             file_names = page.locator(".chat-attachment-panel .filepond--file-info-main")
             assert sorted(file_names.all_text_contents()) == ["local.csv", "local.pdf"]
@@ -147,6 +152,8 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             assert attachment_panel.get_by_role("button", name="Remove").count() == 2
             page.wait_for_function("getComputedStyle(document.querySelector('.filepond--action-remove-item')).pointerEvents !== 'none'")
             remove_file.focus()
+            page.keyboard.press("Tab")
+            page.keyboard.press("Shift+Tab")
             assert page.evaluate("document.activeElement === document.querySelector('.filepond--action-remove-item')")
             assert remove_file.evaluate("element => element.matches(':focus-visible')")
             page.keyboard.press("Enter")
@@ -155,7 +162,11 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
                 {"name": "local.pdf", "mimeType": "application/pdf", "buffer": document.getvalue()}
             )
             page.wait_for_function("window.chatFilePond.getFiles().length === 2")
+            page.wait_for_function("!document.querySelector('#attachment').closest('details').open")
             page.locator("#file-preview").wait_for(state="visible")
+            page.get_by_role("button", name="Close preview").click()
+            attach_summary.click()
+            assert attachment_panel.is_visible()
             for value, expected_theme in (("0", "light"), ("2", "dark")):
                 page.locator("[data-theme-select]").evaluate(
                     "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
@@ -170,8 +181,6 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert attachment_panel.evaluate("element => element.getBoundingClientRect().right <= window.innerWidth")
             assert attachment_panel.evaluate("element => element.getBoundingClientRect().height <= window.innerHeight * 0.42 + 1")
-            assert page.get_by_role("button", name="Close preview").is_visible()
-            page.get_by_role("button", name="Close preview").click()
             assert page.locator("#file-preview").is_hidden()
             page.evaluate("window.scrollTo(0, 0)")
             assert page.locator(".chat-heading h1").evaluate(
