@@ -149,7 +149,18 @@ with sync_playwright() as playwright:
     assert page.get_by_role("heading", name=f"Scheduled task #{scheduled.pk}").is_visible()
     breadcrumb = page.get_by_role("navigation", name="Breadcrumb")
     assert breadcrumb.get_by_role("link", name="Schedules").is_visible()
-    assert breadcrumb.get_by_role("link", name="Back").get_attribute("href") == "/schedules/?origin=schedules"
+    back_link = breadcrumb.get_by_role("link", name="Back")
+    assert back_link.get_attribute("href") == "/schedules/?origin=schedules"
+    theme = page.locator("[data-theme-select]")
+    for value, expected in (("2", "dark"), ("0", "light")):
+        theme.evaluate(
+            "(element, selected) => { element.value = selected; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+            value,
+        )
+        assert page.locator("html").get_attribute("data-theme") == expected
+    back_link.focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.matches(':focus-visible')")
     prompt_detail = page.locator(".schedule-prompt-full")
     assert prompt_detail.is_visible()
     assert prompt_detail.text_content() == prompt
