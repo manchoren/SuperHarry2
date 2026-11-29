@@ -5,6 +5,7 @@ from django.contrib.sessions.models import Session
 from django.db import DatabaseError, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -158,14 +159,18 @@ def delete_account(request, pk):
         return render(
             request,
             "accounts/delete.html",
-            {"account": account, "consequences": _consequences(account)},
+            {"account": account, "consequences": _consequences(account),
+             "context_back_url": reverse("account-detail", args=(account.pk,)),
+             "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")}, {"label": account.username, "url": reverse("account-detail", args=(account.pk,))}, {"label": "Delete", "url": ""}]},
         )
     if request.POST.get("confirmation", "") != account.get_username():
         form_error = "Type the account username exactly to confirm deletion."
         return render(
             request,
             "accounts/delete.html",
-            {"account": account, "consequences": _consequences(account), "form_error": form_error},
+            {"account": account, "consequences": _consequences(account), "form_error": form_error,
+             "context_back_url": reverse("account-detail", args=(account.pk,)),
+             "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")}, {"label": account.username, "url": reverse("account-detail", args=(account.pk,))}, {"label": "Delete", "url": ""}]},
             status=400,
         )
 

@@ -72,6 +72,16 @@ class FileHistoryTests(TestCase):
         self.assertContains(admin_detail, 'other-owner')
         self.assertNotContains(admin_detail, 'other-secret')
 
+    def test_file_detail_context_navigation_uses_validated_internal_origins(self):
+        detail = self.client.get(f'/files/input/{self.recent.pk}/?origin=files')
+        self.assertContains(detail, 'href="/files/?origin=files"')
+        self.assertNotContains(detail, 'aria-label="Folder sections"')
+        invalid = self.client.get(f'/files/input/{self.recent.pk}/?origin=conversation-999')
+        self.assertContains(invalid, 'href="/files/"')
+        self.assertNotContains(invalid, 'https://evil.example')
+        deletion = self.client.get(f'/files/delete/?kind=input&id={self.recent.pk}&origin=files')
+        self.assertContains(deletion, f'href="/files/input/{self.recent.pk}/?origin=files"')
+
     def test_input_listing_and_details_remain_owner_scoped(self):
         listing = self.client.get('/inputs/')
         self.assertContains(listing, '<table', html=False)

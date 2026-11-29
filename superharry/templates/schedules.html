@@ -7,6 +7,7 @@
 {% endblock %}
 {% block ui_content %}
   <section class="schedule-page">
+  {% include 'includes/contextual_navigation.html' with back_url='/' breadcrumbs=context_breadcrumbs %}
   <header class="sh-heading schedule-page-heading">
     <div>
       <h1>Schedules</h1>
@@ -49,7 +50,7 @@
               {% if schedule.latest_outcome == "needs_user_input" %}Needs user input{% else %}{{ schedule.latest_outcome|default:"No result yet" }}{% endif %}
             </td>
             <td data-label="Details" class="schedule-detail-cell">
-              <a class="sh-button sh-button-secondary" href="{% url 'schedule-detail' schedule.pk %}" aria-label="View details for scheduled task #{{ schedule.pk }}">View details</a>
+              <a class="sh-button sh-button-secondary" href="{% url 'schedule-detail' schedule.pk %}?origin=schedules" aria-label="View details for scheduled task #{{ schedule.pk }}">View details</a>
             </td>
           </tr>
         {% endfor %}

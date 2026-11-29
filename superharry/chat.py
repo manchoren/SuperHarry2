@@ -568,7 +568,8 @@ def schedule_menu(request):
         routes = available_routes()
     except GatewayFailure:
         routes = []
-    return render(request, "schedules.html", {"schedules": schedules, "routes": routes})
+    return render(request, "schedules.html", {"schedules": schedules, "routes": routes,
+                   "context_breadcrumbs": [{"label": "Schedules", "url": ""}]})
 
 
 @never_cache
@@ -590,10 +591,22 @@ def schedule_detail(request, schedule_id):
     except GatewayFailure:
         routes = []
     latest_occurrence = schedule.occurrences.select_related("reply").order_by("-due_at", "-pk").first()
+    back_url = reverse("schedules")
+    breadcrumbs = [{"label": "Schedules", "url": back_url}, {"label": f"Scheduled task #{schedule.pk}", "url": ""}]
+    if request.GET.get("origin") == "schedules":
+        back_url += "?origin=schedules"
+    elif request.GET.get("origin") == "schedule-detail" and request.GET.get("id", "").isdigit():
+        previous = get_object_or_404(Schedule, pk=int(request.GET["id"]), owner=request.user)
+        back_url = reverse("schedule-detail", args=(previous.pk,))
+        breadcrumbs.insert(1, {"label": f"Scheduled task #{previous.pk}", "url": back_url})
+        breadcrumbs[-1]["label"] = f"Scheduled task #{schedule.pk}"
     return render(
         request,
         "schedule_detail.html",
-        {"schedule": schedule, "routes": routes, "latest_occurrence": latest_occurrence},
+        {"schedule": schedule, "routes": routes, "latest_occurrence": latest_occurrence,
+         "context_back_url": back_url,
+         "context_breadcrumbs": breadcrumbs,
+         "context_previous_schedule": int(request.GET["id"]) if request.GET.get("origin") == "schedule-detail" and request.GET.get("id", "").isdigit() else None},
     )
 
 

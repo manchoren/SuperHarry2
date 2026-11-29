@@ -1,6 +1,7 @@
 {% extends 'ui/base.html' %}
 {% block title %}Chat inputs{% endblock %}
 {% block ui_content %}
+{% include 'includes/contextual_navigation.html' with back_url='/' breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading">
   <div>
     <h1>Chat inputs</h1>
@@ -21,7 +22,7 @@
     <tbody>
       {% for item in inputs %}
         <tr>
-          <th scope="row" data-label="Input"><a href="{% url 'input-detail' item.pk %}">Input #{{ item.pk }}: {{ item.name|truncatechars:72 }}</a></th>
+          <th scope="row" data-label="Input"><a href="{% url 'input-detail' item.pk %}?origin=inputs">Input #{{ item.pk }}: {{ item.name|truncatechars:72 }}</a></th>
           <td data-label="Conversation">{% if item.message_id and item.message.conversation_id %}<a href="{% url 'chat-history' item.message.conversation_id %}">{{ item.message.conversation.title }}</a>{% else %}Not attached to a conversation{% endif %}</td>
           <td data-label="Uploaded">{% if item.created_at %}<time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at }}</time>{% else %}Date unavailable{% endif %}</td>
           <td data-label="Actions"><div class="sh-actions">

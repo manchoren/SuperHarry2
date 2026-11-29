@@ -12,6 +12,7 @@ from django.db.models import Q
 from django.http import Http404
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
@@ -284,6 +285,8 @@ def account_audit_log(request):
             "page": page,
             "events": page.object_list,
             "can_see_privileged_events": request.user.is_superuser,
+            "context_back_url": reverse("account-list"),
+            "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")}, {"label": "Account audit", "url": ""}],
         },
     )
 
@@ -322,6 +325,8 @@ def account_detail(request, pk):
             "deletion_pending": deletion_pending,
             "pending_cancellations": pending,
             "can_manage_admins": request.user.is_superuser,
+            "context_back_url": reverse("account-list"),
+            "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")}, {"label": account.username, "url": ""}],
         },
     )
 
@@ -350,7 +355,9 @@ def account_create(request):
             )
             _audit(request.user, account, "created")
         return redirect("account-detail", pk=account.pk)
-    return render(request, "accounts/form.html", {"form": form, "creating": True})
+    return render(request, "accounts/form.html", {"form": form, "creating": True,
+                   "context_back_url": reverse("account-list"),
+                   "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")}, {"label": "Create account", "url": ""}]})
 
 
 @never_cache
@@ -374,7 +381,11 @@ def account_edit(request, pk):
                 _sync_audit_target_privilege(account)
             _audit(request.user, account, "edited")
         return redirect("account-detail", pk=account.pk)
-    return render(request, "accounts/form.html", {"form": form, "creating": False, "account": account})
+    return render(request, "accounts/form.html", {"form": form, "creating": False, "account": account,
+                   "context_back_url": reverse("account-detail", args=(account.pk,)),
+                   "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")},
+                                           {"label": account.username, "url": reverse("account-detail", args=(account.pk,))},
+                                           {"label": "Edit", "url": ""}]})
 
 
 @never_cache
@@ -397,7 +408,9 @@ def account_password_reset(request, pk):
     return render(
         request,
         "accounts/password_reset.html",
-        {"form": form, "account": account},
+        {"form": form, "account": account,
+         "context_back_url": reverse("account-detail", args=(account.pk,)),
+         "context_breadcrumbs": [{"label": "Accounts", "url": reverse("account-list")}, {"label": account.username, "url": reverse("account-detail", args=(account.pk,))}, {"label": "Reset password", "url": ""}]},
     )
 
 

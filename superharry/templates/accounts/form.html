@@ -1,9 +1,9 @@
 {% extends 'ui/base.html' %}
 {% block title %}{% if creating %}Create account{% else %}Edit account{% endif %}{% endblock %}
 {% block ui_content %}
+{% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading">
   <div class="sh-stack">
-    <a class="sh-button sh-button-quiet" href="{% if creating %}{% url 'account-list' %}{% else %}{% url 'account-detail' account.pk %}{% endif %}">Cancel</a>
     <div>
       <h1>{% if creating %}{% if request.user.is_superuser %}Create an account{% else %}Create a regular account{% endif %}{% else %}Edit {{ account.username }}{% endif %}</h1>
       <p class="sh-muted">{% if creating %}Set an initial password. It is validated and never displayed again after submission.{% else %}Update the username or optional profile fields. Passwords are changed through a separate workflow.{% endif %}</p>

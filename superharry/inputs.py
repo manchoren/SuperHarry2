@@ -4,6 +4,7 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.utils.http import content_disposition_header
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -54,7 +55,8 @@ def manage(request):
                 return redirect("inputs")
         error = "Choose a UTF-8 text or CSV file (up to 256 KiB), or a PNG or JPEG image (up to 2 MiB)."
     items = ChatInput.objects.filter(owner=request.user).select_related("message__conversation").defer("payload").order_by("-pk")
-    return render(request, "inputs.html", {"inputs": items, "error": error}, status=400 if error else 200)
+    return render(request, "inputs.html", {"inputs": items, "error": error,
+                   "context_breadcrumbs": [{"label": "Folders", "url": ""}, {"label": "Inputs", "url": ""}]}, status=400 if error else 200)
 
 
 @never_cache
@@ -66,7 +68,14 @@ def detail(request, pk):
         pk=pk,
         owner=request.user,
     )
-    return render(request, "input_detail.html", {"item": item})
+    origin = request.GET.get("origin", "")
+    origin = "inputs" if origin == "inputs" else ""
+    back_url = reverse("inputs") + ("?origin=inputs" if origin else "")
+    return render(request, "input_detail.html", {
+        "item": item,
+        "back_url": back_url,
+        "breadcrumbs": [{"label": "Inputs", "url": reverse("inputs")}, {"label": item.name, "url": ""}],
+    })
 
 
 @never_cache

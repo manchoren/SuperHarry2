@@ -1,6 +1,8 @@
 {% extends 'ui/base.html' %}
 {% block title %}Delete account {{ account.username }}{% endblock %}
 {% block ui_content %}
+{% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
+{% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading"><div><h1>Delete account permanently</h1><p class="sh-muted">This action cannot be undone. The account will first be suspended while ongoing work is stopped.</p></div></header>
 <section class="sh-card sh-stack" aria-labelledby="deletion-consequences-title">
   <h2 id="deletion-consequences-title">Data that will be removed</h2>

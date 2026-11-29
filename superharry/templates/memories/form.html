@@ -1,7 +1,7 @@
 {% extends 'ui/base.html' %}
 {% block title %}{% if object %}Edit memory{% else %}Add a memory{% endif %}{% endblock %}
 {% block ui_content %}
-<nav aria-label="Breadcrumb"><a href="{% url 'memories' %}">Saved memories</a></nav>
+{% include 'includes/contextual_navigation.html' with back_url=back_url breadcrumbs=breadcrumbs %}
 <header class="sh-heading"><div><h1>{% if object %}Edit memory{% else %}Add a memory{% endif %}</h1><p class="sh-muted">Only your account can access this saved memory.</p></div></header>
 <form method="post" class="sh-card sh-stack" style="max-width: 42rem">
   {% csrf_token %}

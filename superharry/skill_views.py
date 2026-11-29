@@ -153,7 +153,9 @@ def catalog(request):
     for skill in skills:
         skill["conflict"] = skill["name"] in repository_names and skill["name"] in vm_names
     notices = SkillRun.objects.filter(owner=request.user).exclude(lifecycle="").order_by("-pk")
-    return render(request, "skills/catalog.html", {"skills": skills, "run_notices": notices})
+    return render(request, "skills/catalog.html", {"skills": skills, "run_notices": notices,
+                   "context_back_url": reverse("chat"),
+                   "context_breadcrumbs": [{"label": "Skills", "url": ""}]})
 
 
 @never_cache
@@ -165,7 +167,9 @@ def create(request):
         skill.owner = request.user
         skill.save()
         return redirect("skills")
-    return render(request, "skills/form.html", {"form": form})
+    return render(request, "skills/form.html", {"form": form,
+                   "context_back_url": reverse("skills"),
+                   "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": "Create", "url": ""}]})
 
 
 def manageable_skills(user):
@@ -221,6 +225,8 @@ def detail(request, name):
         "skill": skill, "can_manage": can_manage, "preparation_status": preparation_status(skill),
         "preparation_configured": spool() is not None,
         "preparation_job_id": skill.preparation.job_id if getattr(skill, "preparation", None) else None,
+        "context_back_url": reverse("skills"),
+        "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": skill.name, "url": ""}],
     })
 
 
@@ -1068,6 +1074,10 @@ def run_detail(request, job_id):
     browser_conversation_id = None
     if browser_session_active and job.reply_id and job.reply.conversation.owner_id == request.user.pk:
         browser_conversation_id = job.reply.conversation_id
+    skill_url = reverse("skill-detail", args=(job.skill_name,))
+    origin = request.GET.get("origin", "")
+    if origin == "skills":
+        skill_url = reverse("skills")
     browser_authorized = browser_task and directory is not None and (
         browser_session_active or (outcome is None and consent_path(directory, job.job_id).exists())
     )
@@ -1076,6 +1086,10 @@ def run_detail(request, job_id):
         "browser_task": browser_task, "browser_consent_pending": browser_consent_pending,
         "browser_authorized": browser_authorized, "browser_session_active": browser_session_active,
         "browser_handoff_enabled": browser_handoff_enabled,
+        "context_back_url": skill_url,
+        "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")},
+                                {"label": job.skill_name, "url": skill_url},
+                                {"label": "Run result", "url": ""}],
         "browser_owner_control": browser_owner_control,
         "browser_conversation_id": browser_conversation_id,
         "network_requests": pending_network_requests(directory, job.job_id) if outcome is None and running_is_current(directory, job) else [],
@@ -1173,7 +1187,9 @@ def repository_detail(request, name):
         definition = repository_path(SKILLS_DIRECTORY, name).read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         raise Http404 from None
-    return render(request, "skills/repository_detail.html", {"name": name, "definition": definition})
+    return render(request, "skills/repository_detail.html", {"name": name, "definition": definition,
+                   "context_back_url": reverse("skills"),
+                   "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": name, "url": ""}]})
 
 
 @never_cache
@@ -1191,7 +1207,9 @@ def edit(request, name):
             skill.refresh_from_db()
             form = SkillForm(request.POST, instance=skill)
             if not form.is_valid():
-                return render(request, "skills/form.html", {"form": form})
+                return render(request, "skills/form.html", {"form": form,
+                               "context_back_url": reverse("skill-detail", args=(skill.name,)),
+                               "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": skill.name, "url": reverse("skill-detail", args=(skill.name,))}, {"label": "Edit", "url": ""}]})
             directory = spool()
             preparation = SkillPreparation.objects.filter(skill=skill).first()
             if preparation and (SkillOutbox.objects.filter(job_id=preparation.job_id).exists() or
@@ -1231,7 +1249,11 @@ def edit(request, name):
                 transaction.on_commit(lambda identifier=run.job_id: dispatch_lifecycle(identifier))
             form.save()
         return redirect("skills")
-    return render(request, "skills/form.html", {"form": form})
+    return render(request, "skills/form.html", {"form": form,
+                   "context_back_url": reverse("skill-detail", args=(skill.name,)),
+                   "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")},
+                                           {"label": skill.name, "url": reverse("skill-detail", args=(skill.name,))},
+                                           {"label": "Edit", "url": ""}]})
 
 
 @never_cache

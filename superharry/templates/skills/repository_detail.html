@@ -1,3 +1,3 @@
 {% extends 'skills/base.html' %}
 {% block title %}{{ name }}{% endblock %}
-{% block skill_content %}<header class="sh-heading"><div class="sh-stack"><h1>{{ name }}</h1><p class="sh-muted">Repository skill, read-only.</p></div></header><pre>{{ definition }}</pre><a class="sh-button sh-button-secondary" href="{% url 'skills' %}">All skills</a>{% endblock %}
+{% block skill_content %}{% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}<header class="sh-heading"><div class="sh-stack"><h1>{{ name }}</h1><p class="sh-muted">Repository skill, read-only.</p></div></header><pre>{{ definition }}</pre>{% endblock %}

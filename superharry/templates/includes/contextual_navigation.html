@@ -1,0 +1,8 @@
+<nav class="sh-context-nav" aria-label="Breadcrumb">
+  <a class="sh-button sh-button-quiet sh-context-back" href="{{ back_url }}">← <span>Back</span></a>
+  <ol class="sh-context-crumbs">
+    {% for crumb in breadcrumbs %}
+      <li>{% if not forloop.last and crumb.url %}<a href="{{ crumb.url }}">{{ crumb.label }}</a>{% else %}<span aria-current="page">{{ crumb.label }}</span>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</nav>

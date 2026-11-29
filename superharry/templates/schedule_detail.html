@@ -7,7 +7,7 @@
 {% endblock %}
 {% block ui_content %}
   <section class="schedule-page">
-  <p class="schedule-back-link"><a href="{% url 'schedules' %}">Back to schedules</a></p>
+  {% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
   <header class="sh-heading schedule-page-heading">
     <div>
       <h1>Scheduled task #{{ schedule.pk }}</h1>
@@ -67,6 +67,7 @@
       <form method="post" action="{% url 'schedule-cancel' schedule.pk %}" class="schedule-cancel-form">
         {% csrf_token %}
         <input type="hidden" name="return_to" value="detail">
+        {% if context_previous_schedule %}<input type="hidden" name="origin" value="schedule-detail"><input type="hidden" name="id" value="{{ context_previous_schedule }}">{% elif "?origin=schedules" in request.get_full_path %}<input type="hidden" name="origin" value="schedules">{% endif %}
         <button class="sh-button sh-button-danger" type="submit">Cancel schedule</button>
       </form>
     </section>

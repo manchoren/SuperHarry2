@@ -3,7 +3,7 @@ import re
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models.functions import Substr
 from django.http import Http404, HttpResponseRedirect
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
@@ -44,10 +44,24 @@ class MemoryList(OwnedMemoryView, ListView):
 class MemoryDetail(OwnedMemoryView, DetailView):
     template_name = "memories/detail.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({
+            "back_url": reverse("memories"),
+            "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")},
+                            {"label": "Memory details", "url": ""}],
+        })
+        return context
+
 
 class MemoryCreate(OwnedMemoryView, CreateView):
     fields = ("content",)
     template_name = "memories/form.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({"back_url": reverse("memories"), "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")}, {"label": "Add memory", "url": ""}]})
+        return context
 
     def form_valid(self, form):
         form.instance.owner = self.request.user
@@ -57,6 +71,11 @@ class MemoryCreate(OwnedMemoryView, CreateView):
 class MemoryEdit(OwnedMemoryView, UpdateView):
     fields = ("content",)
     template_name = "memories/form.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({"back_url": reverse("memory-detail", args=(self.object.pk,)), "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")}, {"label": "Memory details", "url": reverse("memory-detail", args=(self.object.pk,))}, {"label": "Edit", "url": ""}]})
+        return context
 
     def form_valid(self, form):
         updated = self.get_queryset().filter(pk=self.object.pk).update(
@@ -70,3 +89,9 @@ class MemoryEdit(OwnedMemoryView, UpdateView):
 class MemoryDelete(OwnedMemoryView, DeleteView):
     http_method_names = ("get", "head", "post", "options")
     template_name = "memories/delete.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        detail_url = reverse("memory-detail", args=(self.object.pk,))
+        context.update({"back_url": detail_url, "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")}, {"label": "Memory details", "url": detail_url}, {"label": "Delete", "url": ""}]})
+        return context

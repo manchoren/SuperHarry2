@@ -1,8 +1,7 @@
 {% extends 'ui/base.html' %}
 {% block title %}Input #{{ item.pk }}{% endblock %}
 {% block ui_content %}
-{% include 'includes/folder_tabs.html' with active_folder_tab='inputs' %}
-<nav class="sh-breadcrumb" aria-label="Breadcrumb"><a href="{% url 'inputs' %}">Chat inputs</a></nav>
+{% include 'includes/contextual_navigation.html' with back_url=back_url breadcrumbs=breadcrumbs %}
 <header class="sh-heading"><h1>Input #{{ item.pk }}</h1></header>
 <dl class="sh-facts sh-card input-facts">
   <dt>Name</dt><dd>{{ item.name }}</dd>

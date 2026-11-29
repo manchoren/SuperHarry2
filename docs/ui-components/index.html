@@ -270,6 +270,21 @@
   &lt;button class="sh-button sh-button-danger" type="submit"&gt;Cancel schedule&lt;/button&gt;
 &lt;/div&gt;</code></pre></details>
         </section>
+        <section class="catalog-specimen" id="context-navigation-example" aria-labelledby="context-navigation-heading">
+          <h3 id="context-navigation-heading">Contextual Back and breadcrumbs</h3>
+          <p>Show the in-app parent and available ancestors. Keep Back compact and use an internal destination.</p>
+          <nav class="sh-context-nav" aria-label="Breadcrumb">
+            <a class="sh-button sh-button-quiet sh-context-back" href="#folders-example">← <span>Back</span></a>
+            <ol class="sh-context-crumbs"><li><a href="#folders-example">Files</a></li><li><a href="#chat">Conversation</a></li><li><span aria-current="page">report.csv</span></li></ol>
+          </nav>
+          <details class="catalog-code"><summary>HTML</summary><pre><code>&lt;nav class="sh-context-nav" aria-label="Breadcrumb"&gt;
+  &lt;a class="sh-button sh-button-quiet sh-context-back" href="/files/"&gt;← &lt;span&gt;Back&lt;/span&gt;&lt;/a&gt;
+  &lt;ol class="sh-context-crumbs"&gt;
+    &lt;li&gt;&lt;a href="/files/"&gt;Files&lt;/a&gt;&lt;/li&gt;
+    &lt;li&gt;&lt;span aria-current="page"&gt;report.csv&lt;/span&gt;&lt;/li&gt;
+  &lt;/ol&gt;
+&lt;/nav&gt;</code></pre></details>
+        </section>
       </div>
       <details class="catalog-code catalog-layout-code">
         <summary>HTML for navigation, layout, composer and tables</summary>

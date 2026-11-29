@@ -106,6 +106,13 @@
 .sh .sh-button-secondary { border-color: var(--sh-control-line); }
 .sh .sh-button-quiet { border: 0; }
 .sh :is(.sh-button-secondary, .sh-button-quiet):hover { background: var(--sh-selected); }
+.sh-context-nav { display: flex; align-items: center; gap: .65rem; margin-block: .5rem 1rem; min-width: 0; }
+.sh-context-back { min-height: 2.25rem; padding-inline: .4rem; white-space: nowrap; }
+.sh-context-crumbs { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; list-style: none; padding: 0; margin: 0; color: var(--sh-muted); min-width: 0; }
+.sh-context-crumbs li + li::before { content: "/"; margin-inline-end: .4rem; color: var(--sh-control-line); }
+.sh-context-crumbs a { color: var(--sh-link); }
+.sh-context-crumbs [aria-current="page"] { color: var(--sh-text); overflow-wrap: anywhere; }
+@media (max-width: 36rem) { .sh-context-nav { align-items: flex-start; } .sh-context-back { flex: 0 0 auto; } }
 .sh .sh-button-danger { border-color: var(--sh-danger); color: var(--sh-danger); }
 .sh .sh-button-danger:hover { background: var(--sh-danger-bg); }
 .sh .sh-button:disabled { cursor: default; opacity: .5; }

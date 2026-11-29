@@ -9,7 +9,8 @@ from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.utils.http import content_disposition_header
+from django.urls import reverse
+from django.utils.http import content_disposition_header, url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
@@ -120,10 +121,16 @@ def history(request):
                       "conversation": item.run.reply.conversation if item.run.reply_id else None, "object": item})
     items.sort(key=lambda item: (item["date"] is not None, item["date"] or datetime.min.replace(tzinfo=timezone.get_current_timezone()), item["id"]), reverse=True)
     page = Paginator(items, 50).get_page(request.GET.get("page"))
+    next_url = request.get_full_path() if request.GET.get("origin") == "files" else None
+    files_url = reverse("file-history")
+    if next_url and not next_url.startswith(files_url + "?"):
+        next_url = None
     audit_entries(request.user, "view", [item["object"] for item in page if item["kind"] == "input"],
                   [item["object"] for item in page if item["kind"] == "artifact"])
     return render(request, "file_history.html", {"page": page, "selected_owner": owner, "is_admin": administrator(request.user),
-                  "users": get_user_model().objects.order_by("username") if administrator(request.user) else ()})
+                  "users": get_user_model().objects.order_by("username") if administrator(request.user) else (),
+                  "next_url": next_url,
+                  "context_breadcrumbs": [{"label": "Folders", "url": reverse("inputs")}, {"label": "Files", "url": ""}]})
 
 
 @never_cache
@@ -140,12 +147,48 @@ def detail(request, kind, identifier):
     else:
         conversation = item.run.reply.conversation if item.run.reply_id else None
         owner = item.run.owner
+    origin = request.GET.get("origin", "")
+    next_url = request.GET.get("return", "")
+    if origin.startswith("conversation-"):
+        try:
+            conversation_id = int(origin.removeprefix("conversation-"))
+        except ValueError:
+            conversation_id = None
+        if conversation_id and conversation and conversation.pk == conversation_id and owner.pk == request.user.pk:
+            parent_url = reverse("conversation-files", args=(conversation.pk,))
+            valid_return = bool(
+                next_url
+                and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure())
+                and next_url.split("?", 1)[0] == parent_url
+                and f"origin=conversation-{conversation.pk}" in next_url
+            )
+            back_url = next_url if valid_return else f"{parent_url}?origin=conversation-{conversation.pk}"
+        else:
+            parent_url = reverse("file-history")
+            origin = ""
+            back_url = parent_url
+    else:
+        next_url = ""
+        parent_url = reverse("file-history")
+        origin = "files" if origin == "files" else ""
+        back_url = f"{parent_url}?origin=files" if origin else parent_url
+    delete_url = reverse("file-delete") + f"?kind={kind}&id={item.pk}"
+    if origin:
+        delete_url += f"&origin={origin}"
+    if next_url:
+        delete_url += f"&return={next_url}"
     return render(request, "file_detail.html", {
         "item": item,
         "kind": kind,
         "conversation": conversation,
         "owner": owner,
         "is_admin": administrator(request.user),
+        "back_url": back_url,
+        "delete_url": delete_url,
+        "breadcrumbs": ([{"label": "File history", "url": reverse("file-history")},
+                         {"label": conversation.title, "url": reverse("conversation-files", args=(conversation.pk,))},
+                         {"label": item.name, "url": ""}] if origin.startswith("conversation-") and conversation
+                        else [{"label": "File history", "url": reverse("file-history")}, {"label": item.name, "url": ""}]),
     })
 
 
@@ -218,8 +261,27 @@ def delete(request):
                     "artifacts": [{"id": item.pk, "group": item.group_id, "updated": item.updated_at.isoformat() if item.updated_at else None} for item in artifacts]}
         audit_entries(request.user, "view", inputs, artifacts)
         token = signing.dumps(snapshot, salt="superharry.file-delete", compress=True)
+        cancel_url = reverse("file-history")
+        breadcrumbs = [{"label": "File history", "url": reverse("file-history")}, {"label": "Delete files?", "url": ""}]
+        if request.GET.get("kind") in {"input", "artifact"} and request.GET.get("id", "").isdigit():
+            cancel_url = reverse("file-detail", args=(request.GET["kind"], int(request.GET["id"])))
+        origin = request.GET.get("origin", "")
+        return_url = request.GET.get("return", "")
+        if origin == "files":
+            cancel_url += "?origin=files"
+        elif origin.startswith("conversation-"):
+            try:
+                conversation_id = int(origin.removeprefix("conversation-"))
+            except ValueError:
+                conversation_id = None
+            if conversation_id and any((item.run.reply.conversation_id == conversation_id for item in artifacts if item.run.reply_id)):
+                expected = reverse("conversation-files", args=(conversation_id,))
+                if url_has_allowed_host_and_scheme(return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) and return_url.split("?", 1)[0] == expected and f"origin=conversation-{conversation_id}" in return_url:
+                    cancel_url = return_url
+                    breadcrumbs.insert(0, {"label": "Conversation files", "url": expected})
         return render(request, "file_delete_confirm.html", {"owner": owner, "inputs": inputs, "artifacts": artifacts,
-                      "count": len(inputs) + len(artifacts), "token": token})
+                      "count": len(inputs) + len(artifacts), "token": token,
+                      "cancel_url": cancel_url, "breadcrumbs": breadcrumbs})
 
     try:
         snapshot = signing.loads(request.POST.get("token", ""), salt="superharry.file-delete", max_age=600)

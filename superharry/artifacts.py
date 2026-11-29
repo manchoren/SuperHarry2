@@ -15,7 +15,16 @@ from .models import ArtifactGroup, Conversation, SkillArtifact
 def conversation_files(request, conversation_id):
     conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
     groups = list(ArtifactGroup.objects.filter(conversation=conversation, owner=request.user).prefetch_related('artifacts__run').order_by('name', 'pk'))
-    return render(request, 'conversation_files.html', {'conversation': conversation, 'groups': groups})
+    return render(request, 'conversation_files.html', {
+        'conversation': conversation, 'groups': groups,
+        'context_back_url': reverse('chat-history', args=(conversation.pk,)),
+        'context_breadcrumbs': [
+            {'label': 'Conversations', 'url': reverse('chat')},
+            {'label': conversation.title, 'url': reverse('chat-history', args=(conversation.pk,))},
+            {'label': 'Files', 'url': ''},
+        ],
+        'file_origin': f'conversation-{conversation.pk}',
+    })
 
 
 @never_cache
