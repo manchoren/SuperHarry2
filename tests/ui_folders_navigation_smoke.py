@@ -132,15 +132,28 @@ try:
         assert page.url.endswith("/files/")
 
         page.set_viewport_size({"width": 375, "height": 812})
-        for path in ("/inputs/", "/files/"):
-            page.goto(base + path)
-            assert page.get_by_role("navigation", name="Folder sections").is_visible()
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        for path in (f"/inputs/{chat_input.pk}/", f"/files/artifact/{artifact.pk}/"):
-            page.goto(base + path)
-            assert page.get_by_role("navigation", name="Breadcrumb").is_visible()
-            assert page.get_by_role("navigation", name="Folder sections").count() == 0
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        listing_paths = ("/inputs/", "/files/")
+        detail_paths = (f"/inputs/{chat_input.pk}/", f"/files/artifact/{artifact.pk}/")
+        for value, theme_name in (("0", "light"), ("2", "dark")):
+            for path in listing_paths:
+                page.goto(base + path)
+                page.locator("[data-theme-select]").evaluate(
+                    "(element, selected) => { element.value = selected; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+                    value,
+                )
+                assert page.locator("html").get_attribute("data-theme") == theme_name
+                assert page.get_by_role("navigation", name="Folder sections").is_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            for path in detail_paths:
+                page.goto(base + path)
+                assert page.locator("html").get_attribute("data-theme") == theme_name
+                assert page.get_by_role("navigation", name="Breadcrumb").is_visible()
+                assert page.get_by_role("navigation", name="Folder sections").count() == 0
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                if os.environ.get("UI_AXE_PATH"):
+                    page.add_script_tag(path=os.environ["UI_AXE_PATH"])
+                    violations = page.evaluate("async () => (await axe.run(document.querySelector('[aria-label=Breadcrumb]'), {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}})).violations.map(item => item.id)")
+                    assert not violations, (path, theme_name, violations)
         empty_page = browser.new_page(viewport={"width": 375, "height": 812})
         empty_page.goto(base + "/login/")
         empty_page.get_by_label("Username:").fill("empty-folders-user")
