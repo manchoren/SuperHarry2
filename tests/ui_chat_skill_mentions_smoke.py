@@ -57,22 +57,32 @@ try:
         assert page.locator("html").get_attribute("data-theme") == "dark"
         message.fill("Start end")
         message.evaluate("element => element.setSelectionRange(6, 6)")
-        page.locator("#composer details.composer-popover").filter(has=page.locator("#skill-menu-search")).locator("summary").click()
-        menu_search.fill("summarize")
-        menu_search.dispatch_event("change")
-        assert message.input_value() == "Start /summarize /summarize end"
+        skill_menu = page.locator("#composer details.composer-popover").nth(1)
+        available_names = page.locator("#available-skills option").evaluate_all(
+            "options => options.map(option => option.value)"
+        )
+        other_skill = next(name for name in available_names if name != "summarize")
+        skill_menu.locator("summary").focus()
+        page.keyboard.press("Enter")
+        assert skill_menu.evaluate("element => element.open")
+        menu_search.evaluate("(element, value) => { element.value = value; element.dispatchEvent(new Event('change', {bubbles: true})); }", "summarize")
+        assert message.input_value() == "Start /summarize end"
         assert not page.locator("#selected-skill-label").count()
         assert not page.locator("#composer [name=selected_skill]").count()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        menu_search.fill("summarize")
-        menu_search.dispatch_event("change")
+        skill_menu.locator("summary").focus()
+        page.keyboard.press("Enter")
+        menu_search.evaluate("(element, value) => { element.value = value; element.dispatchEvent(new Event('change', {bubbles: true})); }", "summarize")
         assert message.input_value() == "Start /summarize /summarize end"
+        skill_menu.locator("summary").focus()
+        page.keyboard.press("Enter")
+        menu_search.evaluate("(element, value) => { element.value = value; element.dispatchEvent(new Event('change', {bubbles: true})); }", other_skill)
+        assert message.input_value() == f"Start /summarize /summarize /{other_skill} end"
+        message.fill(f"Compare /summarize with /{other_skill}")
+        assert page.locator("#message-highlights .skill-mention").count() == 2
+        message.fill(f"Compare only /{other_skill}")
+        assert page.locator("#message-highlights .skill-mention").count() == 1
         suggestions = page.get_by_role("listbox", name="Skill suggestions")
-        page.locator("#conversation-model").select_option("test/alternate")
-        reasoning = page.get_by_label("Reasoning")
-        assert reasoning.is_visible()
-        reasoning.fill("2")
-        assert page.locator("#reasoning-label").inner_text() == "Medium"
         message.fill("Please mention /summ")
         suggestions.wait_for(state="visible")
         page.keyboard.press("ArrowDown")

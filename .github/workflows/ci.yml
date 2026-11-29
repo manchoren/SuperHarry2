@@ -46,6 +46,8 @@ jobs:
         env:
           UI_CHAT_ONLY: '1'
         run: python -m tests.ui_browser_smoke
+      - name: Exercise skill mention insertion and context
+        run: python -m tests.ui_chat_skill_mentions_smoke
       - name: Exercise Folders navigation and roles
         run: python -m tests.ui_folders_navigation_smoke
       - name: Exercise file history and previews
