@@ -147,6 +147,9 @@ with sync_playwright() as playwright:
     page.get_by_role("link", name=f"View details for scheduled task #{scheduled.pk}").click()
     page.wait_for_url(f"http://127.0.0.1:{port}/schedules/{scheduled.pk}/?origin=schedules")
     assert page.get_by_role("heading", name=f"Scheduled task #{scheduled.pk}").is_visible()
+    breadcrumb = page.get_by_role("navigation", name="Breadcrumb")
+    assert breadcrumb.get_by_role("link", name="Schedules").is_visible()
+    assert breadcrumb.get_by_role("link", name="Back").get_attribute("href") == "/schedules/?origin=schedules"
     prompt_detail = page.locator(".schedule-prompt-full")
     assert prompt_detail.is_visible()
     assert prompt_detail.text_content() == prompt
@@ -179,10 +182,17 @@ with sync_playwright() as playwright:
     page.get_by_label("Preferred model").select_option("")
     page.get_by_role("button", name="Save model").click()
     page.wait_for_url(f"http://127.0.0.1:{port}/schedules/{scheduled.pk}/?origin=schedules")
+    assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+        "link", name="Back"
+    ).get_attribute("href") == "/schedules/?origin=schedules"
     page.get_by_role("button", name="Cancel schedule").click()
     page.wait_for_url(f"http://127.0.0.1:{port}/schedules/{scheduled.pk}/?origin=schedules")
     assert page.get_by_text("Canceled", exact=True).is_visible()
     assert not page.get_by_role("button", name="Cancel schedule").count()
+    page.goto(f"http://127.0.0.1:{port}/schedules/{scheduled.pk}/")
+    assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+        "link", name="Back"
+    ).get_attribute("href") == "/schedules/"
     page.goto(f"http://127.0.0.1:{port}/schedules/")
     canceled_row = page.get_by_role("row").filter(has_text=f"Scheduled task #{scheduled.pk}")
     assert canceled_row.get_by_text("Canceled", exact=True).is_visible()

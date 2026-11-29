@@ -7,6 +7,6 @@
 <form method="post" class="sh-actions" style="margin-top: 1rem">
   {% csrf_token %}
   <button class="sh-button sh-button-danger" type="submit">Delete memory</button>
-  <a class="sh-button sh-button-secondary" href="{% url 'memories' %}">Cancel</a>
+  <a class="sh-button sh-button-secondary" href="{{ back_url }}">Cancel</a>
 </form>
 {% endblock %}

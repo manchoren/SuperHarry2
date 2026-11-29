@@ -71,16 +71,31 @@ with tempfile.TemporaryDirectory(prefix="superharry-memories-csv-") as directory
             assert page.get_by_text("Synthetic private memory", exact=False).is_visible()
             page.goto(base + f"/memories/{owned_memory_id}/")
             assert page.get_by_text("Synthetic private memory", exact=False).is_visible()
+            assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+                "link", name="Back"
+            ).get_attribute("href") == "/memories/"
             page.goto(base + "/memories/new/")
+            assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+                "link", name="Back"
+            ).get_attribute("href") == "/memories/"
             page.get_by_label("Content").fill("Synthetic memory created in the browser.")
             page.get_by_role("button", name="Save memory").click()
             assert page.get_by_text("Synthetic memory created in the browser.").is_visible()
             created_memory_link = page.locator("tr").filter(has_text="Synthetic memory created in the browser.").get_by_role("link", name="View memory")
             created_memory_id = created_memory_link.get_attribute("href").rstrip("/").split("/")[-1]
             page.goto(base + f"/memories/{created_memory_id}/edit/")
+            assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+                "link", name="Back"
+            ).get_attribute("href") == f"/memories/{created_memory_id}/"
             page.get_by_label("Content").fill("Synthetic memory edited in the browser.")
             page.get_by_role("button", name="Save memory").click()
             assert page.get_by_text("Synthetic memory edited in the browser.").is_visible()
+            page.goto(base + f"/memories/{created_memory_id}/delete/")
+            assert page.get_by_role("link", name="Cancel").get_attribute(
+                "href"
+            ) == f"/memories/{created_memory_id}/"
+            page.get_by_role("link", name="Cancel").click()
+            assert page.url.endswith(f"/memories/{created_memory_id}/")
             page.goto(base + f"/memories/{created_memory_id}/delete/")
             page.get_by_role("button", name="Delete memory").click()
             assert page.get_by_role("heading", name="Saved memories").is_visible()
