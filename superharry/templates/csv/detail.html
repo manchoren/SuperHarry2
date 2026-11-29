@@ -12,7 +12,7 @@
     </tbody></table></div>
     <div class="sh-actions"><a class="sh-button sh-button-primary" href="{% url 'csv-download' record.pk %}">Download summary</a></div>
   {% elif result %}
-    <p class="sh-notice sh-notice-error" role="status">{% if result.status == "timeout" %}The summary timed out.{% else %}The CSV could not be summarized.{% endif %}</p>
+    <p class="sh-notice sh-notice-error" role="alert">{% if result.status == "timeout" %}The summary timed out.{% else %}The CSV could not be summarized.{% endif %}</p>
   {% elif job %}
     <p class="sh-status" role="status">An approved summary is queued or running.</p>
     <div class="sh-actions"><a class="sh-button sh-button-secondary" href="{% url 'csv-detail' record.pk %}">Refresh status</a></div>

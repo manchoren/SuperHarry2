@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-memories-csv-") as directory
                 page.get_by_role("link", name="Download summary").click()
             assert download_info.value.suggested_filename == "csv-summary.json"
             page.goto(base + f"/csv/{failed_file.pk}/")
-            assert page.get_by_role("status").inner_text() == "The CSV could not be summarized."
+            assert page.get_by_role("alert").inner_text() == "The CSV could not be summarized."
 
             page.set_viewport_size({"width": 375, "height": 812})
             for theme in ("light", "dark"):

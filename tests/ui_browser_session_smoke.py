@@ -130,6 +130,7 @@ try:
             nav = page.get_by_role("navigation", name="Breadcrumb")
             assert nav.get_by_role("link", name="Back").get_attribute("href") == "/skills/browser-panel-draft/"
             assert nav.get_by_role("link", name="Skills").get_attribute("href") == "/skills/"
+            assert page.get_by_role("heading", name="Edit skill draft").is_visible()
             page.get_by_label("Purpose").fill("Edited synthetic purpose")
             page.get_by_role("button", name="Save draft").click()
             assert page.get_by_role("heading", name="Skills").is_visible()
@@ -138,13 +139,26 @@ try:
             assert nav.get_by_role("link", name="Back").get_attribute("href") == "/skills/"
             assert nav.get_by_role("link", name="Skills").get_attribute("href") == "/skills/"
             assert page.get_by_role("heading", name="Create a VM skill draft").is_visible()
+            page.add_script_tag(path=os.environ["UI_AXE_PATH"])
+            form_violations = page.evaluate("async () => (await axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}})).violations.map(item => item.id)")
+            assert not form_violations, ("skill create", form_violations)
             page.get_by_label("Name", exact=True).fill("browser-panel-new-draft")
             page.get_by_label("Purpose").fill("New synthetic purpose")
             page.locator("#id_instructions").fill("New synthetic instructions")
             page.locator("#id_files").fill('{"main.py": "print(1)"}')
             page.locator("#id_dependencies").fill("[]")
+            page.locator("#id_name").fill("summarize")
+            page.get_by_role("button", name="Save draft").click()
+            error = page.get_by_role("alert")
+            assert "This name belongs to a repository skill." in error.inner_text()
+            assert error.evaluate("el => getComputedStyle(el).backgroundColor") != "rgba(0, 0, 0, 0)"
+            page.locator("#id_name").fill("browser-panel-new-draft")
             page.get_by_role("button", name="Save draft").click()
             assert page.get_by_role("link", name="browser-panel-new-draft", exact=True).is_visible()
+            page.get_by_role("row").filter(
+                has=page.get_by_role("link", name="browser-panel-new-draft", exact=True)
+            ).get_by_role("button", name="Delete").click()
+            assert page.get_by_text("browser-panel-new-draft", exact=True).count() == 0
 
             task_url = f"http://127.0.0.1:{server.server_port}/skill-runs/{run.job_id}/"
             publish(spool_directory / f"{run.job_id}.browser-view", page.screenshot(type="jpeg"), replace=False)
