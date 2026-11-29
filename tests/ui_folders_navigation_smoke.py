@@ -3,6 +3,7 @@
 import os
 import tempfile
 import threading
+import atexit
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
@@ -43,6 +44,7 @@ group = ArtifactGroup.objects.create(owner=owner, conversation=conversation, nam
 artifact = SkillArtifact.objects.create(run=run, group=group, name="output.txt", payload=b"synthetic output")
 
 server = make_server("127.0.0.1", 0, StaticFilesHandler(get_wsgi_application()))
+server.timeout = 0.5
 
 
 def serve():
@@ -54,6 +56,11 @@ def serve():
 
 thread = threading.Thread(target=serve, daemon=True)
 thread.start()
+atexit.register(temporary_directory.cleanup)
+atexit.register(connections.close_all)
+atexit.register(server.shutdown)
+atexit.register(server.server_close)
+atexit.register(thread.join, 5)
 base = f"http://127.0.0.1:{server.server_port}"
 try:
     with sync_playwright() as playwright:
