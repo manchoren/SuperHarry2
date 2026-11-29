@@ -1074,10 +1074,18 @@ def run_detail(request, job_id):
     browser_conversation_id = None
     if browser_session_active and job.reply_id and job.reply.conversation.owner_id == request.user.pk:
         browser_conversation_id = job.reply.conversation_id
-    skill_url = reverse("skill-detail", args=(job.skill_name,))
+    if job.repository_skill:
+        skill_url = reverse("repository-skill-detail", args=(job.skill_name,))
+    else:
+        skill_url = reverse("skill-detail", args=(job.skill_name,))
     origin = request.GET.get("origin", "")
     if origin == "skills":
         skill_url = reverse("skills")
+        breadcrumbs = [{"label": "Skills", "url": ""}, {"label": "Run result", "url": ""}]
+    else:
+        breadcrumbs = [{"label": "Skills", "url": reverse("skills")},
+                       {"label": job.skill_name, "url": skill_url},
+                       {"label": "Run result", "url": ""}]
     browser_authorized = browser_task and directory is not None and (
         browser_session_active or (outcome is None and consent_path(directory, job.job_id).exists())
     )
@@ -1087,9 +1095,7 @@ def run_detail(request, job_id):
         "browser_authorized": browser_authorized, "browser_session_active": browser_session_active,
         "browser_handoff_enabled": browser_handoff_enabled,
         "context_back_url": skill_url,
-        "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")},
-                                {"label": job.skill_name, "url": skill_url},
-                                {"label": "Run result", "url": ""}],
+        "context_breadcrumbs": breadcrumbs,
         "browser_owner_control": browser_owner_control,
         "browser_conversation_id": browser_conversation_id,
         "network_requests": pending_network_requests(directory, job.job_id) if outcome is None and running_is_current(directory, job) else [],
