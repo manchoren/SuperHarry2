@@ -16,7 +16,7 @@
       <img id="selected-avatar-preview" class="user-avatar" alt="Selected profile image preview" hidden>
     </div>
     <p id="avatar-guidance" class="muted">Choose a PNG or JPEG image. Maximum file size: {{ avatar_max_mb|floatformat:1 }} MB ({{ avatar_max_bytes }} bytes).</p>
-    <form id="avatar-form" method="post" enctype="multipart/form-data" class="profile-form">
+    <form id="avatar-form" method="post" enctype="multipart/form-data" class="profile-form" data-warn-unsaved>
       {% csrf_token %}<input type="hidden" name="action" value="avatar">
       <label class="sh-field" for="avatar">Profile image<input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg" aria-describedby="avatar-guidance" required></label>
       <div class="profile-actions"><div class="profile-primary-actions">
@@ -31,7 +31,7 @@
   <section class="settings-card sh-card" aria-labelledby="password-heading">
     <h2 id="password-heading">Change password</h2>
     {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
-    <form method="post" class="password-form sh-stack" novalidate>
+    <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
       {% csrf_token %}<input type="hidden" name="action" value="password">
       {% if password_form.non_field_errors %}<div class="sh-notice sh-notice-error field-errors" role="alert">{{ password_form.non_field_errors }}</div>{% endif %}
       {% for field in password_form %}

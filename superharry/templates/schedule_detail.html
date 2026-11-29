@@ -52,7 +52,7 @@
   {% if not schedule.canceled and schedule.next_run or not schedule.canceled and schedule.running %}
     <section class="sh-card schedule-actions" aria-labelledby="schedule-actions-title">
       <h2 id="schedule-actions-title">Manage this task</h2>
-      <form method="post" action="{% url 'schedule-model' schedule.pk %}" class="schedule-model-form">
+      <form method="post" action="{% url 'schedule-model' schedule.pk %}" class="schedule-model-form" data-warn-unsaved>
         {% csrf_token %}
         <input type="hidden" name="return_to" value="detail">
         <label class="sh-field" for="schedule-model">Preferred model

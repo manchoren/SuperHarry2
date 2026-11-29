@@ -10,7 +10,7 @@
 </header>
 {% include 'includes/folder_tabs.html' with active_folder_tab='inputs' %}
 {% if error %}<p class="sh-notice sh-notice-error" role="alert">{{ error }}</p>{% endif %}
-<form class="sh-card sh-stack input-upload-form" method="post" enctype="multipart/form-data">
+<form class="sh-card sh-stack input-upload-form" method="post" enctype="multipart/form-data" data-warn-unsaved>
   {% csrf_token %}
   <label class="sh-field">Text, CSV, PNG or JPEG file <input type="file" name="file" required></label>
   <div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">Upload</button></div>
