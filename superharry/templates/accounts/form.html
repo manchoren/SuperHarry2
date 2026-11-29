@@ -10,7 +10,7 @@
     </div>
   </div>
 </header>
-<form class="sh-card sh-stack" method="post">
+<form class="sh-card sh-stack" method="post" data-warn-unsaved>
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="sh-notice sh-notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
   {% for field in form %}

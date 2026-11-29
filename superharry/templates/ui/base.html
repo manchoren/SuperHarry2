@@ -9,6 +9,7 @@
   {% block extra_head %}{% endblock %}
   <link rel="stylesheet" href="{% static 'superharry/components.css' %}">
   <script src="{% static 'superharry/theme.js' %}"></script>
+  <script src="{% static 'superharry/unsaved-changes.js' %}" defer></script>
 </head>
 <body class="{% block body_class %}app-shell sh{% endblock %}">
   {% block navigation %}{% include 'includes/navigation.html' %}{% endblock %}

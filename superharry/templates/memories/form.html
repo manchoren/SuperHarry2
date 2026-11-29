@@ -3,7 +3,7 @@
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url=back_url breadcrumbs=breadcrumbs %}
 <header class="sh-heading"><div><h1>{% if object %}Edit memory{% else %}Add a memory{% endif %}</h1><p class="sh-muted">Only your account can access this saved memory.</p></div></header>
-<form method="post" class="sh-card sh-stack" style="max-width: 42rem">
+<form method="post" class="sh-card sh-stack" style="max-width: 42rem" data-warn-unsaved>
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="sh-notice sh-notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
   {% for field in form %}
