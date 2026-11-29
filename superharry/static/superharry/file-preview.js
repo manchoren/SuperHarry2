@@ -101,6 +101,27 @@ previous.addEventListener("click", () => { if (pdf && currentPage > 1) { current
 next.addEventListener("click", () => { if (pdf && currentPage < pdf.numPages) { currentPage++; renderPage().catch(() => { status.textContent = "Preview is unavailable for this file."; }); } });
 document.querySelectorAll(".preview-file").forEach((button) => button.addEventListener("click", () => showFile(button.dataset.name, null, button.dataset.url)));
 
+const attachmentUrls = [];
+document.querySelectorAll(".chat-attachment-image[data-source], .chat-attachment-video[data-source]").forEach(async (media) => {
+  try {
+    const response = await fetch(media.dataset.source);
+    if (!response.ok) throw new Error("Attachment is unavailable.");
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    attachmentUrls.push(url);
+    if (media instanceof HTMLImageElement) {
+      media.src = url;
+    } else {
+      media.src = URL.createObjectURL(new Blob([blob], {type: media.dataset.mediaType}));
+      attachmentUrls.push(media.src);
+    }
+  } catch {
+    media.removeAttribute("data-source");
+    media.setAttribute("aria-label", `${media.getAttribute("aria-label") || media.alt}. Preview unavailable`);
+  }
+});
+window.addEventListener("pagehide", () => attachmentUrls.forEach((url) => URL.revokeObjectURL(url)), {once: true});
+
 if (window.FilePond && FilePond.supported()) {
   window.chatFilePond = FilePond.create(document.querySelector("#attachment"), {
     allowMultiple: true,

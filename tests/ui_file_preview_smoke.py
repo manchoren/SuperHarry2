@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
     picture = BytesIO()
     Image.new("RGB", (32, 24), "blue").save(picture, "PNG")
     ChatInput.objects.create(owner=user, message=message, name="picture.png", media_type="application/octet-stream", payload=picture.getvalue())
+    for name in ("movie.mp4", "movie.webm", "sheet.xlsx", "notes.odt", "archive.bin"):
+        ChatInput.objects.create(owner=user, message=message, name=name, media_type="application/octet-stream", payload=b"synthetic " + name.encode())
     reply = Message.objects.create(conversation=conversation, role="assistant", content="Generated file")
     job = SkillRun.objects.create(owner=user, reply=reply, skill_name="demo", repository_skill=True)
     (Path(directory) / f"{job.job_id}.skill-result").write_text(json.dumps({"status": "complete", "output": "done"}))
@@ -84,20 +86,37 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             assert page.get_by_role("navigation", name="Folder sections").get_by_role("link", name="Inputs").get_attribute("aria-current") == "page"
             assert page.get_by_role("link", name="Download sample.pdf").is_visible()
             page.goto(f"http://127.0.0.1:{server.server_port}/chat/{conversation.pk}/")
+            attachment_section = page.get_by_role("region", name="Conversation attachments")
+            assert attachment_section.is_visible()
+            assert page.locator("#messages").evaluate("node => node.compareDocumentPosition(document.querySelector('.chat-attachments')) & Node.DOCUMENT_POSITION_FOLLOWING")
+            attachment_names = attachment_section.locator(".chat-attachment-details strong").all_text_contents()
+            assert attachment_names == ["sample.pdf", "data.csv", "picture.png", "movie.mp4", "movie.webm", "sheet.xlsx", "notes.odt", "archive.bin"]
+            assert attachment_section.locator("video[controls]").count() == 2
+            assert attachment_section.locator(".preview-file").count() == 1
+            assert attachment_section.locator(".chat-attachment-image").count() == 1
+            assert attachment_section.get_by_role("link", name="Download", exact=True).count() == 8
+            assert attachment_section.get_by_role("button", name="Preview").is_visible()
+            assert attachment_section.locator('[data-attachment-kind="download"]').count() == 4
+            assert attachment_section.locator(".chat-attachment-actions").first.evaluate("element => parseFloat(getComputedStyle(element).columnGap) >= 10")
+            attachment_section.get_by_role("button", name="Preview").focus()
+            page.keyboard.press("Tab")
+            assert page.evaluate("document.activeElement.matches(':focus-visible') && document.activeElement.textContent.trim() === 'Download'")
+            page.wait_for_function("document.querySelector('.chat-attachment-image').naturalWidth === 32")
+            page.wait_for_function("document.querySelectorAll(\".chat-attachment-video[src^='blob:']\").length === 2")
+            for width, height in ((1280, 900), (390, 844)):
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                for value, theme in (("1", "light"), ("2", "dark")):
+                    page.locator("[data-theme-select]").evaluate("(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }", value)
+                    assert page.locator("html").get_attribute("data-theme") == theme
+                    page.screenshot(path=str(Path(directory) / f"attachments-{width}-{theme}.png"), full_page=True)
             page.get_by_text("Download generated.pdf").wait_for()
             page.locator(".skill-artifacts button").first.click()
             page.get_by_text("Page 1 of 1").wait_for()
             page.get_by_role("button", name="Close preview").click()
-            page.locator(".preview-file").first.click()
+            attachment_section.locator(".preview-file").click()
             page.get_by_text("Page 1 of 1").wait_for()
             assert page.locator("#preview-pdf").is_visible()
-            page.get_by_role("button", name="Close preview").click()
-            page.locator(".preview-file").nth(1).click()
-            page.locator("#preview-status").wait_for(state="visible", timeout=3000)
-            page.get_by_text("Preview is not available", exact=False).wait_for(timeout=3000)
-            page.get_by_role("button", name="Close preview").click()
-            page.locator(".preview-file").nth(2).click()
-            page.wait_for_function("document.querySelector('#preview-image').naturalWidth === 32")
             page.get_by_role("button", name="Close preview").click()
             page.locator('summary[aria-label="Attach files"]').click()
             attachment_panel = page.locator(".chat-attachment-panel")
@@ -160,8 +179,9 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             )
             page.get_by_label("Message", exact=True).fill("Save both files")
             page.get_by_role("button", name="Send", exact=True).click()
-            page.get_by_text("Download local.pdf").wait_for()
-            assert page.get_by_text("Download local.csv").is_visible()
+            page.get_by_role("heading", name="Attachments").wait_for()
+            page.wait_for_function("document.querySelectorAll('.chat-attachment-details strong').length === 10")
+            assert page.get_by_role("region", name="Conversation attachments").get_by_role("link", name="Download", exact=True).count() == 10
             page.get_by_role("link", name="Conversation files").click()
             assert page.get_by_role("table").is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

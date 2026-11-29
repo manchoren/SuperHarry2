@@ -57,7 +57,6 @@
         {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
       {% endfor %}
       <p>{{ message.content }}</p>
-      {% for attachment in message.attachments.all %}<p><a href="{% url 'input-download' attachment.pk %}">Download {{ attachment.name }}</a> <button class="sh-button sh-button-quiet preview-file" type="button" data-url="{% url 'input-download' attachment.pk %}" data-name="{{ attachment.name }}">Preview</button></p>{% endfor %}
       {% for attachment in message.removed_attachments.all %}<p>{{ attachment.name }} is no longer available</p>{% endfor %}
       {% for run in message.skill_runs.all %}
         <p><a href="{% url 'skill-run-detail' run.job_id %}">View {{ run.skill_name }} result</a></p>
@@ -80,6 +79,33 @@
     </article>
   {% endfor %}
 </section>
+
+{% if chat_attachments %}
+<section class="chat-attachments" aria-label="Conversation attachments">
+  <h2>Attachments</h2>
+  <ul>
+    {% for entry in chat_attachments %}{% with attachment=entry.file %}
+      <li class="chat-attachment" data-attachment-kind="{{ entry.kind }}">
+        <div class="chat-attachment-details">
+          <strong>{{ attachment.name }}</strong>
+          <small>{{ attachment.media_type }}</small>
+        </div>
+        {% if entry.kind == "image" %}
+          <img class="chat-attachment-image" data-source="{% url 'input-download' attachment.pk %}" alt="Preview of {{ attachment.name }}" loading="lazy">
+        {% elif entry.kind == "video" %}
+          <video class="chat-attachment-video" controls preload="metadata" data-source="{% url 'input-download' attachment.pk %}" data-media-type="{{ entry.video_type }}" aria-label="Video {{ attachment.name }}"></video>
+        {% endif %}
+        <div class="chat-attachment-actions" role="group" aria-label="Actions for {{ attachment.name }}">
+          {% if entry.kind == "pdf" %}
+            <button class="sh-button sh-button-quiet preview-file" type="button" data-url="{% url 'input-download' attachment.pk %}" data-name="{{ attachment.name }}">Preview</button>
+          {% endif %}
+          <a class="sh-button sh-button-secondary" href="{% url 'input-download' attachment.pk %}">Download</a>
+        </div>
+      </li>
+    {% endwith %}{% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <p id="chat-status" class="sh-notice" role="status" aria-live="polite"></p>
 <p><a id="chat-history" hidden>Open saved conversation</a></p>

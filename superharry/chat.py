@@ -379,12 +379,28 @@ def page(request, conversation_id=None):
         else None
     )
     history = ()
+    chat_attachments = []
     if conversation is not None:
         later_attempts = Message.objects.filter(prompt_id=OuterRef("prompt_id"), pk__gt=OuterRef("pk"))
         history = conversation.messages.annotate(
             turn_order=Coalesce("prompt_id", "pk"),
             has_later_attempt=Exists(later_attempts),
         ).order_by("turn_order", "pk")
+        attachments = ChatInput.objects.filter(
+            owner=request.user, message__conversation=conversation
+        ).only("pk", "name", "media_type", "message_id").order_by("message_id", "pk")
+        preview_kinds = {
+            "png": "image", "jpg": "image", "jpeg": "image",
+            "mp4": "video", "webm": "video", "pdf": "pdf",
+        }
+        for attachment in attachments:
+            suffix = attachment.name.lower().rsplit(".", 1)[-1] if "." in attachment.name else ""
+            kind = preview_kinds.get(suffix, "download")
+            chat_attachments.append({
+                "file": attachment,
+                "kind": kind,
+                "video_type": "video/webm" if suffix == "webm" else "video/mp4",
+            })
     available_skills = available_chat_skills()
     try:
         route_catalog = available_route_catalog()
@@ -414,6 +430,7 @@ def page(request, conversation_id=None):
         "conversations": conversations,
         "conversation": conversation,
         "history": history,
+        "chat_attachments": chat_attachments,
         "active_model": ChatRoute.active_id(),
         "model_options": model_options,
         "model_selection": model_selection,
