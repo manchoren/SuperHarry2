@@ -10,6 +10,34 @@ const reasoningControl = document.querySelector("#reasoning-effort");
 const reasoningLabel = document.querySelector("#reasoning-label");
 const compactContext = document.querySelector("#compact-context");
 
+const composerPopovers = Array.from(composer?.querySelectorAll("details.composer-popover") || []);
+function closeComposerPopovers(except = null) {
+  composerPopovers.forEach((popover) => {
+    if (popover !== except) popover.open = false;
+  });
+}
+composerPopovers.forEach((popover) => {
+  popover.addEventListener("toggle", () => {
+    if (popover.open) closeComposerPopovers(popover);
+  });
+  popover.addEventListener("change", (event) => {
+    if (event.target.matches("#attachment")) popover.open = false;
+  });
+});
+document.addEventListener("click", (event) => {
+  if (!composerPopovers.some((popover) => popover.open && popover.contains(event.target))) {
+    closeComposerPopovers();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !composerPopovers.some((popover) => popover.open)) return;
+  const openPopover = composerPopovers.find((popover) => popover.open);
+  event.preventDefault();
+  event.stopPropagation();
+  closeComposerPopovers();
+  openPopover?.querySelector("summary")?.focus({preventScroll: true});
+}, true);
+
 compactContext?.addEventListener("click", async () => {
   compactContext.disabled = true;
   statusMessage.textContent = "Compacting conversation context…";
@@ -72,6 +100,7 @@ reasoningControl?.addEventListener("change", async () => {
 });
 
 conversationModel?.addEventListener("change", async () => {
+  conversationModel.closest("details")?.removeAttribute("open");
   const previous = conversationModel.dataset.selection;
   const previousOption = Array.from(conversationModel.options).find((option) => option.value === previous);
   if (!conversationModel.dataset.endpoint) {
@@ -122,6 +151,9 @@ conversationModel?.addEventListener("change", async () => {
 });
 selectedSkill?.addEventListener("input", () => {
   document.querySelector("#selected-skill-label").textContent = selectedSkill.value ? `Skill: ${selectedSkill.value}` : "";
+});
+selectedSkill?.addEventListener("change", () => {
+  selectedSkill.closest("details")?.removeAttribute("open");
 });
 
 const highlights = document.querySelector("#message-highlights");
