@@ -88,31 +88,33 @@ try:
         assert files_tab.get_attribute("aria-current") == "page"
         page.get_by_role("row").filter(has_text="input.txt").get_by_role("link", name="Details").click()
         assert page.get_by_role("heading", name="input.txt").is_visible()
-        assert page.get_by_role("navigation", name="Folder sections").get_by_role(
-            "link", name="Files"
-        ).get_attribute("aria-current") == "page"
+        assert page.get_by_role("navigation", name="Folder sections").count() == 0
+        assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+            "link", name="File history"
+        ).is_visible()
 
         page.goto(base + f"/inputs/{chat_input.pk}/")
         assert page.get_by_role("heading", name=f"Input #{chat_input.pk}").is_visible()
-        assert page.get_by_role("navigation", name="Folder sections").get_by_role(
+        assert page.get_by_role("navigation", name="Folder sections").count() == 0
+        assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
             "link", name="Inputs"
-        ).get_attribute("aria-current") == "page"
-        page.get_by_role("navigation", name="Folder sections").get_by_role(
-            "link", name="Files"
-        ).click()
-        assert page.url.endswith("/files/")
+        ).is_visible()
+        page.get_by_role("link", name="Back").click()
+        assert page.url.endswith("/inputs/")
         page.goto(base + f"/files/artifact/{artifact.pk}/")
         assert page.get_by_role("heading", name="output.txt").is_visible()
-        assert page.get_by_role("navigation", name="Folder sections").get_by_role(
-            "link", name="Files"
-        ).get_attribute("aria-current") == "page"
-        page.get_by_role("navigation", name="Folder sections").get_by_role(
-            "link", name="Inputs"
-        ).click()
-        assert page.url.endswith("/inputs/")
+        assert page.get_by_role("navigation", name="Folder sections").count() == 0
+        assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+            "link", name="File history"
+        ).is_visible()
+        page.get_by_role("link", name="Back").click()
+        assert page.url.endswith("/files/")
         page.goto(base + f"/chat/{conversation.pk}/files/")
         assert page.get_by_role("navigation", name="Folder sections").get_by_role(
             "link", name="Files"
+        ).count() == 0
+        assert page.get_by_role("navigation", name="Breadcrumb").get_by_text(
+            "Files", exact=True
         ).get_attribute("aria-current") == "page"
         assert page.get_by_role("link", name="output.txt", exact=True).is_visible()
         assert page.get_by_label("Group for output.txt").is_visible()
@@ -122,15 +124,22 @@ try:
         page.get_by_role("link", name="Cancel").click()
         assert page.url.endswith("/files/")
         page.goto(base + f"/files/artifact/{artifact.pk}/")
-        page.get_by_role("navigation", name="Folder sections").get_by_role(
-            "link", name="Files"
-        ).click()
+        assert page.get_by_role("navigation", name="Folder sections").count() == 0
+        assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+            "link", name="File history"
+        ).is_visible()
+        page.get_by_role("link", name="Back").click()
         assert page.url.endswith("/files/")
 
         page.set_viewport_size({"width": 375, "height": 812})
-        for path in ("/inputs/", "/files/", f"/inputs/{chat_input.pk}/", f"/files/artifact/{artifact.pk}/"):
+        for path in ("/inputs/", "/files/"):
             page.goto(base + path)
             assert page.get_by_role("navigation", name="Folder sections").is_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        for path in (f"/inputs/{chat_input.pk}/", f"/files/artifact/{artifact.pk}/"):
+            page.goto(base + path)
+            assert page.get_by_role("navigation", name="Breadcrumb").is_visible()
+            assert page.get_by_role("navigation", name="Folder sections").count() == 0
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         empty_page = browser.new_page(viewport={"width": 375, "height": 812})
         empty_page.goto(base + "/login/")

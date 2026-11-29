@@ -160,7 +160,6 @@ def detail(request, kind, identifier):
                 next_url
                 and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure())
                 and next_url.split("?", 1)[0] == parent_url
-                and f"origin=conversation-{conversation.pk}" in next_url
             )
             back_url = next_url if valid_return else f"{parent_url}?origin=conversation-{conversation.pk}"
         else:
@@ -276,7 +275,7 @@ def delete(request):
                 conversation_id = None
             if conversation_id and any((item.run.reply.conversation_id == conversation_id for item in artifacts if item.run.reply_id)):
                 expected = reverse("conversation-files", args=(conversation_id,))
-                if url_has_allowed_host_and_scheme(return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) and return_url.split("?", 1)[0] == expected and f"origin=conversation-{conversation_id}" in return_url:
+                if url_has_allowed_host_and_scheme(return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) and return_url.split("?", 1)[0] == expected:
                     cancel_url = return_url
                     breadcrumbs.insert(0, {"label": "Conversation files", "url": expected})
         return render(request, "file_delete_confirm.html", {"owner": owner, "inputs": inputs, "artifacts": artifacts,

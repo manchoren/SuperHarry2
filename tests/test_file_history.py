@@ -33,6 +33,17 @@ class FileHistoryTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response, response.context['token']
 
+    def test_group_delete_confirmation_returns_to_conversation_files(self):
+        return_url = f'/chat/{self.conversation.pk}/files/?origin=conversation-{self.conversation.pk}'
+        response = self.client.get(
+            f'/chat/{self.conversation.pk}/groups/{self.group.pk}/delete/',
+            {'origin': f'conversation-{self.conversation.pk}', 'return': return_url},
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['cancel_url'], return_url)
+
     def test_owner_isolation_and_admin_audit(self):
         page = self.client.get('/files/')
         self.assertContains(page, 'today.txt')

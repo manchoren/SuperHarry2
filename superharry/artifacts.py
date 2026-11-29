@@ -58,4 +58,6 @@ def delete_group(request, conversation_id, group_id):
     first = group.artifacts.order_by('pk').first()
     if first is None:
         return redirect('conversation-files', conversation_id=conversation.pk)
-    return redirect(f"{reverse('file-delete')}?kind=artifact&id={first.pk}")
+    query = request.META.get('QUERY_STRING', '')
+    suffix = f"&{query}" if query else ''
+    return redirect(f"{reverse('file-delete')}?kind=artifact&id={first.pk}{suffix}")
