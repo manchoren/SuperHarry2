@@ -222,15 +222,25 @@ try:
         page.get_by_role("button", name="Create account").click()
         assert page.get_by_role("heading", name="Account details").is_visible()
         assert page.get_by_role("definition").filter(has_text="created-in-browser").is_visible()
+        account_crumbs = page.get_by_role("navigation", name="Breadcrumb")
+        assert account_crumbs.get_by_role("link", name="Accounts").is_visible()
+        assert account_crumbs.locator("a.sh-context-back").get_attribute("href") == "/accounts/"
         created_account_url = page.url
+        created_account_path = created_account_url.removeprefix(base)
         assert page.get_by_text("synthetic-browser-created-account-password").count() == 0
         page.get_by_role("link", name="Edit account").click()
+        assert page.get_by_role("navigation", name="Breadcrumb").locator(
+            "a.sh-context-back"
+        ).get_attribute("href") == created_account_path
         page.get_by_label("First name").fill("Jordan")
         page.get_by_label("Email").fill("jordan@example.test")
         page.get_by_role("button", name="Save changes").click()
         assert page.get_by_text("Jordan", exact=True).is_visible()
         assert page.get_by_text("jordan@example.test").is_visible()
         page.get_by_role("link", name="Reset password").click()
+        assert page.get_by_role("navigation", name="Breadcrumb").locator(
+            "a.sh-context-back"
+        ).get_attribute("href") == created_account_path
         reset_required_change = page.get_by_label("Require a password change at next sign-in")
         assert reset_required_change.is_checked()
         page.locator("#id_new_password1").fill("synthetic-browser-reset-password-4718")
@@ -268,6 +278,8 @@ try:
         page.set_viewport_size({"width": 1440, "height": 900})
         page.goto(base + "/accounts/audit/")
         assert page.get_by_role("heading", name="Account audit").is_visible()
+        audit_breadcrumb = page.get_by_role("navigation", name="Breadcrumb")
+        assert audit_breadcrumb.locator("a.sh-context-back").get_attribute("href") == "/accounts/"
         main_navigation = page.get_by_role("navigation", name="Main navigation")
         assert main_navigation.get_by_role("link", name="Accounts").get_attribute("aria-current") == "page"
         assert page.get_by_role("link", name="Account audit").count() == 0
@@ -298,6 +310,10 @@ try:
         page.goto(created_account_url)
         page.get_by_role("link", name="Delete account permanently").click()
         assert page.get_by_role("heading", name="Delete account permanently").is_visible()
+        assert page.locator(".sh-context-nav").count() == 1
+        assert page.get_by_role("navigation", name="Breadcrumb").locator(
+            "a.sh-context-back"
+        ).get_attribute("href") == created_account_path
         assert page.get_by_text("owned local skill(s)", exact=False).is_visible()
         assert page.get_by_text("other users", exact=False).is_visible()
         page.locator("#id_confirmation").focus()
