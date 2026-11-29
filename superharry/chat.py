@@ -624,7 +624,7 @@ def schedule_model(request, schedule_id):
     schedule.preferred_model = model
     schedule.save(update_fields=("preferred_model",))
     if request.POST.get("return_to") == "detail":
-        return redirect("schedule-detail", schedule_id=schedule.pk)
+        return _schedule_detail_return(request, schedule)
     return redirect("schedules")
 
 
@@ -635,10 +635,25 @@ def cancel_schedule(request, schedule_id):
     schedule = get_object_or_404(Schedule, pk=schedule_id, owner=request.user, conversation__owner=request.user)
     Schedule.objects.filter(pk=schedule.pk, owner=request.user).update(canceled=True, next_run=None)
     if request.POST.get("return_to") == "detail":
-        return redirect("schedule-detail", schedule_id=schedule.pk)
+        return _schedule_detail_return(request, schedule)
     if request.POST.get("return_to") == "menu":
         return redirect("schedules")
     return redirect("chat-history", conversation_id=schedule.conversation_id)
+
+
+def _schedule_detail_return(request, schedule):
+    detail_url = reverse("schedule-detail", args=(schedule.pk,))
+    origin = request.POST.get("origin", "")
+    if origin == "schedules":
+        return redirect(f"{detail_url}?origin=schedules")
+    previous_id = request.POST.get("id", "")
+    if (
+        origin == "schedule-detail"
+        and previous_id.isdigit()
+        and Schedule.objects.filter(pk=int(previous_id), owner=request.user).exists()
+    ):
+        return redirect(f"{detail_url}?origin=schedule-detail&id={previous_id}")
+    return redirect(detail_url)
 
 
 @dataclass(frozen=True)

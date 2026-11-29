@@ -55,6 +55,7 @@
       <form method="post" action="{% url 'schedule-model' schedule.pk %}" class="schedule-model-form" data-warn-unsaved>
         {% csrf_token %}
         <input type="hidden" name="return_to" value="detail">
+        {% if context_previous_schedule %}<input type="hidden" name="origin" value="schedule-detail"><input type="hidden" name="id" value="{{ context_previous_schedule }}">{% elif "?origin=schedules" in request.get_full_path %}<input type="hidden" name="origin" value="schedules">{% endif %}
         <label class="sh-field" for="schedule-model">Preferred model
           <select id="schedule-model" name="model">
             <option value="">Use active model</option>
