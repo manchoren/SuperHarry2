@@ -25,7 +25,7 @@
   <header class="catalog-header">
     <a class="catalog-brand" href="#top"><span class="sh-monogram" aria-hidden="true">S</span> SuperHarry</a>
     <nav class="catalog-jumps" aria-label="Catalog sections">
-      <a href="#chat">Chat</a><a href="#schedules">Schedules</a><a href="#accounts">Accounts</a><a href="#components">Components</a>
+      <a href="#chat">Chat</a><a href="#inputs-files">Files</a><a href="#schedules">Schedules</a><a href="#memories">Memories</a><a href="#skills">Skills</a><a href="#csv">CSV</a><a href="#settings">Settings</a><a href="#settings-accounts">Accounts</a><a href="#access">Access</a><a href="#components">Components</a>
     </nav>
     <fieldset class="catalog-theme">
       <legend class="sh-sr-only">Appearance</legend>
@@ -80,7 +80,7 @@
             <a href="#schedule-detail">View schedule</a>
           </div>
           <div class="sh-transcript">
-            <article class="sh-message sh-message-user"><p class="sh-message-label">You</p><p>Summarize inventory and flag items below target.</p></article>
+            <article class="sh-message sh-message-user"><p class="sh-message-label">You</p><p class="message-skill-mentions"><span>Skills:</span> <span class="skill-mention">/Summarize</span></p><p>Summarize inventory and flag items below target.</p></article>
             <article class="sh-message">
               <p class="sh-message-label">SuperHarry</p>
               <h4>Inventory review</h4>
@@ -97,18 +97,72 @@
               </details>
               <details class="sh-disclosure">
                 <summary class="sh-button sh-button-quiet"><svg class="sh-icon"><use href="#icon-skill"/></svg> Skills</summary>
-                <div class="sh-popover"><label class="sh-check"><input type="checkbox"> Summarize</label></div>
+                <div class="sh-popover"><label class="sh-field" for="skill-mention-search">Insert skill mention <input id="skill-mention-search" list="available-skills-example" autocomplete="off" placeholder="Search skills"></label><datalist id="available-skills-example"><option value="Summarize" label="Summarize source files"></datalist><small>Select a skill to insert its editable <code>/name</code> mention.</small></div>
               </details>
-              <label class="sh-model">Model <select aria-label="Model"><option>Auto</option><option>Example model</option></select></label>
+              <details class="sh-disclosure"><summary class="sh-button sh-button-quiet">Model · Auto</summary><div class="sh-popover sh-stack"><label class="sh-field" for="example-model">Model <select id="example-model"><option>Auto</option><option>Example model</option></select></label><label class="sh-field" for="example-reasoning">Reasoning <input id="example-reasoning" type="range" min="0" max="3" step="1" value="1"><output>Standard</output></label><label class="sh-check"><input type="checkbox" checked> Use saved memories in this conversation</label></div></details>
               <button class="sh-button sh-button-primary sh-send" type="button"><svg class="sh-icon"><use href="#icon-send"/></svg> Send</button>
             </div>
           </div>
-          <p class="sh-muted sh-memory-state">Memory: Off</p>
+          <p class="sh-muted sh-memory-state">New conversation · Memory is on by default. Turn it off before sending if you prefer.</p>
           <details class="sh-example-detail"><summary>Conversation files</summary><div class="sh-detail-body" id="conversation-files"><p>weekly-inventory.csv</p></div></details>
           <details class="sh-example-detail"><summary>Monthly handoff notes</summary><div class="sh-detail-body" id="monthly-transcript"><p>The latest handoff still needs a delivery date.</p></div></details>
+          <details class="sh-example-detail"><summary>Existing conversation · memory</summary><div class="sh-detail-body"><p class="sh-memory-state">Memory: On · This setting cannot be changed after the first message.</p></div></details>
+          <details class="sh-example-detail"><summary>Attachment and conversation files</summary><div class="sh-detail-body"><p><svg class="sh-icon" aria-hidden="true"><use href="#icon-clip"/></svg> quarterly-plan.csv · attached to this message</p><p>Conversation files are available from the conversation heading.</p></div></details>
+          <article class="sh-card sh-stack"><h4>Waiting / streaming</h4><p class="sh-status sh-status-info" role="status">SuperHarry is working…</p><p aria-live="polite">The summary is being prepared<span class="sh-sr-only">. Please wait.</span></p><button class="sh-button sh-button-secondary" type="button" disabled>Stop generating</button></article>
+          <article class="sh-card sh-stack"><h4>Incomplete response</h4><p class="sh-status sh-status-warning">Response interrupted</p><p>The connection ended before the reply was complete.</p><button class="sh-button sh-button-secondary" type="button">Retry response</button></article>
         </div>
       </div>
     </section>
+
+    <section class="catalog-section" id="inputs-files" aria-labelledby="inputs-files-heading">
+      <header class="catalog-section-heading"><h2 id="inputs-files-heading">Inputs and files</h2><p>Upload ownership, generated files, file history, audit, and deletion review.</p></header>
+      <div class="sh-screen-content sh-stack">
+        <article class="sh-card sh-stack"><header class="sh-heading"><h3>Inputs</h3><a class="sh-button sh-button-primary" href="#inputs-files">Upload input</a></header><table class="sh-table sh-compact-records"><thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Added</th><th scope="col">Actions</th></tr></thead><tbody><tr class="sh-compact-record"><th class="sh-compact-record" scope="row" data-label="Name">quarterly-plan.csv</th><td class="sh-compact-record" data-label="Type">text/csv</td><td class="sh-compact-record" data-label="Added">Nov 28, 2026</td><td class="sh-compact-record" data-label="Actions"><a href="#input-detail">View detail</a></td></tr></tbody></table></article>
+        <details class="sh-example-detail" open><summary id="input-detail">Input detail · quarterly-plan.csv</summary><div class="sh-detail-body"><p>Uploaded by Jordan Lee · 18 KB · CSV</p><a href="#inputs-files">Download input</a></div></details>
+        <article class="sh-card sh-stack"><h3>File history</h3><table class="sh-table sh-compact-records"><thead><tr><th scope="col">File</th><th scope="col">Conversation</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead><tbody><tr class="sh-compact-record"><th class="sh-compact-record" scope="row" data-label="File">inventory-summary.pdf</th><td class="sh-compact-record" data-label="Conversation">Weekly inventory report</td><td class="sh-compact-record" data-label="Updated">Nov 29, 2026</td><td class="sh-compact-record" data-label="Actions"><a href="#file-detail">Details</a></td></tr></tbody></table><details class="sh-example-detail"><summary id="file-detail">File detail</summary><div class="sh-detail-body"><p>Generated PDF · 2 pages · Available</p><p>Created by a completed task on Nov 29.</p><h4>File access audit</h4><p>Jordan Lee previewed inventory-summary.pdf · Nov 29, 2026 at 2:14 PM</p><p>Jordan Lee downloaded inventory-summary.pdf · Nov 29, 2026 at 2:15 PM</p><a href="#deletion-review">Review deletion</a></div></details></article>
+        <details class="sh-example-detail" id="deletion-review"><summary>Deletion review · inventory-summary.pdf</summary><div class="sh-detail-body"><p>This file will be removed from this account.</p><div class="sh-actions"><a class="sh-button sh-button-danger" href="#inputs-files">Delete file</a><a href="#inputs-files">Cancel</a></div></div></details>
+      </div>
+    </section>
+
+    <section class="catalog-section" id="memories" aria-labelledby="memories-heading"><header class="catalog-section-heading"><h2 id="memories-heading">Memories</h2><p>Saved facts and their create, edit, and delete states.</p></header><div class="sh-screen-content sh-stack">
+      <article class="sh-card sh-stack"><header class="sh-heading"><h3>Saved memories</h3><a class="sh-button sh-button-primary" href="#memory-form">Add memory</a></header><table class="sh-table sh-compact-records"><thead><tr><th scope="col">Memory</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead><tbody><tr class="sh-compact-record"><th class="sh-compact-record" scope="row" data-label="Memory">Prefers concise weekly summaries with action items.</th><td class="sh-compact-record" data-label="Created">Nov 12, 2026</td><td class="sh-compact-record" data-label="Actions"><a href="#memory-detail">View</a> · <a href="#memory-form">Edit</a> · <a href="#memory-delete">Delete</a></td></tr></tbody></table></article>
+      <details class="sh-example-detail" open><summary id="memory-detail">Memory detail</summary><div class="sh-detail-body"><p>Prefers concise weekly summaries with action items.</p><a href="#memory-form">Edit memory</a></div></details>
+      <form class="sh-card sh-stack" id="memory-form"><h3>Create or edit memory</h3><label class="sh-field">Memory text <textarea rows="3">Prefers concise weekly summaries with action items.</textarea></label><div class="sh-actions"><button class="sh-button sh-button-primary" type="button">Save memory</button><a href="#memories">Cancel</a></div></form>
+      <details class="sh-example-detail" id="memory-delete"><summary>Delete memory confirmation</summary><div class="sh-detail-body"><p>Delete this saved memory?</p><div class="sh-actions"><button class="sh-button sh-button-danger" type="button">Delete memory</button><a href="#memories">Cancel</a></div></div></details>
+    </div></section>
+
+    <section class="catalog-section" id="skills" aria-labelledby="skills-heading"><header class="catalog-section-heading"><h2 id="skills-heading">Skills</h2><p>Repository and owned skills, drafts, execution results, and browser consent.</p></header><div class="sh-screen-content sh-stack">
+      <article class="sh-card sh-stack"><header class="sh-heading"><h3>Skill catalog</h3><a class="sh-button sh-button-primary" href="#skill-owned">Create skill</a></header><table class="sh-table sh-compact-records"><thead><tr><th scope="col">Skill</th><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody><tr class="sh-compact-record"><th class="sh-compact-record" scope="row" data-label="Skill">Summarize</th><td class="sh-compact-record" data-label="Source">Repository</td><td class="sh-compact-record" data-label="Status">Ready</td><td class="sh-compact-record" data-label="Action"><a href="#skill-repository">Details</a></td></tr><tr class="sh-compact-record"><th class="sh-compact-record" scope="row" data-label="Skill">Quarterly planner</th><td class="sh-compact-record" data-label="Source">Owned</td><td class="sh-compact-record" data-label="Status">Draft</td><td class="sh-compact-record" data-label="Action"><a href="#skill-owned">Edit</a></td></tr></tbody></table></article>
+      <details class="sh-example-detail" id="skill-repository"><summary>Repository skill · read-only detail</summary><div class="sh-detail-body"><p>Summarize source files into a concise report.</p><p class="sh-muted">Repository skills are read-only.</p></div></details>
+      <form class="sh-card sh-stack" id="skill-owned"><h3>Owned skill · draft</h3><label class="sh-field">Name <input value="Quarterly planner"></label><label class="sh-field">Instructions <textarea rows="3">Review the supplied quarterly plan and list milestones.</textarea></label><div class="sh-actions"><button class="sh-button sh-button-primary" type="button">Save draft</button><button class="sh-button sh-button-secondary" type="button">Run skill</button></div></form>
+      <article class="sh-card sh-stack" id="skill-result"><h3>Execution result</h3><p><span class="sh-status sh-status-success">Completed</span> Quarterly planner · 14 seconds</p><p>Three milestones identified. <a href="#skill-result">View output</a></p><details class="sh-example-detail"><summary>Browser control · consent required</summary><div class="sh-detail-body"><p>The skill requests control of a browser tab.</p><div class="sh-actions"><button class="sh-button sh-button-primary" type="button">Approve this action</button><button class="sh-button sh-button-secondary" type="button">Deny</button></div></div></details></article>
+    </div></section>
+
+    <section class="catalog-section" id="csv" aria-labelledby="csv-heading"><header class="catalog-section-heading"><h2 id="csv-heading">CSV</h2><p>Previous results and success, running, and failure summaries.</p></header><div class="sh-screen-content sh-stack">
+      <article class="sh-card sh-stack"><h3>Previous results</h3><table class="sh-table sh-compact-records"><thead><tr><th scope="col">File</th><th scope="col">Status</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead><tbody><tr class="sh-compact-record"><th class="sh-compact-record" scope="row" data-label="File">quarterly-plan.csv</th><td class="sh-compact-record" data-label="Status"><span class="sh-status sh-status-success">Completed</span></td><td class="sh-compact-record" data-label="Updated">Nov 29, 2026</td><td class="sh-compact-record" data-label="Actions"><a href="#csv-success">View summary</a> · <a href="#csv">Download</a></td></tr></tbody></table></article>
+      <article class="sh-card sh-stack" id="csv-success"><h3>Success summary</h3><p class="sh-status sh-status-success">Analysis complete</p><p>24 rows processed; 3 trends found.</p><a href="#csv">Download results</a></article>
+      <article class="sh-card sh-stack" id="csv-running"><h3>Pending / running</h3><p class="sh-status sh-status-info">Queued · waiting for a worker</p><p>quarterly-plan.csv · Submitted just now</p></article>
+      <article class="sh-card sh-stack" id="csv-failure"><h3>Failure summary</h3><p class="sh-status sh-status-error">Could not process file</p><p>The file needs a header row. Check the CSV and try again.</p><a href="#csv">Choose another file</a></article>
+    </div></section>
+
+    <section class="catalog-section" id="settings" aria-labelledby="settings-heading"><header class="catalog-section-heading"><h2 id="settings-heading">Settings</h2><p>Profile and avatar, password, and agent guidance.</p></header><div class="sh-screen-content sh-stack">
+      <form class="sh-card sh-stack"><h3>Profile</h3><p class="sh-monogram" aria-label="Avatar preview">JL</p><label class="sh-field">Display name <input value="Jordan Lee"></label><label class="sh-field">Avatar <input type="file" accept="image/*"></label><button class="sh-button sh-button-primary" type="button">Save profile</button></form>
+      <form class="sh-card sh-stack"><h3>Password</h3><label class="sh-field">Current password <input type="password"></label><label class="sh-field">New password <input type="password"></label><button class="sh-button sh-button-secondary" type="button">Change password</button></form>
+      <form class="sh-card sh-stack"><h3>Agent guidance</h3><label class="sh-field">Instructions for the assistant <textarea rows="3">Use concise headings and call out assumptions.</textarea></label><button class="sh-button sh-button-primary" type="button">Save guidance</button></form>
+    </div></section>
+
+    <section class="catalog-section" id="access" aria-labelledby="access-heading"><header class="catalog-section-heading"><h2 id="access-heading">Access</h2><p>Sign in and required password change, with validation feedback.</p></header><div class="sh-screen-content sh-stack">
+      <form class="sh-card sh-stack"><h3>Sign in</h3><label class="sh-field">Username <input autocomplete="username" value="jordan"></label><label class="sh-field">Password <input type="password" autocomplete="current-password"></label><button class="sh-button sh-button-primary" type="button">Sign in</button></form>
+      <form class="sh-card sh-stack"><h3>Change your password</h3><p class="sh-notice sh-notice-warning" role="status">Set a new password to continue.</p><label class="sh-field">New password <input type="password" aria-invalid="true" aria-describedby="password-error"></label><p id="password-error" class="sh-notice sh-notice-error" role="alert">Use at least 12 characters.</p><label class="sh-field">Confirm password <input type="password"></label><button class="sh-button sh-button-primary" type="button">Update password</button></form>
+    </div></section>
+
+    <section class="catalog-section" id="settings-accounts" aria-labelledby="settings-accounts-heading"><header class="catalog-section-heading"><h2 id="settings-accounts-heading">Account management</h2><p>List and filters, account detail, editing, audit, reset, and lifecycle states.</p></header><div class="sh-screen-content sh-stack">
+      <article class="sh-card sh-stack"><h3>Account detail · jordan</h3><p>Jordan Lee · jordan@example.com · Regular · Active</p><div class="sh-actions"><a href="#account-form">Edit account</a><a href="#account-audit">Audit history</a><a href="#account-reset">Reset password</a><a href="#account-delete">Delete account</a></div></article>
+      <form class="sh-card sh-stack" id="account-reset"><h3>Create or edit account · password reset</h3><label class="sh-field">Username <input value="jordan"></label><label class="sh-field">Email <input type="email" value="jordan@example.com"></label><button class="sh-button sh-button-primary" type="button">Save account</button><button class="sh-button sh-button-secondary" type="button">Send password reset</button></form>
+      <article class="sh-card sh-stack"><h3>Lifecycle result</h3><p class="sh-status sh-status-success">Account created</p><p>jordan@example.com can sign in after setting a password.</p></article>
+      <details class="sh-example-detail" id="account-delete"><summary>Delete account · confirmation</summary><div class="sh-detail-body"><p>Deleting this account removes its saved data.</p><button class="sh-button sh-button-danger" type="button">Delete account</button></div></details>
+      <article class="sh-card sh-stack"><h3>Pending deletion</h3><p class="sh-status sh-status-warning">Deletion scheduled</p><p>Account access is disabled while deletion is pending.</p><button class="sh-button sh-button-secondary" type="button">Cancel deletion</button></article>
+    </div></section>
 
     <section class="catalog-section" id="schedules" aria-labelledby="schedules-example">
       <header class="catalog-section-heading"><h2 id="schedules-example">Schedules</h2><p>The list shows when tasks run and how they ended. Editing stays in the detail.</p></header>
@@ -142,6 +196,7 @@
             </div>
           </details>
           <details class="sh-example-detail"><summary>Monthly handoff notes · task detail</summary><div class="sh-detail-body" id="alternate-conversation"><p>The last run needs user input.</p></div></details>
+          <article class="sh-card sh-stack"><h3>Other schedule states</h3><p><span class="sh-status sh-status-success">Completed</span> Quarterly stock check · Nov 28</p><p><span class="sh-status">Canceled</span> Regional price review · Nov 27</p><p><span class="sh-status sh-status-warning">Needs user input</span> Monthly handoff notes</p></article>
         </div>
       </div>
     </section>
@@ -220,15 +275,46 @@
   Choose a PNG or JPEG and try again.
 &lt;/p&gt;</code></pre></details>
         </section>
+        <section class="catalog-specimen" aria-labelledby="compact-records-heading">
+          <h3 id="compact-records-heading">Shared compact records</h3>
+          <p>Keep the semantic table at wide widths. At narrow widths, show every value under its column label and keep authorized row actions together.</p>
+          <div class="sh-table-region" role="region" tabindex="0" aria-label="Example task list">
+            <table class="sh-table sh-compact-records">
+              <thead><tr><th scope="col">Task</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+              <tbody><tr class="sh-compact-record">
+                <th class="sh-compact-record" scope="row" data-label="Task">Quarterly supplies review for the west campus</th>
+                <td class="sh-compact-record" data-label="Owner">Jordan Lee</td>
+                <td class="sh-compact-record" data-label="Status"><span class="sh-status sh-status-success">Completed</span></td>
+                <td class="sh-compact-record" data-label="Actions"><span class="sh-actions"><a href="#accounts">View details</a><a href="#accounts">Download CSV</a></span></td>
+              </tr></tbody>
+            </table>
+          </div>
+          <details class="catalog-code"><summary>HTML</summary><pre><code>&lt;div class="sh-table-region" role="region" tabindex="0" aria-label="Task list"&gt;
+  &lt;table class="sh-table sh-compact-records"&gt;
+    &lt;thead&gt;&lt;tr&gt;
+      &lt;th scope="col"&gt;Task&lt;/th&gt;
+      &lt;th scope="col"&gt;Owner&lt;/th&gt;
+      &lt;th scope="col"&gt;Status&lt;/th&gt;
+      &lt;th scope="col"&gt;Actions&lt;/th&gt;
+    &lt;/tr&gt;&lt;/thead&gt;
+    &lt;tbody&gt;&lt;tr class="sh-compact-record"&gt;
+      &lt;th class="sh-compact-record" scope="row" data-label="Task"&gt;Quarterly supplies review&lt;/th&gt;
+      &lt;td class="sh-compact-record" data-label="Owner"&gt;Jordan Lee&lt;/td&gt;
+      &lt;td class="sh-compact-record" data-label="Status"&gt;Completed&lt;/td&gt;
+      &lt;td class="sh-compact-record" data-label="Actions"&gt;&lt;a href="/tasks/1/"&gt;View details&lt;/a&gt;&lt;/td&gt;
+    &lt;/tr&gt;&lt;/tbody&gt;
+  &lt;/table&gt;
+&lt;/div&gt;</code></pre></details>
+        </section>
         <section class="catalog-specimen" id="new-chat-example" aria-labelledby="memory-heading">
           <h3 id="memory-heading">New chat and memory</h3>
-          <p>Start with memory unchecked. In an existing chat, show the current setting as text.</p>
+          <p>Memory starts enabled for a new conversation. Let the user opt out before the first message; existing conversation memory is read-only.</p>
           <div class="sh-card sh-stack">
-            <label class="sh-check"><input type="checkbox"> Use saved memories in this conversation</label>
+            <details class="sh-disclosure" open><summary class="sh-button sh-button-quiet">Model</summary><div class="sh-popover sh-stack"><p>Active model: Auto</p><label class="sh-field">Reasoning <select><option>Standard</option><option>Extended</option></select></label><label class="sh-check"><input type="checkbox" checked> Use saved memories in this conversation</label></div></details>
             <label class="sh-field">Message <textarea rows="2" placeholder="Ask SuperHarry"></textarea></label>
           </div>
           <details class="catalog-code"><summary>HTML</summary><pre><code>&lt;label class="sh-check"&gt;
-  &lt;input type="checkbox" name="use_memory"&gt;
+  &lt;input type="checkbox" name="use_memory" checked&gt;
   Use saved memories in this conversation
 &lt;/label&gt;</code></pre></details>
         </section>
@@ -310,13 +396,16 @@
       &lt;summary class="sh-button sh-button-quiet"&gt;Attach files&lt;/summary&gt;
       &lt;div class="sh-popover"&gt;…&lt;/div&gt;
     &lt;/details&gt;
-    &lt;label class="sh-model"&gt;Model &lt;select name="model"&gt;&lt;option&gt;Auto&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+    &lt;details class="sh-disclosure"&gt;
+      &lt;summary class="sh-button sh-button-quiet"&gt;Model&lt;/summary&gt;
+      &lt;div class="sh-popover"&gt;Active model, supported reasoning, and the enabled memory toggle&lt;/div&gt;
+    &lt;/details&gt;
     &lt;button class="sh-button sh-button-primary sh-send" type="submit"&gt;Send&lt;/button&gt;
   &lt;/div&gt;
 &lt;/div&gt;
 
 &lt;div class="sh-table-region" role="region" tabindex="0" aria-label="Account list"&gt;
-  &lt;table class="sh-table"&gt;
+  &lt;table class="sh-table sh-compact-records"&gt;
     &lt;thead&gt;&lt;tr&gt;&lt;th scope="col"&gt;Username&lt;/th&gt;…&lt;/tr&gt;&lt;/thead&gt;
     &lt;tbody&gt;&lt;tr&gt;&lt;th scope="row"&gt;alex&lt;/th&gt;…&lt;/tr&gt;&lt;/tbody&gt;
   &lt;/table&gt;

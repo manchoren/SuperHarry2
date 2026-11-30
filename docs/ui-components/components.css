@@ -1,6 +1,6 @@
 /* Shared components. Set data-theme on the .sh root to override the system. */
 .sh {
-  color-scheme: light;
+  color-scheme: inherit;
   --sh-radius: .65rem;
   --sh-target: 2.75rem;
   background: var(--sh-bg);
@@ -8,12 +8,16 @@
   font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+:root[data-theme="light"] .sh:not(.catalog) { color-scheme: light; }
+:root[data-theme="dark"] .sh:not(.catalog) { color-scheme: dark; }
+
 .sh:is([data-theme="dark"], :has(.catalog-theme input[value="dark"]:checked)) {
   color-scheme: dark;
 }
+.sh:has(.catalog-theme input[value="light"]:checked) { color-scheme: light; }
 
 @media (prefers-color-scheme: dark) {
-  .sh:not([data-theme], :has(.catalog-theme input:is([value="light"], [value="dark"]):checked)) {
+  :root:not([data-theme]) .sh:not([data-theme], :has(.catalog-theme input:is([value="light"], [value="dark"]):checked)) {
     color-scheme: dark;
   }
 }
@@ -102,6 +106,13 @@
 .sh .sh-button-secondary { border-color: var(--sh-control-line); }
 .sh .sh-button-quiet { border: 0; }
 .sh :is(.sh-button-secondary, .sh-button-quiet):hover { background: var(--sh-selected); }
+.sh-context-nav { display: flex; align-items: center; gap: .65rem; margin-block: .5rem 1rem; min-width: 0; }
+.sh-context-back { min-height: 2.25rem; padding-inline: .4rem; white-space: nowrap; }
+.sh-context-crumbs { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; list-style: none; padding: 0; margin: 0; color: var(--sh-muted); min-width: 0; }
+.sh-context-crumbs li + li::before { content: "/"; margin-inline-end: .4rem; color: var(--sh-control-line); }
+.sh-context-crumbs a { color: var(--sh-link); }
+.sh-context-crumbs [aria-current="page"] { color: var(--sh-text); overflow-wrap: anywhere; }
+@media (max-width: 36rem) { .sh-context-nav { align-items: flex-start; } .sh-context-back { flex: 0 0 auto; } }
 .sh .sh-button-danger { border-color: var(--sh-danger); color: var(--sh-danger); }
 .sh .sh-button-danger:hover { background: var(--sh-danger-bg); }
 .sh .sh-button:disabled { cursor: default; opacity: .5; }
@@ -189,6 +200,7 @@
 .sh-rail a:is(:hover, :focus-visible)::after { opacity: 1; }
 .sh-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; margin-bottom: 1rem; }
 .sh-heading h3 { font-size: clamp(1.35rem, 2.75vw, 1.9rem); line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.sh-heading h1 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }
 
 .sh-chat-screen:has(.sh-history[open]) { grid-template-columns: 3.4rem minmax(9rem, 13rem) minmax(0, 1fr); }
 .sh-history {
@@ -290,6 +302,8 @@
 .sh-table :is(th, td) { padding: .65rem .75rem; border-block-end: 1px solid var(--sh-line); text-align: start; }
 .sh-table tbody tr:last-child > * { border-block-end: 0; }
 .sh-table tbody td:last-child a { white-space: nowrap; }
+.sh-compact-records { min-width: 35rem; }
+.sh-compact-records .sh-compact-record > * { min-width: 0; }
 .input-upload-form + .sh-table-region { margin-top: 1.25rem; }
 .sh-mobile-tasks { display: none; }
 .sh-task-card { display: grid; gap: .5rem; }
@@ -307,6 +321,18 @@
 .sh-empty { display: grid; justify-items: start; gap: .4rem; padding: .85rem; border: 1px dashed var(--sh-control-line); border-radius: var(--sh-radius); }
 .sh-empty .sh-field { width: min(100%, 19rem); }
 
+@media (prefers-reduced-motion: reduce) {
+  .sh .sh-compact-records,
+  .sh .sh-compact-records *,
+  .sh .sh-compact-records *::before,
+  .sh .sh-compact-records *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
 @media (max-width: 56rem) {
   .sh-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -317,6 +343,19 @@
   .sh-history-header { justify-content: flex-start; gap: .6rem; }
   .sh-search .sh-field { inset-inline-start: 0; inset-inline-end: auto; width: min(12rem, 46vw); }
   .sh-chat-content .sh-heading { align-items: flex-start; }
+  .sh-table-region:has(.sh-compact-records) { overflow: visible; border: 0; background: transparent; }
+  .sh-compact-records { display: grid; width: 100%; min-width: 0; gap: .65rem; }
+  .sh-compact-records thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+  .sh-compact-records tbody { display: grid; gap: .65rem; }
+  .sh-compact-records tbody > tr.sh-compact-record { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: .5rem .75rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
+  .sh-compact-records .sh-compact-record > * { display: grid; grid-template-columns: minmax(5.5rem, .75fr) minmax(0, 1.25fr); gap: .25rem .75rem; width: auto; padding: .45rem 0; border-block-end: 1px solid var(--sh-line); overflow-wrap: anywhere; text-align: start !important; white-space: normal; }
+  .sh-compact-records .sh-compact-record > *:last-child { width: auto; border-block-end: 0; white-space: normal; }
+  .sh-table.sh-table-actions.sh-compact-records :is(th, td):last-child { width: auto; white-space: normal; }
+  .sh-table.sh-table-actions.sh-compact-records .sh-compact-record > :last-child { grid-template-columns: minmax(0, 1fr); }
+  .sh-table.sh-table-actions.sh-compact-records .sh-compact-record > :last-child a { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .sh-compact-records .sh-compact-record > *::before { content: attr(data-label); color: var(--sh-muted); font-size: .82rem; font-weight: 600; }
+  .sh-compact-records tbody > tr.sh-compact-empty-row { display: block; width: 100%; padding: .85rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
+  .sh-compact-records .sh-compact-empty-row > td { display: block; width: 100%; padding: 0; border: 0; text-align: start; white-space: normal; }
   .sh-table-region:has(+ .sh-mobile-tasks) { display: none; }
   .sh-mobile-tasks { display: grid; gap: .55rem; }
 }

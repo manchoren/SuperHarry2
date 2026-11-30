@@ -6,6 +6,7 @@
 .skill-page pre { max-width: 100%; overflow: auto; white-space: pre-wrap; padding: .75rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-panel); }
 .skill-page .skill-table-wrap { min-width: 0; overflow-x: auto; }
 .skill-page .sh-table { min-width: 42rem; }
+@media (max-width: 56rem) { .skill-page .sh-compact-records { min-width: 0; } }
 .skill-page :is(input, select, textarea) { max-width: 100%; }
 .skill-page .browser-workspace { min-width: 0; }
 .skill-page .browser-session :is(button, input) { max-width: 100%; }

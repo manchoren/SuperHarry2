@@ -27,6 +27,7 @@ from django.db import connections
 from django.conf import settings
 from playwright.sync_api import sync_playwright
 from superharry.models import AccountAudit
+from tests.ui_compact_record_support import assert_compact_record_table
 
 call_command("migrate", verbosity=0)
 settings.UI_COMPONENT_CATALOG_ENABLED = True
@@ -37,6 +38,13 @@ manager = get_user_model().objects.create_user(
 manager.groups.add(administrators)
 get_user_model().objects.create_user(
     username="browser-regular", email="regular-browser@example.test", password="synthetic-browser-regular-password"
+)
+long_username = "synthetic-" + "long-account-name-" * 4
+long_email = "synthetic-" + "long-address-" * 4 + "@example.test"
+long_account = get_user_model().objects.create_user(
+    username=long_username,
+    email=long_email,
+    password="synthetic-long-account-password",
 )
 get_user_model().objects.create_user(
     username="browser-inactive", password="synthetic-browser-inactive-password", is_active=False
@@ -52,15 +60,31 @@ privileged.groups.add(administrators)
 superuser = get_user_model().objects.create_superuser(
     username="browser-owner", password="synthetic-browser-owner-password"
 )
+long_actor_username = "synthetic-" + "long-audit-actor-" * 4
+long_actor = get_user_model().objects.create_superuser(
+    username=long_actor_username,
+    password="synthetic-long-audit-password",
+)
 AccountAudit.objects.create(
-    actor=manager,
+    actor=long_actor,
     target=privileged,
-    actor_id_snapshot=manager.pk,
-    actor_username=manager.username,
+    actor_id_snapshot=long_actor.pk,
+    actor_username=long_actor_username,
     actor_is_privileged=True,
     target_id_snapshot=privileged.pk,
     target_username=privileged.username,
     target_is_privileged=True,
+    action="created",
+)
+AccountAudit.objects.create(
+    actor=long_actor,
+    target=long_account,
+    actor_id_snapshot=long_actor.pk,
+    actor_username=long_actor_username,
+    actor_is_privileged=True,
+    target_id_snapshot=long_account.pk,
+    target_username=long_username,
+    target_is_privileged=False,
     action="created",
 )
 
@@ -134,8 +158,19 @@ try:
         assert page.get_by_role("link", name="Create regular account").is_visible()
         assert page.get_by_text("browser-regular").is_visible()
         assert page.get_by_text("hidden-privileged").count() == 0
+        for width in (1440, 768, 375):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(base + "/accounts/")
+            assert_compact_record_table(
+                page, page.get_by_role("table").first, narrow=width <= 768
+            )
+            assert page.get_by_text(long_username, exact=True).is_visible()
+            long_row = page.get_by_role("row").filter(has_text=long_username)
+            assert long_row.get_by_role("link", name="View").is_visible()
+            assert long_row.get_by_role("link", name="Edit").is_visible()
         page.goto(base + "/accounts/audit/")
-        assert page.get_by_text("No account events are available.").is_visible()
+        assert page.get_by_text(long_username, exact=True).is_visible()
+        assert page.get_by_text("hidden-privileged", exact=True).count() == 0
         page.goto(base + "/accounts/")
         page.get_by_label("Status").focus()
         page.keyboard.press("Tab")
@@ -175,6 +210,14 @@ try:
         page.get_by_label("Password:").fill("synthetic-browser-owner-password")
         page.get_by_role("button", name="Sign in").click()
         page.get_by_role("link", name="Accounts").click()
+        for width in (1440, 768, 375):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(base + "/accounts/audit/")
+            assert_compact_record_table(
+                page, page.get_by_role("table").first, narrow=width <= 768
+            )
+            assert page.get_by_text(long_actor_username, exact=True).first.is_visible()
+        page.goto(base + "/accounts/")
         assert page.get_by_label("Role").is_visible()
         page.get_by_label("Role").select_option("administrator")
         page.get_by_role("button", name="Apply filters").click()
@@ -264,6 +307,27 @@ try:
         page.get_by_label("Password:").fill("synthetic-browser-manager-password")
         page.get_by_role("button", name="Sign in").click()
         page.wait_for_url(f"http://127.0.0.1:{server.server_port}/")
+
+        for path in ("/accounts/", "/accounts/audit/"):
+            for width in (1440, 768, 375):
+                page.set_viewport_size({"width": width, "height": 900})
+                for theme_name in ("light", "dark"):
+                    page.goto(base + path)
+                    choose_theme(page, theme_name)
+                    table = page.get_by_role("table").first
+                    assert_compact_record_table(
+                        page, table, narrow=width <= 768
+                    )
+                    long_row = table.get_by_role("row").filter(
+                        has_text=long_username
+                    )
+                    assert long_row.is_visible(), (path, width, theme_name)
+                    if path == "/accounts/":
+                        assert long_row.get_by_role("link", name="View").is_visible()
+                        assert long_row.get_by_role("link", name="Edit").is_visible()
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= window.innerWidth"
+                    ), (path, width, theme_name)
 
         page.set_viewport_size({"width": 375, "height": 812})
         page.goto(base + "/accounts/")

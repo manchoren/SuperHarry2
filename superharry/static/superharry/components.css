@@ -302,6 +302,8 @@
 .sh-table :is(th, td) { padding: .65rem .75rem; border-block-end: 1px solid var(--sh-line); text-align: start; }
 .sh-table tbody tr:last-child > * { border-block-end: 0; }
 .sh-table tbody td:last-child a { white-space: nowrap; }
+.sh-compact-records { min-width: 35rem; }
+.sh-compact-records .sh-compact-record > * { min-width: 0; }
 .input-upload-form + .sh-table-region { margin-top: 1.25rem; }
 .sh-mobile-tasks { display: none; }
 .sh-task-card { display: grid; gap: .5rem; }
@@ -319,6 +321,18 @@
 .sh-empty { display: grid; justify-items: start; gap: .4rem; padding: .85rem; border: 1px dashed var(--sh-control-line); border-radius: var(--sh-radius); }
 .sh-empty .sh-field { width: min(100%, 19rem); }
 
+@media (prefers-reduced-motion: reduce) {
+  .sh .sh-compact-records,
+  .sh .sh-compact-records *,
+  .sh .sh-compact-records *::before,
+  .sh .sh-compact-records *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
 @media (max-width: 56rem) {
   .sh-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -329,6 +343,19 @@
   .sh-history-header { justify-content: flex-start; gap: .6rem; }
   .sh-search .sh-field { inset-inline-start: 0; inset-inline-end: auto; width: min(12rem, 46vw); }
   .sh-chat-content .sh-heading { align-items: flex-start; }
+  .sh-table-region:has(.sh-compact-records) { overflow: visible; border: 0; background: transparent; }
+  .sh-compact-records { display: grid; width: 100%; min-width: 0; gap: .65rem; }
+  .sh-compact-records thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+  .sh-compact-records tbody { display: grid; gap: .65rem; }
+  .sh-compact-records tbody > tr.sh-compact-record { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: .5rem .75rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
+  .sh-compact-records .sh-compact-record > * { display: grid; grid-template-columns: minmax(5.5rem, .75fr) minmax(0, 1.25fr); gap: .25rem .75rem; width: auto; padding: .45rem 0; border-block-end: 1px solid var(--sh-line); overflow-wrap: anywhere; text-align: start !important; white-space: normal; }
+  .sh-compact-records .sh-compact-record > *:last-child { width: auto; border-block-end: 0; white-space: normal; }
+  .sh-table.sh-table-actions.sh-compact-records :is(th, td):last-child { width: auto; white-space: normal; }
+  .sh-table.sh-table-actions.sh-compact-records .sh-compact-record > :last-child { grid-template-columns: minmax(0, 1fr); }
+  .sh-table.sh-table-actions.sh-compact-records .sh-compact-record > :last-child a { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .sh-compact-records .sh-compact-record > *::before { content: attr(data-label); color: var(--sh-muted); font-size: .82rem; font-weight: 600; }
+  .sh-compact-records tbody > tr.sh-compact-empty-row { display: block; width: 100%; padding: .85rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
+  .sh-compact-records .sh-compact-empty-row > td { display: block; width: 100%; padding: 0; border: 0; text-align: start; white-space: normal; }
   .sh-table-region:has(+ .sh-mobile-tasks) { display: none; }
   .sh-mobile-tasks { display: grid; gap: .55rem; }
 }

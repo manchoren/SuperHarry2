@@ -1791,7 +1791,7 @@ class ChatTests(TestCase):
         self.assertNotIn("Coffee should be served black", json.dumps(self.requests[-1][2]))
 
     def test_text_skill_is_invoked_without_tools(self):
-        self.assertContains(self.client.get("/"), "/summarize")
+        self.assertContains(self.client.get("/"), 'option value="summarize"')
         response = self.client.post("/chat/send/", {"message": "/summarize First draft notes"})
         self.assertEqual(
             [json.loads(chunk) for chunk in response.streaming_content][-1], {"done": True}

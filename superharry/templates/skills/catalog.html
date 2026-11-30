@@ -4,7 +4,22 @@
 {% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading"><div class="sh-stack"><h1>Skills</h1><p class="sh-muted">Browse available skills, their origin, and current preparation status.</p></div><a class="sh-button sh-button-primary" href="{% url 'skill-create' %}">Create a skill draft</a></header>
 {% if run_notices %}<section aria-labelledby="skill-notices-heading"><h2 id="skill-notices-heading">Skill changes affecting your runs</h2><ul>{% for run in run_notices %}<li><a href="{% url 'skill-run-detail' run.job_id %}?origin=skills">{{ run.skill_name }}: skill {{ run.lifecycle }}</a></li>{% endfor %}</ul></section>{% endif %}
-<div class="skill-table-wrap sh-table-region" role="region" aria-label="Skills" tabindex="0"><table class="sh-table sh-table-actions"><thead><tr><th scope="col">Skill</th><th scope="col">Purpose</th><th scope="col">Origin</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>
-{% for skill in skills %}<tr><th scope="row">{% if skill.is_vm %}<a href="{% url 'skill-detail' skill.name %}">{{ skill.name }}</a>{% else %}<a href="{% url 'repository-skill-detail' skill.name %}">{{ skill.name }}</a>{% endif %}</th><td>{{ skill.purpose }}</td><td>{{ skill.origin }}</td><td>{% if skill.conflict %}<span class="sh-status sh-status-warning">Name conflict</span>{% elif skill.is_vm %}<span class="sh-status">{{ skill.status }}</span>{% else %}<span class="sh-status">Read-only</span>{% endif %}</td><td><div class="sh-actions">{% if skill.editable %}<a class="sh-button sh-button-secondary" href="{% url 'skill-edit' skill.name %}">Edit</a><form method="post" action="{% url 'skill-delete' skill.name %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">Delete</button></form>{% else %}<span class="sh-muted">Read-only</span>{% endif %}</div></td></tr>{% empty %}<tr><td class="sh-empty" colspan="5">No skills available.</td></tr>{% endfor %}
-</tbody></table></div>
+<div class="skill-table-wrap sh-table-region" role="region" aria-label="Skills" tabindex="0">
+  <table class="sh-table sh-table-actions sh-compact-records">
+    <thead><tr><th scope="col">Skill</th><th scope="col">Purpose</th><th scope="col">Origin</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+      {% for skill in skills %}
+        <tr class="sh-compact-record">
+          <th class="sh-compact-record" scope="row" data-label="Skill">{% if skill.is_vm %}<a href="{% url 'skill-detail' skill.name %}">{{ skill.name }}</a>{% else %}<a href="{% url 'repository-skill-detail' skill.name %}">{{ skill.name }}</a>{% endif %}</th>
+          <td class="sh-compact-record" data-label="Purpose">{{ skill.purpose }}</td>
+          <td class="sh-compact-record" data-label="Origin">{{ skill.origin }}</td>
+          <td class="sh-compact-record" data-label="Status">{% if skill.conflict %}<span class="sh-status sh-status-warning">Name conflict</span>{% elif skill.is_vm %}<span class="sh-status">{{ skill.status }}</span>{% else %}<span class="sh-status">Read-only</span>{% endif %}</td>
+          <td class="sh-compact-record" data-label="Actions"><div class="sh-actions">{% if skill.editable %}<a class="sh-button sh-button-secondary" href="{% url 'skill-edit' skill.name %}">Edit</a><form method="post" action="{% url 'skill-delete' skill.name %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">Delete</button></form>{% else %}<span class="sh-muted">Read-only</span>{% endif %}</div></td>
+        </tr>
+      {% empty %}
+        <tr class="sh-compact-empty-row"><td class="sh-empty" colspan="5">No skills available.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 {% endblock %}

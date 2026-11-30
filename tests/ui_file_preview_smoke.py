@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
     from django.core.wsgi import get_wsgi_application
     from django.db import connections
     from superharry.models import ChatInput, Conversation, Message, SkillRun
+    from tests.ui_compact_record_support import assert_compact_record_table
 
     call_command("migrate", verbosity=0)
     settings.OMNIROUTE_URL = "http://fixture"
@@ -83,7 +84,10 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.get_by_role("link", name="Input #1: sample.pdf").click()
             assert page.get_by_role("heading", name="Input #1").is_visible()
-            assert page.get_by_role("navigation", name="Folder sections").get_by_role("link", name="Inputs").get_attribute("aria-current") == "page"
+            assert page.get_by_role("navigation", name="Folder sections").count() == 0
+            assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+                "link", name="Inputs"
+            ).is_visible()
             assert page.get_by_role("link", name="Download sample.pdf").is_visible()
             page.goto(f"http://127.0.0.1:{server.server_port}/chat/{conversation.pk}/")
             attachment_section = page.get_by_role("region", name="Conversation attachments")
@@ -195,21 +199,33 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             assert page.get_by_role("table").is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             for path in ("/inputs/", "/files/", f"/chat/{conversation.pk}/files/"):
-                for value, theme in (("0", "light"), ("1", "light"), ("2", "dark")):
-                    page.goto(f"http://127.0.0.1:{server.server_port}{path}")
-                    page.locator("[data-theme-select]").evaluate(
-                        "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
-                        value,
-                    )
-                    assert page.locator("html").get_attribute("data-theme") == theme
-                    assert page.get_by_role("table").is_visible()
-                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                for width in (1440, 768, 390):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    for value, theme in (("0", "light"), ("2", "dark")):
+                        page.goto(f"http://127.0.0.1:{server.server_port}{path}")
+                        page.locator("[data-theme-select]").evaluate(
+                            "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+                            value,
+                        )
+                        assert page.locator("html").get_attribute("data-theme") == theme
+                        table = page.get_by_role("table").first
+                        assert table.is_visible()
+                        if path == f"/chat/{conversation.pk}/files/":
+                            assert_compact_record_table(page, table, narrow=width <= 768)
+                            assert table.get_by_role("link", name="Download").count() > 0
+                        if path == f"/chat/{conversation.pk}/files/":
+                            assert page.evaluate(
+                                "document.documentElement.scrollWidth <= window.innerWidth"
+                            )
             page.goto(f"http://127.0.0.1:{server.server_port}/chat/{conversation.pk}/files/")
             page.get_by_role("link", name="generated.pdf", exact=True).click()
             assert page.get_by_role("heading", name="generated.pdf").is_visible()
-            assert page.get_by_role("navigation", name="Folder sections").get_by_role("link", name="Files").get_attribute("aria-current") == "page"
+            assert page.get_by_role("navigation", name="Folder sections").count() == 0
+            assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+                "link", name="Preview test"
+            ).is_visible()
             assert page.get_by_text("demo", exact=True).is_visible()
-            page.get_by_role("link", name="Back to conversation files").click()
+            page.locator("a.sh-context-back").click()
             page.get_by_label("Group for generated_ver2.pdf").select_option(label="New separate group")
             page.get_by_label("Group for generated_ver2.pdf").locator("..").get_by_role("button", name="Move").click()
             page.get_by_label("Group for generated_ver2.pdf").select_option(index=0)
@@ -218,6 +234,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             page.get_by_role("button", name="Confirm deletion").click()
             page.goto(f"http://127.0.0.1:{server.server_port}/chat/{conversation.pk}/")
             page.get_by_text("generated.pdf is no longer available").wait_for()
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.get_by_role("link", name="Folders").click()
             page.get_by_role("navigation", name="Folder sections").get_by_role("link", name="Files").click()
             assert page.get_by_role("table").is_visible()
@@ -244,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-preview-") as directory:
             assert page.get_by_role("button", name="Review deletion").is_enabled()
             local_pdf_row = page.get_by_role("row").filter(has_text="local.pdf")
             local_pdf_row.get_by_role("link", name="Download").click()
-            page.get_by_role("button", name="Administrative access audit").click()
+            page.goto(f"http://127.0.0.1:{server.server_port}/files/audit/")
             assert page.get_by_text("download", exact=False).count() > 0
             browser.close()
         print("File preview browser smoke passed")

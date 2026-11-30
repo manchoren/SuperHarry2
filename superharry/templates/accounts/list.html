@@ -38,22 +38,22 @@
 </form>
 
 <div class="sh-table-region" role="region" aria-label="Accounts" tabindex="0">
-  <table class="sh-table sh-table-actions">
+  <table class="sh-table sh-table-actions sh-compact-records">
     <thead><tr><th scope="col">Username</th><th scope="col">Name and email</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
     <tbody>
       {% for account in accounts %}
-        <tr>
-          <th scope="row" data-label="Username"><a href="{% url 'account-detail' account.pk %}">{{ account.username }}</a></th>
-          <td data-label="Name and email">{{ account.get_full_name|default:"—" }}{% if account.email %}<br><span class="sh-muted">{{ account.email }}</span>{% endif %}</td>
-          <td data-label="Role">{% if account.is_staff or account.is_superuser or account.groups.exists or account.user_permissions.exists %}Administrator{% else %}Regular{% endif %}</td>
-          <td data-label="Status"><span class="sh-status{% if account.is_active %} sh-status-success{% endif %}">{% if account.is_active %}Active{% else %}Inactive{% endif %}</span></td>
-          <td data-label="Actions"><div class="sh-actions">
+        <tr class="sh-compact-record">
+          <th class="sh-compact-record" scope="row" data-label="Username"><a href="{% url 'account-detail' account.pk %}">{{ account.username }}</a></th>
+          <td class="sh-compact-record" data-label="Name and email">{{ account.get_full_name|default:"—" }}{% if account.email %}<br><span class="sh-muted">{{ account.email }}</span>{% endif %}</td>
+          <td class="sh-compact-record" data-label="Role">{% if account.is_staff or account.is_superuser or account.groups.exists or account.user_permissions.exists %}Administrator{% else %}Regular{% endif %}</td>
+          <td class="sh-compact-record" data-label="Status"><span class="sh-status{% if account.is_active %} sh-status-success{% endif %}">{% if account.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+          <td class="sh-compact-record" data-label="Actions"><div class="sh-actions">
             <a class="sh-button sh-button-quiet" href="{% url 'account-detail' account.pk %}">View</a>
             {% if request.user.is_superuser or not account.is_staff and not account.is_superuser and not account.groups.exists and not account.user_permissions.exists %}<a class="sh-button sh-button-quiet" href="{% url 'account-edit' account.pk %}">Edit</a>{% endif %}
           </div></td>
         </tr>
       {% empty %}
-        <tr><td colspan="5"><div class="sh-empty"><strong>No accounts match these filters.</strong><p>Adjust the search or status filters to see more accounts.</p></div></td></tr>
+        <tr><td class="sh-compact-empty-row" colspan="5"><div class="sh-empty"><strong>No accounts match these filters.</strong><p>Adjust the search or status filters to see more accounts.</p></div></td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -3,7 +3,7 @@
 .schedule-page-heading p { margin-top: .35rem; }
 .schedule-caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .schedule-table-region { min-width: 0; }
-.schedule-table { min-width: 0; table-layout: fixed; }
+.schedule-table { table-layout: fixed; }
 .schedule-table th:nth-child(1) { width: 34%; }
 .schedule-table th:nth-child(2) { width: 14%; }
 .schedule-table th:nth-child(3) { width: 23%; }
@@ -36,21 +36,12 @@
 .schedule-cancel-form { justify-self: start; }
 
 @media (max-width: 48rem) {
-  .schedule-table-region { overflow: visible; border: 0; background: transparent; }
-  .schedule-table { display: block; width: 100%; }
-  .schedule-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .schedule-table tbody { display: grid; gap: .65rem; }
-  .schedule-table tr { display: grid; gap: .45rem; padding: .85rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
-  .schedule-table :is(th, td) { display: grid; grid-template-columns: minmax(6.5rem, 34%) minmax(0, 1fr); gap: .65rem; width: auto; padding: .15rem 0; border: 0; text-align: start !important; }
-  .schedule-table tr > :is(th, td):nth-child(n) { width: auto; }
-  .schedule-table :is(th, td) > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-  .schedule-table [data-label]::before { color: var(--sh-muted); font-size: .78rem; font-weight: 650; content: attr(data-label); }
+  .schedule-table th:nth-child(n) { width: auto; }
   .schedule-table .schedule-detail-cell { justify-items: start; padding-top: .5rem; border-top: 1px solid var(--sh-line); }
   .schedule-detail-cell .sh-button { min-height: var(--sh-target); }
 }
 
 @media (max-width: 32rem) {
-  .schedule-table :is(th, td) { grid-template-columns: minmax(5.3rem, 34%) minmax(0, 1fr); gap: .5rem; }
   .schedule-facts { grid-template-columns: minmax(0, 1fr); }
   .schedule-facts dt { padding-bottom: .1rem; border-bottom: 0; }
   .schedule-facts dd { padding-top: .1rem; border-top: 0; }

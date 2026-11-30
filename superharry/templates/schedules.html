@@ -16,7 +16,7 @@
   </header>
   {% if schedules %}
     <div class="sh-table-region schedule-table-region" role="region" aria-label="Scheduled tasks" tabindex="0">
-      <table class="sh-table sh-table-actions schedule-table">
+      <table class="sh-table sh-table-actions sh-compact-records schedule-table">
         <caption class="schedule-caption">Your scheduled tasks</caption>
         <thead>
           <tr>
@@ -29,27 +29,29 @@
         </thead>
         <tbody>
         {% for schedule in schedules %}
-          <tr>
-            <th scope="row" data-label="Task">
-              <span class="schedule-task-title">Scheduled task #{{ schedule.pk }}</span>
-              <span class="schedule-task-prompt">{{ schedule.prompt|truncatechars:100 }}</span>
-              <a class="schedule-conversation" href="{% url 'chat-history' schedule.conversation_id %}">{{ schedule.conversation.title }}</a>
-              {% if schedule.created_by_id %}<span class="schedule-provenance">Created by scheduled task #{{ schedule.created_by.schedule_id }} (run #{{ schedule.created_by_id }})</span>{% endif %}
+          <tr class="sh-compact-record">
+            <th class="sh-compact-record" scope="row" data-label="Task">
+              <div class="schedule-task-content">
+                <span class="schedule-task-title">Scheduled task #{{ schedule.pk }}</span>
+                <span class="schedule-task-prompt">{{ schedule.prompt|truncatechars:100 }}</span>
+                <a class="schedule-conversation" href="{% url 'chat-history' schedule.conversation_id %}">{{ schedule.conversation.title }}</a>
+                {% if schedule.created_by_id %}<span class="schedule-provenance">Created by scheduled task #{{ schedule.created_by.schedule_id }} (run #{{ schedule.created_by_id }})</span>{% endif %}
+              </div>
             </th>
-            <td data-label="Status">
+            <td class="sh-compact-record" data-label="Status">
               {% if schedule.canceled %}<span class="sh-status schedule-status">Canceled</span>
               {% elif schedule.running %}<span class="sh-status sh-status-info schedule-status">Running</span>
               {% elif schedule.next_run %}<span class="sh-status sh-status-success schedule-status">Scheduled</span>
               {% else %}<span class="sh-status schedule-status">Submitted or finished</span>{% endif %}
             </td>
-            <td data-label="Next execution" class="schedule-next-run">
+            <td class="sh-compact-record schedule-next-run" data-label="Next execution">
               {% if schedule.next_run %}{% localtime off %}{{ schedule.local_next_run|date:"Y-m-d H:i T" }}{% endlocaltime %}<span>({{ schedule.timezone }})</span>
               {% else %}<span class="sh-muted">None scheduled</span>{% endif %}
             </td>
-            <td data-label="Latest result" class="schedule-outcome">
+            <td class="sh-compact-record schedule-outcome" data-label="Latest result">
               {% if schedule.latest_outcome == "needs_user_input" %}Needs user input{% else %}{{ schedule.latest_outcome|default:"No result yet" }}{% endif %}
             </td>
-            <td data-label="Details" class="schedule-detail-cell">
+            <td class="sh-compact-record schedule-detail-cell" data-label="Details">
               <a class="sh-button sh-button-secondary" href="{% url 'schedule-detail' schedule.pk %}?origin=schedules" aria-label="View details for scheduled task #{{ schedule.pk }}">View details</a>
             </td>
           </tr>

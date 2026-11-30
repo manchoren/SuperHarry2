@@ -26,13 +26,20 @@ from django.core.wsgi import get_wsgi_application
 from django.db import connections
 from playwright.sync_api import sync_playwright
 
-from superharry.models import ArtifactGroup, ChatInput, Conversation, Message, SkillArtifact, SkillRun
+from superharry.models import ArtifactGroup, ChatInput, Conversation, FileAccessAudit, Message, SkillArtifact, SkillRun
+from tests.ui_compact_record_support import assert_compact_record_table
 
 call_command("migrate", verbosity=0)
 owner = get_user_model().objects.create_user(username="folders-user", password="synthetic-password-32")
 empty_user = get_user_model().objects.create_user(username="empty-folders-user", password="synthetic-password-32")
 admin = get_user_model().objects.create_user(username="folders-admin", password="synthetic-admin-password-32")
 admin.groups.add(Group.objects.get_or_create(name="Administrators")[0])
+long_audit_name = "synthetic-" + "long-file-access-record-" * 4
+FileAccessAudit.objects.create(
+    actor=admin, owner=owner, actor_id_snapshot=admin.pk, actor_username=admin.username,
+    actor_is_privileged=True, owner_id_snapshot=owner.pk, owner_username=owner.username,
+    action="view", file_kind="input", file_id=999999, file_name=long_audit_name,
+)
 conversation = Conversation.objects.create(owner=owner, title="Folders synthetic conversation")
 prompt = Message.objects.create(conversation=conversation, role="user", content="synthetic attachment")
 chat_input = ChatInput.objects.create(
@@ -118,6 +125,13 @@ try:
         ).get_attribute("aria-current") == "page"
         assert page.get_by_role("link", name="output.txt", exact=True).is_visible()
         assert page.get_by_label("Group for output.txt").is_visible()
+        for width in (1280, 768, 375):
+            page.set_viewport_size({"width": width, "height": 812})
+            page.goto(base + f"/chat/{conversation.pk}/files/")
+            assert_compact_record_table(
+                page, page.get_by_role("table"), narrow=width <= 768
+            )
+            assert page.get_by_role("link", name="output.txt", exact=True).is_visible()
         page.get_by_role("link", name="Review deletion of all versions in output.txt").click()
         assert page.get_by_role("heading", name="Delete 1 file?").is_visible()
         assert page.get_by_text("output.txt (generated)").is_visible()
@@ -143,6 +157,10 @@ try:
                 )
                 assert page.locator("html").get_attribute("data-theme") == theme_name
                 assert page.get_by_role("navigation", name="Folder sections").is_visible()
+                if path == "/inputs/":
+                    assert_compact_record_table(
+                        page, page.get_by_role("table"), narrow=True
+                    )
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             for path in detail_paths:
                 page.goto(base + path)
@@ -175,6 +193,18 @@ try:
         assert admin_page.get_by_role("heading", name="Administrative file access audit").is_visible()
         assert admin_page.get_by_role("table").is_visible()
         assert admin_page.get_by_role("link", name="Folders").get_attribute("aria-current") == "page"
+        for width in (1440, 768, 375):
+            admin_page.set_viewport_size({"width": width, "height": 850})
+            for theme in ("0", "2"):
+                admin_page.goto(base + "/files/audit/")
+                admin_page.locator("[data-theme-select]").evaluate(
+                    "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+                    theme,
+                )
+                assert_compact_record_table(
+                    admin_page, admin_page.get_by_role("table"), narrow=width <= 768
+                )
+                assert admin_page.get_by_text(long_audit_name, exact=False).is_visible()
         admin_page.close()
         browser.close()
     print("Folders navigation browser smoke passed")

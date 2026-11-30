@@ -92,6 +92,7 @@ atexit.register(connections.close_all)
 atexit.register(server.shutdown)
 
 from playwright.sync_api import sync_playwright
+from tests.ui_compact_record_support import assert_compact_record_table
 
 
 def sign_in(page, username, password):
@@ -142,7 +143,36 @@ with sync_playwright() as playwright:
     assert not table.get_by_role("button", name="Cancel schedule").count()
     assert not table.get_by_role("button", name="Save model").count()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(path=str(Path(tempfile.gettempdir()) / "superharry-schedules-desktop.png"), full_page=True)
+    for width, height, narrow in (
+        (1440, 900, False),
+        (768, 1024, True),
+        (390, 844, True),
+    ):
+        for theme_value, theme_name in (("0", "light"), ("2", "dark")):
+            page.set_viewport_size({"width": width, "height": height})
+            page.goto(f"http://127.0.0.1:{port}/schedules/")
+            page.locator("[data-theme-select]").evaluate(
+                "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+                theme_value,
+            )
+            assert page.locator("html").get_attribute("data-theme") == theme_name
+            table = page.get_by_role("table", name="Your scheduled tasks")
+            assert_compact_record_table(page, table, narrow=narrow)
+            for value in ("Scheduled", "Running", "Canceled", "Needs user input"):
+                assert table.get_by_text(value, exact=True).is_visible()
+            assert table.get_by_role(
+                "link", name=f"View details for scheduled task #{scheduled.pk}"
+            ).is_visible()
+            page.screenshot(
+                path=str(Path(tempfile.gettempdir()) / f"superharry-schedules-{width}-{theme_name}.png"),
+                full_page=True,
+            )
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"http://127.0.0.1:{port}/schedules/")
+    page.locator("[data-theme-select]").evaluate(
+        "(element, value) => { element.value = value; element.dispatchEvent(new Event('input', {bubbles: true})); }",
+        "0",
+    )
 
     page.get_by_role("link", name=f"View details for scheduled task #{scheduled.pk}").click()
     page.wait_for_url(f"http://127.0.0.1:{port}/schedules/{scheduled.pk}/?origin=schedules")

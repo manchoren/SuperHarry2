@@ -2,8 +2,10 @@
 # ruff: noqa: E402
 import os
 import json
+import atexit
 import tempfile
 import threading
+from unittest.mock import patch
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
@@ -107,6 +109,7 @@ Schedule.objects.create(
 )
 server = make_server("127.0.0.1", 18765, StaticFilesHandler(get_wsgi_application()))
 from django.db import connections
+atexit.register(connections.close_all)
 
 
 def serve_application():
@@ -119,6 +122,7 @@ def serve_application():
 server_thread = threading.Thread(target=serve_application, daemon=True)
 server_thread.start()
 from playwright.sync_api import sync_playwright
+from tests.ui_compact_record_support import assert_compact_record_table
 
 
 def choose_theme(page, mode):
@@ -267,7 +271,7 @@ with sync_playwright() as p:
     skills_disclosure.locator("summary").click()
     assert skills_disclosure.evaluate("element => element.open")
     assert not attachment_disclosure.evaluate("element => element.open")
-    page.locator("#selected-skill").click()
+    page.locator("#skill-menu-search").click()
     assert skills_disclosure.evaluate("element => element.open")
     page.locator("h1").click()
     assert not skills_disclosure.evaluate("element => element.open")
@@ -328,12 +332,13 @@ with sync_playwright() as p:
     page.keyboard.press("Enter")
     assert not model_disclosure.evaluate("element => element.open")
     skills_disclosure.locator("summary").click()
-    selected_skill = page.locator("#selected-skill")
-    selected_skill.fill("summarize")
-    selected_skill.dispatch_event("change")
+    skill_menu_search = page.locator("#skill-menu-search")
+    skill_menu_search.fill("summarize")
+    skill_menu_search.dispatch_event("change")
     assert not skills_disclosure.evaluate("element => element.open")
-    selected_skill.evaluate("element => { element.value = ''; }")
     message_box = page.locator("#message")
+    assert message_box.input_value().endswith("/summarize "), message_box.input_value()
+    message_box.fill("")
     message_box.fill("Please use /summ")
     suggestions = page.get_by_role("listbox", name="Skill suggestions")
     suggestions.wait_for(state="visible")
@@ -414,10 +419,14 @@ with sync_playwright() as p:
     page.get_by_role("link", name="View details").click()
     assert page.get_by_role("heading", name="Scheduled task #1").is_visible()
     assert page.get_by_text("Synthetic task", exact=True).is_visible()
-    assert page.get_by_role("link", name="Back to schedules").is_visible()
+    assert page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+        "link", name="Back"
+    ).is_visible()
     page.get_by_role("button", name="Cancel schedule").click()
     assert page.get_by_text("Canceled").is_visible()
-    page.get_by_role("link", name="Back to schedules").click()
+    page.get_by_role("navigation", name="Breadcrumb").get_by_role(
+        "link", name="Back"
+    ).click()
     assert page.get_by_text("Canceled").is_visible()
     page.goto("http://127.0.0.1:18765/memories/new/")
     page.locator("textarea").fill("Synthetic memory for browser validation")
@@ -478,6 +487,7 @@ with sync_playwright() as p:
     ):
         for viewport_name, viewport in (
             ("desktop", {"width": 1440, "height": 900}),
+            ("tablet", {"width": 768, "height": 1024}),
             ("narrow", {"width": 390, "height": 844}),
         ):
             page.set_viewport_size(viewport)
@@ -491,10 +501,46 @@ with sync_playwright() as p:
                 assert effective_colors["colorScheme"] == theme_name, (listing_name, effective_colors)
                 expected_background = "rgb(248, 247, 244)" if theme_name == "light" else "rgb(24, 30, 34)"
                 assert effective_colors["page"] == expected_background, (listing_name, effective_colors)
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
-                    listing_name, viewport_name, theme_name
+                page_has_no_overflow = page.evaluate(
+                    "document.documentElement.scrollWidth <= window.innerWidth"
+                )
+                if not page_has_no_overflow:
+                    overflowing_elements = page.evaluate(
+                        """() => Array.from(document.querySelectorAll('body *'))
+                            .map(element => ({
+                              element: element.tagName.toLowerCase() + (element.id ? '#' + element.id : '') + (typeof element.className === 'string' && element.className ? '.' + element.className.trim().split(/\\s+/).join('.') : ''),
+                              left: Math.round(element.getBoundingClientRect().left),
+                              right: Math.round(element.getBoundingClientRect().right),
+                              scrollWidth: element.scrollWidth,
+                              clientWidth: element.clientWidth,
+                            }))
+                            .filter(element => element.right > window.innerWidth || element.left < 0)
+                            .slice(0, 12)"""
+                    )
+                else:
+                    overflowing_elements = []
+                assert page_has_no_overflow, (
+                    listing_name, viewport_name, theme_name, overflowing_elements
                 )
                 tables = page.locator("table.sh-table-actions")
+                if listing_name == "inputs":
+                    table = page.get_by_role(
+                        "table", name="Uploaded chat inputs"
+                    )
+                    assert_compact_record_table(
+                        page, table, narrow=viewport["width"] <= 768
+                    )
+                elif listing_name == "schedules":
+                    table = page.get_by_role("table", name="Your scheduled tasks")
+                    assert_compact_record_table(
+                        page, table, narrow=viewport["width"] <= 768
+                    )
+                elif listing_name == "skills":
+                    table = page.get_by_role("region", name="Skills").get_by_role("table")
+                    if table.locator("tbody > tr > th").count():
+                        assert_compact_record_table(
+                            page, table, narrow=viewport["width"] <= 768
+                        )
                 if viewport_name == "desktop":
                     for index in range(tables.count()):
                         if tables.nth(index).is_visible():
@@ -504,6 +550,11 @@ with sync_playwright() as p:
                         page,
                         f"{listing_name}-{viewport_name}-{theme_name}",
                     )
+    with patch("superharry.skill_views.repository_definitions", return_value={}):
+        page.goto("http://127.0.0.1:18765/skills/")
+        empty_skills = page.get_by_role("region", name="Skills").get_by_role("table")
+        assert empty_skills.get_by_text("No skills available.").is_visible()
+        assert empty_skills.locator("tbody > tr.sh-compact-empty-row").count() == 1
     for viewport_name, viewport in (
         ("desktop", {"width": 1440, "height": 900}),
         ("narrow", {"width": 390, "height": 844}),
