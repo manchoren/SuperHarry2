@@ -186,6 +186,7 @@ pre { overflow-x: auto; }
 .conversation-memory-state { color: var(--muted); cursor: help; }
 .composer-message { position: relative; min-width: 0; }
 .message-highlights { position: absolute; inset: 0; z-index: 0; height: 100%; margin: 0; padding: .45rem; overflow: hidden; color: var(--text); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+.message-highlights[hidden] { display: none; }
 .message-highlights .skill-mention { padding: 0 .08em; border-radius: .2em; background: var(--accent-soft); box-shadow: 0 0 0 1px var(--line); }
 .message-highlights .skill-mention.is-unavailable { color: #a42121; background: #fee4e2; box-shadow: 0 0 0 1px #d92d20; }
 :root[data-theme="dark"] .message-highlights .skill-mention.is-unavailable { color: #ffb4aa; background: #4b2523; box-shadow: 0 0 0 1px #f97066; }

@@ -149,11 +149,11 @@ conversationModel?.addEventListener("change", async () => {
   event.textContent = `Model changed to ${conversationModel.selectedOptions[0].textContent}.`;
   events.append(event);
 });
-skillMenuSearch?.addEventListener("change", () => {
+function insertSkillMenuMention() {
+  if (!skillMenuSearch || !input) return false;
   const name = skillMenuSearch.value.trim().replace(/^\//, "");
-  const input = document.querySelector("#message");
   const names = Array.from(document.querySelectorAll("#available-skills option"), option => option.value);
-  if (!name || !names.some(available => available.toLowerCase() === name.toLowerCase())) return;
+  if (!name || !names.some(available => available.toLowerCase() === name.toLowerCase())) return false;
   const mention = `/${name} `;
   const start = input.selectionStart;
   const end = input.selectionEnd;
@@ -162,6 +162,14 @@ skillMenuSearch?.addEventListener("change", () => {
   input.focus();
   skillMenuSearch.value = "";
   skillMenuSearch.closest("details")?.removeAttribute("open");
+  return true;
+}
+
+skillMenuSearch?.addEventListener("change", insertSkillMenuMention);
+skillMenuSearch?.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  insertSkillMenuMention();
 });
 
 const highlights = document.querySelector("#message-highlights");
@@ -179,6 +187,7 @@ let mentionStart = -1;
 function updateHighlights() {
   if (!input || !highlights) return;
   const value = input.value;
+  highlights.hidden = value.length === 0;
   const fragment = document.createDocumentFragment();
   const pattern = /\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,46}[A-Za-z0-9])?)(?![A-Za-z0-9_/-])/g;
   let cursor = 0;
@@ -387,7 +396,10 @@ async function submitChat(event) {
     data.delete("attachment");
     window.chatFilePond.getFiles().forEach((item) => data.append("attachment", item.file, item.filename));
   }
-  if (sendingMessage) closeSkillSuggestions();
+  if (sendingMessage) {
+    updateHighlights();
+    closeSkillSuggestions();
+  }
   chatButtons.forEach((button) => { button.disabled = true; });
   input.readOnly = true;
   statusMessage.textContent = "Waiting for the model…";
@@ -410,6 +422,7 @@ async function submitChat(event) {
     if (sendingMessage) {
       appendMessage("You", data.get("message"));
       input.value = "";
+      updateHighlights();
     }
     const output = appendMessage("Assistant", "");
     statusMessage.textContent = "Receiving reply…";
@@ -420,6 +433,7 @@ async function submitChat(event) {
     // When the message has been saved, let the user reopen its conversation.
     if (historyLink.hidden) {
       input.readOnly = false;
+      if (input.value) updateHighlights();
       chatButtons.forEach((button) => { button.disabled = false; });
     }
   }

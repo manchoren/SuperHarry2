@@ -2,6 +2,7 @@
 
 # ruff: noqa: E402
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -50,6 +51,8 @@ try:
         page.get_by_label("Password:").fill("synthetic-password-32")
         page.get_by_role("button", name="Sign in").click()
         page.wait_for_url(base + "/")
+        chat_submissions = []
+        page.on("request", lambda request: chat_submissions.append(request) if request.url.endswith("/chat/send/") else None)
 
         message = page.locator("#message")
         menu_search = page.locator("#skill-menu-search")
@@ -65,8 +68,11 @@ try:
         skill_menu.locator("summary").focus()
         page.keyboard.press("Enter")
         assert skill_menu.evaluate("element => element.open")
-        menu_search.evaluate("(element, value) => { element.value = value; element.dispatchEvent(new Event('change', {bubbles: true})); }", "summarize")
+        menu_search.evaluate("element => { element.value = 'summarize'; }")
+        menu_search.press("Enter")
         assert message.input_value() == "Start /summarize end"
+        assert not chat_submissions
+        assert page.locator("#message-highlights").is_visible()
         assert not page.locator("#selected-skill-label").count()
         assert not page.locator("#composer [name=selected_skill]").count()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -110,6 +116,26 @@ try:
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert page.locator("#message-highlights .skill-mention.is-unavailable").is_visible()
+        message.fill("")
+        assert page.locator("#message-highlights").is_hidden()
+
+        message.fill("Please use /summ")
+        suggestions.wait_for(state="visible")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        assert message.input_value() == "Please use /summarize "
+        sent = {}
+
+        def capture_submission(route):
+            sent["body"] = route.request.post_data
+            route.fulfill(status=400, content_type="application/json", body='{"error":"Synthetic rejection"}')
+
+        page.route("**/chat/send/", capture_submission)
+        page.get_by_role("button", name="Send").click()
+        page.get_by_text("Synthetic rejection").wait_for()
+        assert re.search(r'name="message"\r?\n\r?\nPlease use /summarize ', sent["body"])
+        assert message.input_value() == "Please use /summarize "
+        assert page.locator("#message-highlights").is_visible()
 
         # Chat request and gateway behavior are covered by the Django contract tests.
         browser.close()

@@ -1,6 +1,6 @@
 # Composer and table visual polish
 
-Tracking issue: [#90](https://github.com/manchoren/SuperHarry2/issues/90).
+Tracking issue: [#90](https://github.com/manchoren/SuperHarry2/issues/90). Follow-up regression: [#107](https://github.com/manchoren/SuperHarry2/issues/107).
 
 ## Problem
 
@@ -23,6 +23,8 @@ Users can reach model, reasoning, and memory controls from one compact disclosur
 9. Add vertical separation between the Inputs upload form and its table.
 10. Do not redesign Django Admin or change authorization, memory ownership, or model routing behavior.
 11. Apply consistent dismissal behavior to the Attach files, Skills, and Model composer disclosures. Keep at most one open: opening another closes the current one, and activating the open disclosure's button closes it. A click outside the open panel or pressing Escape closes it. Interactions inside a panel keep it open while the user works. Choosing files, a skill, or a model closes the corresponding panel. Close Model as soon as a model is chosen, even if the subsequent confirmation is declined or saving fails.
+12. Keep the message textarea and its skill-mention highlighting layer synchronized. When the textarea is empty, hide the highlighting layer so the Ask SuperHarry placeholder is unobstructed. Refresh the layer when sending or restoring a message.
+13. Selecting a skill from the Skills composer menu inserts an editable `/name` mention at the textarea caret. Pressing Enter in the skill search inserts an exact available skill and does not submit the chat form. The mention is part of the message prompt submitted to chat; it is not a separate selected-skill control.
 
 ## Acceptance criteria
 
@@ -35,9 +37,12 @@ Users can reach model, reasoning, and memory controls from one compact disclosur
 - Inputs has a visible gap between upload and table sections.
 - The Attach files, Skills, and Model disclosures allow at most one open panel. Activating another disclosure closes the previous one and opens the new one; activating the open disclosure toggles it closed. An outside click or Escape closes the open panel, while interaction inside it keeps it open. Choosing files, a skill, or a model closes its panel; Model closes immediately even if the confirmation is declined or saving fails.
 - Desktop and narrow layouts remain usable in light and dark themes, with keyboard operation and visible focus.
+- Clearing the message textarea hides the skill-mention highlighting layer and exposes the placeholder without ghosted or overlapping message text. Adding text restores synchronized highlighting.
+- Choosing a skill from the Skills menu inserts `/name` at the textarea caret. The mention remains editable and is included in the submitted `message` field.
+- Pressing Enter in the Skills search inserts the exact available skill and does not submit the chat form.
 
 ## Test seam
 
 - Django behavior: isolated chat tests with a controlled gateway verify default-on for new conversations, opt-out before first send, persistence, unchanged existing settings, memory ownership, and outbound request contents.
-- Browser behavior: extend `tests/ui_browser_smoke.py` using synthetic data and the controlled gateway. Verify all three composer disclosures, their exclusive-open and dismissal behavior, closing after selections, the accessible memory toggle and status, reasoning visibility, model truncation, table action sizing, and Inputs spacing at desktop and narrow widths.
+- Browser behavior: extend the focused skill-mention smoke and/or `tests/ui_browser_smoke.py` using synthetic data. Verify menu insertion at the caret, editing and submission of the `/name` mention in the `message` field, synchronized highlights when the field is cleared/refilled, and an unobstructed placeholder. Retain the existing checks for all three composer disclosures, memory, reasoning, model truncation, table sizing, and Inputs spacing at desktop and narrow widths.
 - Inspect screenshots of the changed surfaces in light and dark themes. These are local checks; deployment and live-provider acceptance are outside this spec.
