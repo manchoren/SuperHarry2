@@ -7,42 +7,46 @@
 
 <nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a>{% if can_manage_models %}<a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">Models</a>{% endif %}</nav>
 <div class="settings-grid">
-  <section class="settings-card sh-card{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
-    <h2 id="profile-heading">Profile</h2>
-    {% if profile_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ profile_error }}</p>{% endif %}
-    {% if profile_notice %}<p class="sh-status settings-feedback" role="status">{{ profile_notice }}</p>{% endif %}
-    <div class="profile-preview">
-      {% if has_avatar %}<img id="saved-avatar" class="user-avatar" src="{% url 'account-avatar' %}" alt="Current profile image">{% endif %}
-      <span id="avatar-initial" class="user-avatar avatar-initial" aria-label="Initials {{ avatar_initial|first|upper }}" {% if has_avatar %}hidden{% endif %}>{{ avatar_initial|first|upper }}</span>
-      <img id="selected-avatar-preview" class="user-avatar" alt="Selected profile image preview" hidden>
-    </div>
-    <p id="avatar-guidance" class="muted">Choose a PNG or JPEG image. Maximum file size: {{ avatar_max_mb|floatformat:1 }} MB ({{ avatar_max_bytes }} bytes).</p>
-    <form id="avatar-form" method="post" enctype="multipart/form-data" class="profile-form" data-warn-unsaved>
-      {% csrf_token %}<input type="hidden" name="action" value="avatar">
-      <label class="sh-field" for="avatar">Profile image<input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg" aria-describedby="avatar-guidance" required></label>
-      <div class="profile-actions"><div class="profile-primary-actions">
-        <button class="sh-button sh-button-primary" type="submit">Update image</button>
-        <button id="cancel-avatar-selection" class="sh-button sh-button-secondary subtle-button" type="button" hidden>Cancel selection</button>
+  <section class="settings-card sh-card profile-settings-card{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
+    <div class="profile-settings-columns">
+      <div class="profile-settings-column">
+        <h2 id="profile-heading">Profile</h2>
+        {% if profile_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ profile_error }}</p>{% endif %}
+        {% if profile_notice %}<p class="sh-status settings-feedback" role="status">{{ profile_notice }}</p>{% endif %}
+        <div class="profile-preview">
+          {% if has_avatar %}<img id="saved-avatar" class="user-avatar" src="{% url 'account-avatar' %}" alt="Current profile image">{% endif %}
+          <span id="avatar-initial" class="user-avatar avatar-initial" aria-label="Initials {{ avatar_initial|first|upper }}" {% if has_avatar %}hidden{% endif %}>{{ avatar_initial|first|upper }}</span>
+          <img id="selected-avatar-preview" class="user-avatar" alt="Selected profile image preview" hidden>
+        </div>
+        <p id="avatar-guidance" class="muted">Choose a PNG or JPEG image. Maximum file size: {{ avatar_max_mb|floatformat:1 }} MB ({{ avatar_max_bytes }} bytes).</p>
+        <form id="avatar-form" method="post" enctype="multipart/form-data" class="profile-form" data-warn-unsaved>
+          {% csrf_token %}<input type="hidden" name="action" value="avatar">
+          <label class="sh-field" for="avatar">Profile image<input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg" aria-describedby="avatar-guidance" required></label>
+          <div class="profile-actions"><div class="profile-primary-actions">
+            <button class="sh-button sh-button-primary" type="submit">Update image</button>
+            <button id="cancel-avatar-selection" class="sh-button sh-button-secondary subtle-button" type="button" hidden>Cancel selection</button>
+          </div>
+          {% if has_avatar %}<button class="sh-button sh-button-secondary subtle-button profile-remove-button" name="action" value="remove-avatar" type="submit" form="remove-avatar-form">Remove image</button>{% endif %}</div>
+        </form>
+        {% if has_avatar %}<form id="remove-avatar-form" method="post" class="visually-hidden">{% csrf_token %}</form>{% endif %}
       </div>
-      {% if has_avatar %}<button class="sh-button sh-button-secondary subtle-button profile-remove-button" name="action" value="remove-avatar" type="submit" form="remove-avatar-form">Remove image</button>{% endif %}</div>
-    </form>
-    {% if has_avatar %}<form id="remove-avatar-form" method="post" class="visually-hidden">{% csrf_token %}</form>{% endif %}
-    <section class="profile-password-section" aria-labelledby="password-heading">
-      <h3 id="password-heading">Password</h3>
-      {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
-      <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
-        {% csrf_token %}<input type="hidden" name="action" value="password">
-        {% if password_form.non_field_errors %}<div class="sh-notice sh-notice-error field-errors" role="alert">{{ password_form.non_field_errors }}</div>{% endif %}
-        {% for field in password_form %}
-          <div class="password-field"><label class="sh-field" for="{{ field.id_for_label }}">{{ field.label }}
-            <input type="password" name="{{ field.html_name }}" id="{{ field.id_for_label }}" autocomplete="{{ field.field.widget.attrs.autocomplete|default:'current-password' }}"{% if field.field.required %} required{% endif %}{% if field.errors %} aria-invalid="true" aria-describedby="{{ field.id_for_label }}-errors{% if field.help_text %} {{ field.id_for_label }}-help{% endif %}"{% elif field.help_text %} aria-describedby="{{ field.id_for_label }}-help"{% endif %}>
-            {% if field.help_text %}<small class="field-help" id="{{ field.id_for_label }}-help">{{ field.help_text|safe }}</small>{% endif %}
-          </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
-        {% endfor %}
-        <label class="sh-check show-password-control" for="show-passwords"><input id="show-passwords" type="checkbox"><span>Show passwords</span></label>
-        <button class="sh-button sh-button-primary" type="submit">Change password</button>
-      </form>
-    </section>
+      <section class="profile-password-section" aria-labelledby="password-heading">
+        <h3 id="password-heading">Password</h3>
+        {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
+        <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
+          {% csrf_token %}<input type="hidden" name="action" value="password">
+          {% if password_form.non_field_errors %}<div class="sh-notice sh-notice-error field-errors" role="alert">{{ password_form.non_field_errors }}</div>{% endif %}
+          {% for field in password_form %}
+            <div class="password-field"><label class="sh-field" for="{{ field.id_for_label }}">{{ field.label }}
+              <input type="password" name="{{ field.html_name }}" id="{{ field.id_for_label }}" autocomplete="{{ field.field.widget.attrs.autocomplete|default:'current-password' }}"{% if field.field.required %} required{% endif %}{% if field.errors %} aria-invalid="true" aria-describedby="{{ field.id_for_label }}-errors{% if field.help_text %} {{ field.id_for_label }}-help{% endif %}"{% elif field.help_text %} aria-describedby="{{ field.id_for_label }}-help"{% endif %}>
+              {% if field.help_text %}<small class="field-help" id="{{ field.id_for_label }}-help">{{ field.help_text|safe }}</small>{% endif %}
+            </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
+          {% endfor %}
+          <label class="sh-check show-password-control" for="show-passwords"><input id="show-passwords" type="checkbox"><span>Show passwords</span></label>
+          <button class="sh-button sh-button-primary" type="submit">Change password</button>
+        </form>
+      </section>
+    </div>
   </section>
 
   <section class="settings-card sh-card agent-card{% if active_settings_section == "agent" %} is-active{% endif %}" id="agent" role="tabpanel" aria-labelledby="agent-heading">

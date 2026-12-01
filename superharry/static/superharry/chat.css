@@ -111,7 +111,7 @@ pre { overflow-x: auto; }
 .model-picker-top-row { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .75rem; padding-bottom: .35rem; background: var(--surface); }
 .model-picker-search-field { min-width: 0; margin: 0; }
 .model-picker-scroll { max-height: min(32vh, 15rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.model-favorite { min-width: 2.5rem !important; width: 2.5rem; padding: .3rem !important; color: var(--accent) !important; background: transparent !important; border-color: var(--line) !important; }
+.model-favorite { min-width: 2.5rem !important; width: 2.5rem; padding: 0 !important; color: var(--accent) !important; background: transparent !important; border-color: transparent !important; }
 .model-favorite[aria-pressed="true"] .sh-icon { fill: currentColor; }
 .account-management-link svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .menu-toggle { display: inline-grid; margin: 0; position: static; }

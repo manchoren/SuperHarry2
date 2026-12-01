@@ -396,8 +396,16 @@
 .catalog-code pre { max-width: 100%; margin: .25rem 0 0; padding: .85rem; overflow-x: auto; border-radius: var(--sh-radius); background: var(--sh-panel); font-size: .8rem; }
 .catalog-layout-code { margin-top: .75rem; }
 .catalog-footer { padding-block: .85rem 1.75rem; border-top: 1px solid var(--sh-line); font-size: .875rem; }
+.catalog-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
+.catalog-profile-section, .catalog-password-section { display: grid; gap: .75rem; min-width: 0; }
+.catalog-password-section { padding-left: clamp(1rem, 3vw, 2rem); border-left: 1px solid var(--sh-line); }
+.catalog-profile-section h3, .catalog-password-section h4 { margin: 0; }
 
 @media (max-width: 42rem) {
   .catalog-specimens { grid-template-columns: minmax(0, 1fr); }
   .catalog-header, .catalog-main, .catalog-footer { width: calc(100% - 1.25rem); }
+}
+@media (max-width: 48rem) {
+  .catalog-settings-columns { grid-template-columns: minmax(0, 1fr); }
+  .catalog-password-section { padding-top: 1rem; padding-left: 0; border-top: 1px solid var(--sh-line); border-left: 0; }
 }

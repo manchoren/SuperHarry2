@@ -32,7 +32,7 @@ Cover these screen families:
 - **Memories:** list, detail, create/edit form, and delete confirmation.
 - **Skills:** catalog, repository/read-only detail, owned skill detail and draft form, execution result, and representative browser consent/control states.
 - **CSV:** previous results, summary success, pending/running, and failure states.
-- **Settings:** merged profile/avatar and password section, agent guidance, and the administrator-only Models section.
+- **Settings:** profile/avatar and password sections arranged in two desktop columns with a one-column narrow layout, agent guidance, and the administrator-only Models section.
 - **Accounts:** list and filters, detail, create/edit, audit, password reset, lifecycle result, deletion, and pending-deletion states available in the application.
 - **Access:** sign-in and required password change, including validation feedback.
 
@@ -51,7 +51,7 @@ Cover these screen families:
 
 - Every in-scope user-facing screen family above has a catalog specimen. Each distinct screen template has a representative example; materially different states for the same template are shown where they affect actions or hierarchy.
 - The catalog's Chat example matches the current approved composer and memory behavior, demonstrates the approximately 44rem, viewport-centered searchable model picker with a shortened search field and top-right memory control, bounded model selection, and per-model favorite controls, leaves an empty list without a separate section for zero matches, and does not repeat the stale unchecked-memory example.
-- The Settings example merges avatar and password under Profile, keeps Agent separate, and includes an administrator-only Models specimen with model search, global Available/Disabled controls, a personal favorite star, immediate feedback, and an empty-search state.
+- The Settings example merges avatar and password under Profile in two desktop columns and one narrow-screen column, keeps Agent separate, and includes an administrator-only Models specimen with model search, global Available/Disabled controls, a personal favorite star, immediate feedback, and an empty-search state.
 - New shared building blocks include a synthetic example and copyable markup. Reused elements have a common visual contract while allowing page-specific composition.
 - Wide data lists can use one shared compact-row presentation at narrow widths. It keeps record labels, values, and actions understandable and usable, and does not introduce page-level horizontal overflow. Short, simple tables may remain tables.
 - Catalog and application specimens use the existing first-party tokens, stylesheet, and icon sprite. Their examples stay aligned.

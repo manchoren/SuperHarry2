@@ -49,6 +49,9 @@ with sync_playwright() as playwright:
         assert page.locator("#settings-profile").get_by_role(
             "heading", name="Password"
         ).count() == 1
+        profile_box = page.locator("#settings-profile").get_by_role("heading", name="Profile").bounding_box()
+        password_box = page.locator("#settings-profile").get_by_role("heading", name="Password").bounding_box()
+        assert profile_box and password_box and password_box["x"] > profile_box["x"]
         assert page.locator("#settings-models").count() == 1
         assert page.get_by_text("Models · administrator only", exact=True).count() == 1
         page.locator("#file-detail").click()
@@ -67,6 +70,12 @@ with sync_playwright() as playwright:
             page.get_by_text(theme.capitalize(), exact=True).click()
             for viewport_name, viewport in viewports.items():
                 page.set_viewport_size(viewport)
+                profile_box = page.locator("#settings-profile").get_by_role("heading", name="Profile").bounding_box()
+                password_box = page.locator("#settings-profile").get_by_role("heading", name="Password").bounding_box()
+                if viewport_name == "desktop":
+                    assert profile_box and password_box and password_box["x"] > profile_box["x"]
+                else:
+                    assert profile_box and password_box and password_box["y"] > profile_box["y"]
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (theme, viewport_name, "overflow")
                 assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
                 for table in page.locator("table.sh-compact-records").all():

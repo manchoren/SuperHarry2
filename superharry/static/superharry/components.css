@@ -411,9 +411,13 @@
 .sh-settings-model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, auto) auto; align-items: end; gap: .75rem; padding: .85rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); }
 .sh-settings-model-row > p { grid-column: 1 / -1; margin: 0; }
 .sh-settings-model-row code { display: block; overflow-wrap: anywhere; }
-.catalog-password-section { display: grid; gap: .75rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.catalog-password-section h4 { margin: 0; }
+.catalog-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
+.catalog-profile-section, .catalog-password-section { display: grid; gap: .75rem; min-width: 0; }
+.catalog-password-section { padding-left: clamp(1rem, 3vw, 2rem); border-left: 1px solid var(--line); }
+.catalog-profile-section h3, .catalog-password-section h4 { margin: 0; }
 @media (max-width: 48rem) {
   .sh-settings-model-row { grid-template-columns: minmax(0, 1fr) auto; }
   .sh-settings-model-row > .sh-field { grid-column: 1 / -1; }
+  .catalog-settings-columns { grid-template-columns: minmax(0, 1fr); }
+  .catalog-password-section { padding-top: 1rem; padding-left: 0; border-top: 1px solid var(--line); border-left: 0; }
 }

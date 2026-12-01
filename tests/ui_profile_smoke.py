@@ -44,6 +44,9 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             page.get_by_role("link", name="Profile settings").click()
             assert page.get_by_role("heading", name="Profile").is_visible()
             assert page.get_by_role("heading", name="Password").is_visible()
+            profile_box = page.get_by_role("heading", name="Profile").bounding_box()
+            password_box = page.get_by_role("heading", name="Password").bounding_box()
+            assert profile_box and password_box and password_box["x"] > profile_box["x"]
             page.get_by_role("tab", name="Agent").click()
             assert page.get_by_role("heading", name="Agent").is_visible()
             assert page.get_by_label("Current repository-managed SOUL.md (read only)").get_attribute("readonly") is not None
@@ -94,6 +97,9 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             page.set_viewport_size({"width": 375, "height": 812})
             assert page.locator("#avatar").is_visible()
             assert page.get_by_role("button", name="Update image").is_visible()
+            profile_box = page.get_by_role("heading", name="Profile").bounding_box()
+            password_box = page.get_by_role("heading", name="Password").bounding_box()
+            assert profile_box and password_box and password_box["y"] > profile_box["y"]
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.get_by_role("button", name="Remove image").click()
             assert page.locator(".sidebar-footer .avatar-initial").is_visible()

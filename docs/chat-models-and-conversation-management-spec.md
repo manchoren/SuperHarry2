@@ -38,7 +38,7 @@ Users can write and manage conversations with predictable keyboard behavior, sea
 
 ### Personal Settings
 
-18. Organize personal Settings into Profile and Agent tabs. Merge the existing Security section into Profile: show profile/avatar controls first, followed by a clearly labeled password subsection and the existing password behavior. Preserve the read-only Agent guidance view under Agent, along with current profile/avatar and password permissions.
+18. Organize personal Settings into Profile and Agent tabs. Merge the existing Security section into Profile: place profile/avatar controls and a clearly labeled password section side by side in two columns on desktop, preserving the existing password behavior. Stack those sections in one column on narrow screens. Preserve the read-only Agent guidance view under Agent, along with current profile/avatar and password permissions.
 
 ### Navigation icons
 
@@ -58,7 +58,7 @@ Users can write and manage conversations with predictable keyboard behavior, sea
 - `Auto` and `Free` remain non-starrable aliases. A favorited concrete route represented by either alias also appears as an explicit concrete choice.
 - Selecting a model in a new chat updates the user's default for subsequent new chats. Existing conversations retain their stored model. Existing users retain the current default on migration.
 - A model disabled during an existing conversation remains usable until the user changes away from it; after that change it is no longer selectable in that conversation.
-- Personal Settings has Profile and Agent tabs. Profile contains avatar and password controls; Agent contains the existing read-only guidance.
+- Personal Settings has Profile and Agent tabs. Profile presents avatar and password controls in two desktop columns and one narrow-screen column; Agent contains the existing read-only guidance.
 - Navigation icons match the approved outline reference, while the selected item retains its blue background and keyboard focus remains visible.
 - Chat and Settings remain usable on narrow screens and in light and dark themes, with accessible labels and keyboard operation.
 
@@ -66,7 +66,7 @@ Users can write and manage conversations with predictable keyboard behavior, sea
 
 - Django/model tests: verify transcript filtering without deleting the internal event; deletion ownership, confirmation, cascade behavior, and active-conversation redirect; Settings Models authorization and default availability; immediate row actions and error handling; removal of favorites when disabling; user-scoped favorites shared across Settings and chat; preferred-model persistence; alias/concrete-model ordering; and use of a disabled model before and after switching away.
 - Controlled gateway tests: confirm catalog filtering does not change route IDs, routing, provider credentials, or capability discovery.
-- Browser checks: cover Enter, Shift+Enter, active skill suggestion handling, first-send navigation and failure recovery, preview spacing, hover/focus deletion and confirmation, model search/filter/zero-match behavior, the shortened search field beside the top-right memory control for new and existing conversations, bounded scrolling, focus return, favorites and order, administrator Models Settings, merged Profile, Agent tabs, and outline navigation icons. Use synthetic accounts and routes.
+- Browser checks: cover Enter, Shift+Enter, active skill suggestion handling, first-send navigation and failure recovery, preview spacing, hover/focus deletion and confirmation, model search/filter/zero-match behavior, the shortened search field beside the top-right memory control for new and existing conversations, bounded scrolling, focus return, favorites and order, administrator Models Settings, merged Profile with desktop and narrow column behavior, Agent tabs, and outline navigation icons. Use synthetic accounts and routes.
 - Inspect representative desktop and narrow screenshots in light and dark themes. Record local Docker validation separately from deployment or live-provider acceptance.
 
 ## Boundaries
