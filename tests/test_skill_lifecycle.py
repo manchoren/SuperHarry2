@@ -1,0 +1,206 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+
+from superharry.models import SkillPreparation, SkillRun, VmSkill
+from superharry.models import SkillOutbox
+from superharry.skill_lifecycle import (
+    LifecycleError,
+    cancel_account_work,
+    definition_fingerprint,
+    preparation_status,
+    request_execution,
+    request_preparation,
+    update_definition,
+)
+
+
+class SkillLifecycleStatusTests(TestCase):
+    def test_definition_change_invalidates_a_completed_preparation(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="report",
+            purpose="Report",
+            instructions="Draft",
+            files={"main.py": "print('first')"},
+            dependencies=[],
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={},
+            )
+            Path(directory, f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
+
+            self.assertEqual(preparation_status(skill), "Prepared")
+
+            skill.instructions = "Changed"
+            self.assertEqual(preparation_status(skill), "Preparation required")
+
+    def test_stale_preparation_cannot_start_an_execution(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        runner = get_user_model().objects.create_user(username="runner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="report",
+            purpose="Report",
+            instructions="Original",
+            files={"main.py": "print('original')"},
+            dependencies=[],
+        )
+        SkillPreparation.objects.create(
+            skill=skill,
+            fingerprint="stale",
+            payload={"entrypoint": "main.py"},
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError) as failure:
+                request_execution(skill, runner, "input")
+
+        self.assertEqual(failure.exception.status, 409)
+        self.assertFalse(SkillRun.objects.exists())
+
+    def test_preparation_rejects_an_unknown_entrypoint(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="report",
+            purpose="Report",
+            instructions="Draft",
+            files={"main.py": "print('ok')"},
+            dependencies=[],
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError) as failure:
+                request_preparation(skill, owner, "missing.py")
+
+        self.assertEqual(failure.exception.status, 400)
+        self.assertFalse(SkillPreparation.objects.exists())
+
+    def test_preparation_retry_starts_a_fresh_generation(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="report",
+            purpose="Report",
+            instructions="Draft",
+            files={"main.py": "print('ok')"},
+        )
+        old = SkillPreparation.objects.create(
+            skill=skill,
+            fingerprint=definition_fingerprint(skill),
+            payload={},
+            lifecycle="cancelled",
+            lifecycle_generation=3,
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            replacement = request_preparation(skill, owner, "main.py")
+            replacement.refresh_from_db()
+            Path(directory, f"{replacement.job_id}.skill-result").write_text(
+                '{"status":"complete","generation":0}',
+                encoding="utf-8",
+            )
+
+            self.assertNotEqual(old.job_id, replacement.job_id)
+            self.assertEqual(replacement.lifecycle, "")
+            self.assertEqual(replacement.lifecycle_generation, 0)
+            self.assertEqual(preparation_status(skill), "Prepared")
+
+    def test_account_cancellation_supersedes_only_unfinished_work(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="report",
+            repository_skill=True,
+        )
+        SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=owner,
+            execution=run,
+            payload={},
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            identifiers = cancel_account_work(owner)
+
+        run.refresh_from_db()
+        self.assertEqual(run.lifecycle, "cancelled")
+        self.assertEqual(run.lifecycle_generation, 1)
+        self.assertFalse(SkillOutbox.objects.filter(job_id=run.job_id).exists())
+        self.assertEqual(identifiers, [(run.job_id, False)])
+
+    def test_stale_worker_result_does_not_complete_a_newer_generation(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="report",
+            purpose="Report",
+            instructions="Draft",
+            files={"main.py": "print('ok')"},
+        )
+        preparation = SkillPreparation.objects.create(
+            skill=skill,
+            fingerprint=definition_fingerprint(skill),
+            payload={},
+            lifecycle="cancelled",
+            lifecycle_generation=1,
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            Path(directory, f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete","generation":0}',
+                encoding="utf-8",
+            )
+            self.assertNotEqual(preparation_status(skill), "Prepared")
+
+    def test_definition_update_supersedes_an_active_run_generation(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="report",
+            purpose="Report",
+            instructions="Original",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+        )
+        run = SkillRun.objects.create(
+            owner=owner,
+            skill=skill,
+            skill_name=skill.name,
+            execution_payload={
+                "files": skill.files,
+                "dependencies": [],
+                "entrypoint": "main.py",
+                "input": "hello",
+            },
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            update_definition(
+                skill,
+                {
+                    "name": skill.name,
+                    "purpose": skill.purpose,
+                    "instructions": "Changed",
+                    "files": {"main.py": "print('changed')"},
+                    "dependencies": [],
+                },
+            )
+
+        skill.refresh_from_db()
+        run.refresh_from_db()
+        self.assertEqual(skill.instructions, "Changed")
+        self.assertEqual(run.lifecycle, "updated")
+        self.assertEqual(run.lifecycle_generation, 1)
+        self.assertEqual(run.execution_payload["files"], skill.files)

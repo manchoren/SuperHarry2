@@ -435,7 +435,7 @@ class AccountDeletionTests(TransactionTestCase):
     def test_shared_skill_run_rechecks_owner_deletion_after_taking_owner_lock(self):
         from unittest.mock import patch
 
-        from superharry.skill_jobs import skill_fingerprint
+        from superharry.skill_lifecycle import definition_fingerprint
 
         skill = VmSkill.objects.create(
             owner=self.account,
@@ -446,7 +446,7 @@ class AccountDeletionTests(TransactionTestCase):
         )
         preparation = SkillPreparation.objects.create(
             skill=skill,
-            fingerprint=skill_fingerprint(skill),
+            fingerprint=definition_fingerprint(skill),
             payload={"files": skill.files},
         )
         other_client = Client()
@@ -464,7 +464,7 @@ class AccountDeletionTests(TransactionTestCase):
                 return True
 
             with patch(
-                "superharry.skill_views.lock_account",
+                "superharry.skill_lifecycle.lock_account",
                 side_effect=begin_deletion_while_run_waits,
             ):
                 response = other_client.post(

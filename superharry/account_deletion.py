@@ -13,7 +13,6 @@ from django.views.decorators.http import require_http_methods
 from .account_lifecycle import (
     _interrupt_account_occurrences,
     _pause_schedules,
-    _request_skill_cancellations,
     _stop_chat_responses,
     pending_cancellations,
 )
@@ -32,6 +31,7 @@ from .models import (
     UserProfile,
     VmSkill,
 )
+from .skill_lifecycle import cancel_account_work
 
 
 def _consequences(account):
@@ -193,7 +193,7 @@ def delete_account(request, pk):
                 _audit(request.user, account, "deactivated")
             stop_confirmed = profile.deletion_stop_confirmed
             if not stop_confirmed:
-                identifiers = _request_skill_cancellations(
+                identifiers = cancel_account_work(
                     account, include_shared_skills=True
                 )
 

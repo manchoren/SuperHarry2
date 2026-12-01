@@ -77,7 +77,7 @@ def scheduler_lock():
 
 
 def recover_occurrences():
-    from .skill_jobs import result, run_result, spool
+    from .skill_lifecycle import execution_outcome, preparation_job_outcome
     def append_result(occurrence, text):
         if occurrence.reply:
             maximum = ChatLimits.objects.get(pk=1).max_response_characters
@@ -92,7 +92,7 @@ def recover_occurrences():
     for occurrence in ScheduleOccurrence.objects.filter(
         status="awaiting_preparation", schedule__paused_at__isnull=True, schedule__owner__is_active=True,
     ).select_related("reply"):
-        outcome = result(spool(), occurrence.preparation_job) if occurrence.preparation_job else {"status": "failed"}
+        outcome = preparation_job_outcome(occurrence.preparation_job) if occurrence.preparation_job else {"status": "failed"}
         if outcome is None:
             continue
         success = outcome.get("status") == "complete"
@@ -105,7 +105,7 @@ def recover_occurrences():
     for occurrence in ScheduleOccurrence.objects.filter(
         status="awaiting_skill", schedule__paused_at__isnull=True, schedule__owner__is_active=True,
     ).select_related("skill_run", "reply"):
-        outcome = run_result(spool(), occurrence.skill_run) if occurrence.skill_run else {"status": "failed"}
+        outcome = execution_outcome(occurrence.skill_run) if occurrence.skill_run else {"status": "failed"}
         if outcome is None:
             continue
         success = outcome.get("status") == "complete"
@@ -188,11 +188,12 @@ def run_due():
     with scheduler_lock() as acquired:
         if acquired:
             from .models import SkillRun
-            from .skill_jobs import discard_orphan_artifacts, run_result, spool
+            from .skill_jobs import discard_orphan_artifacts, spool
+            from .skill_lifecycle import execution_outcome
             directory = spool()
             if directory is not None:
                 for run in SkillRun.objects.filter(artifacts_imported=False).iterator():
-                    run_result(directory, run)
+                    execution_outcome(run, directory)
                 discard_orphan_artifacts(directory)
             recover_occurrences()
             if settings.OMNIROUTE_URL and settings.OMNIROUTE_API_KEY:

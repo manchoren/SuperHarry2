@@ -1,5 +1,5 @@
 from django.db import OperationalError, transaction
-from django.db.models import F, Q
+from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -13,10 +13,11 @@ from .models import (
     Message,
     Schedule,
     ScheduleOccurrence,
-    SkillOutbox,
-    SkillPreparation,
-    SkillRun,
     UserProfile,
+)
+from .skill_lifecycle import (
+    cancel_account_work,
+    pending_account_cancellations,
 )
 
 
@@ -80,75 +81,16 @@ def _stop_chat_responses(account, now):
             )
 
 
-def _worker_result(directory, job_id):
-    from .skill_jobs import result
-
-    return result(directory, job_id)
-
-
-def _request_skill_cancellations(account, *, include_shared_skills=False):
-    from .skill_jobs import spool
-
-    directory = spool()
-    identifiers = []
-    runs = SkillRun.objects.filter(owner=account)
-    if include_shared_skills:
-        runs = SkillRun.objects.filter(Q(owner=account) | Q(skill__owner=account)).distinct()
-    for run in runs:
-        outcome = _worker_result(directory, run.job_id)
-        if outcome and outcome.get("generation", 0) >= run.lifecycle_generation:
-            continue
-        fields = []
-        if run.lifecycle != "cancelled":
-            run.lifecycle = "cancelled"
-            run.lifecycle_generation += 1
-            fields.extend(("lifecycle", "lifecycle_generation"))
-        uncertainty = run.lifecycle_uncertain or bool(
-            directory and (directory / f"{run.job_id}.skill-external").exists()
-        )
-        if uncertainty != run.lifecycle_uncertain:
-            run.lifecycle_uncertain = uncertainty
-            fields.append("lifecycle_uncertain")
-        if fields:
-            run.save(update_fields=fields)
-        SkillOutbox.objects.filter(job_id=run.job_id).delete()
-        identifiers.append((run.job_id, False))
-
-    preparations = SkillPreparation.objects.filter(skill__owner=account).select_related("skill")
-    for preparation in preparations:
-        outcome = _worker_result(directory, preparation.job_id)
-        if outcome and outcome.get("generation", 0) >= preparation.lifecycle_generation:
-            continue
-        if preparation.lifecycle != "cancelled":
-            preparation.lifecycle = "cancelled"
-            preparation.lifecycle_generation += 1
-            preparation.save(update_fields=("lifecycle", "lifecycle_generation"))
-        SkillOutbox.objects.filter(job_id=preparation.job_id).delete()
-        identifiers.append((preparation.job_id, True))
-
-    return identifiers
-
-
 def pending_cancellations(account_id, *, include_shared_skills=False):
-    from .skill_jobs import result, spool
-
     pending_chat = ChatSubmission.objects.filter(
         owner_id=account_id,
         cancel_requested_at__isnull=False,
         cancellation_confirmed_at__isnull=True,
     ).count()
-    directory = spool()
-    pending_skills = 0
-    runs = SkillRun.objects.filter(owner_id=account_id, lifecycle="cancelled")
-    if include_shared_skills:
-        runs = SkillRun.objects.filter(
-            Q(owner_id=account_id) | Q(skill__owner_id=account_id), lifecycle="cancelled"
-        ).distinct()
-    preparations = SkillPreparation.objects.filter(skill__owner_id=account_id, lifecycle="cancelled")
-    for job in list(runs) + list(preparations):
-        outcome = result(directory, job.job_id)
-        if not outcome or outcome.get("generation", 0) < job.lifecycle_generation:
-            pending_skills += 1
+    pending_skills = pending_account_cancellations(
+        account_id,
+        include_shared_skills=include_shared_skills,
+    )
     return {"chat": pending_chat, "skills": pending_skills, "total": pending_chat + pending_skills}
 
 
@@ -221,7 +163,7 @@ def deactivate_account(request, pk):
             _stop_chat_responses(account, now)
             _interrupt_account_occurrences(account)
             _audit(request.user, account, "deactivated")
-            identifiers = _request_skill_cancellations(account)
+            identifiers = cancel_account_work(account)
     except OperationalError as error:
         if "locked" in str(error).lower() or "busy" in str(error).lower():
             return HttpResponse("Account work is busy; the account was not deactivated. Retry shortly.", status=503)

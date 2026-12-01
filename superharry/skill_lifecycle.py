@@ -1,0 +1,611 @@
+"""Meaning and orchestration for locally managed Skill lifecycles."""
+
+import hashlib
+import base64
+import json
+from uuid import uuid4
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import F, Q
+
+from .account_state import lock_account, lock_active_account
+from .csv_protocol import read_limited
+from .models import (
+    SkillArtifact,
+    SkillOutbox,
+    SkillPreparation,
+    SkillRun,
+    UserProfile,
+    VmSkill,
+)
+from .skill_jobs import (
+    dispatch_lifecycle,
+    dispatch_one,
+    dispatch_pending,
+    encode_job,
+    resolve_uncertain,
+    result,
+    run_result,
+    spool,
+)
+from .text_skills import SKILLS_DIRECTORY, repository_path
+
+
+class LifecycleError(Exception):
+    def __init__(self, message, *, status):
+        super().__init__(message)
+        self.status = status
+
+
+def definition_fingerprint(skill):
+    value = [
+        skill.name,
+        skill.purpose,
+        skill.instructions,
+        skill.files,
+        skill.dependencies,
+    ]
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, ensure_ascii=True).encode("ascii")
+    ).hexdigest()
+
+
+def preparation_outcome(preparation, directory=None):
+    if directory is None:
+        directory = spool()
+    outcome = result(directory, preparation.job_id)
+    if (
+        outcome
+        and preparation.lifecycle
+        and outcome.get("generation", 0) < preparation.lifecycle_generation
+    ):
+        return None
+    return outcome
+
+
+def preparation_job_outcome(job_id, directory=None):
+    preparation = SkillPreparation.objects.filter(job_id=job_id).first()
+    if preparation is None:
+        return {"status": "failed"}
+    return preparation_outcome(preparation, directory)
+
+
+def execution_outcome(run, directory=None):
+    if directory is None:
+        directory = spool()
+    return run_result(directory, run)
+
+
+def delivery_state(run, directory=None):
+    if directory is None:
+        directory = spool()
+    delivery = (
+        SkillOutbox.objects.filter(job_id=run.job_id)
+        .values_list("state", flat=True)
+        .first()
+    )
+    if (
+        delivery == "publishing"
+        and directory is not None
+        and any(
+            (directory / f"{run.job_id}.{suffix}").exists()
+            for suffix in ("skill-input", "skill-running")
+        )
+    ):
+        return "pending"
+    return delivery
+
+
+def run_is_current(run, directory=None):
+    if directory is None:
+        directory = spool()
+    if directory is None or run.lifecycle == "deleted":
+        return False
+    if run.lifecycle_generation == 0:
+        return (directory / f"{run.job_id}.skill-running").is_file()
+    try:
+        request = json.loads(
+            read_limited(
+                directory / f"{run.job_id}.skill-running",
+                8 * 1024 * 1024,
+            )
+        )
+        return (
+            request.get("_lifecycle_generation", 0)
+            == run.lifecycle_generation
+        )
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def preparation_status(skill):
+    if repository_path(SKILLS_DIRECTORY, skill.name).exists():
+        return "Name conflict"
+    preparation = (
+        SkillPreparation.objects.defer("payload").filter(skill=skill).first()
+    )
+    if (
+        preparation is None
+        or preparation.fingerprint != definition_fingerprint(skill)
+    ):
+        return "Preparation required"
+    directory = spool()
+    if directory is None:
+        return "Preparation unavailable"
+    outcome = preparation_outcome(preparation, directory)
+    if outcome is None:
+        if any(
+            (directory / f"{preparation.job_id}.{suffix}").exists()
+            for suffix in ("skill-input", "skill-running")
+        ):
+            return "Preparation pending"
+        delivery = (
+            SkillOutbox.objects.filter(job_id=preparation.job_id)
+            .values_list("state", flat=True)
+            .first()
+        )
+        if delivery == "pending":
+            return "Delivery pending"
+        if delivery == "publishing":
+            return (
+                "Delivery outcome uncertain or publication in progress; "
+                "operator investigation required"
+            )
+        outcome = preparation_outcome(preparation, directory)
+        if outcome is None:
+            return "Preparation failed"
+    if outcome.get("status") == "complete":
+        if outcome.get("wheel_cache") and not (
+            directory / f"{preparation.job_id}.skill-wheels"
+        ).is_file():
+            return "Prepared dependencies unavailable; prepare again"
+        return "Prepared"
+    if outcome.get("status") == "timeout":
+        return "Preparation timed out"
+    if outcome.get("reason") == "account_deactivated":
+        return (
+            "Preparation stopped while the account was inactive; "
+            "prepare again after reactivation"
+        )
+    if outcome.get("reason") == "dependency_preparation_failed":
+        return "Dependency preparation failed; check the supplied wheels and versions"
+    if outcome.get("reason") == "cleanup_unverified":
+        return "Worker cleanup requires recovery"
+    if outcome.get("reason") == "invalid_request":
+        return "Invalid skill files or dependency specifications"
+    if outcome.get("reason") == "file_preparation_failed":
+        return "Skill files could not be prepared"
+    return "Preparation failed"
+
+
+def request_preparation(
+    skill,
+    requested_by,
+    entrypoint,
+    *,
+    wheels=None,
+    repository_directory=SKILLS_DIRECTORY,
+):
+    if repository_path(repository_directory, skill.name).exists():
+        raise LifecycleError(
+            "Resolve the skill name conflict before preparation.",
+            status=409,
+        )
+    directory = spool()
+    if directory is None:
+        raise LifecycleError("Skill preparation is not configured.", status=503)
+    previous = (
+        SkillPreparation.objects.defer("payload").filter(skill=skill).first()
+    )
+    if previous and (
+        SkillOutbox.objects.filter(job_id=previous.job_id).exists()
+        or any(
+            (directory / f"{previous.job_id}.{suffix}").exists()
+            for suffix in ("skill-input", "skill-running")
+        )
+    ):
+        raise LifecycleError(
+            "Wait for the current preparation or worker recovery.",
+            status=409,
+        )
+    if entrypoint not in skill.files:
+        raise LifecycleError(
+            "Choose an existing skill file as the entrypoint.",
+            status=400,
+        )
+    if wheels is None:
+        wheels = {}
+    if not isinstance(wheels, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str)
+        for key, value in wheels.items()
+    ):
+        raise LifecycleError("Choose valid wheel files.", status=400)
+    payload = {
+        "operation": "prepare",
+        "files": skill.files,
+        "entrypoint": entrypoint,
+        "input": "",
+        "dependencies": skill.dependencies,
+        "wheels": wheels,
+    }
+    try:
+        encode_job(payload)
+    except ValueError:
+        raise LifecycleError(
+            "Skill job exceeds the size limit.",
+            status=400,
+        ) from None
+    identifier = uuid4()
+    with transaction.atomic():
+        if not lock_active_account(skill.owner_id):
+            raise LifecycleError("This account is inactive.", status=403)
+        preparation, _ = SkillPreparation.objects.update_or_create(
+            skill=skill,
+            defaults={
+                "job_id": identifier,
+                "fingerprint": definition_fingerprint(skill),
+                "payload": payload,
+                "lifecycle": "",
+                "lifecycle_generation": 0,
+            },
+        )
+        SkillOutbox.objects.create(
+            job_id=identifier,
+            payload=payload,
+            preparation=preparation,
+            requested_by=requested_by,
+        )
+        transaction.on_commit(lambda: dispatch_one(identifier))
+        return preparation
+
+
+def request_execution(
+    skill,
+    requested_by,
+    input_text,
+    *,
+    selected_files=(),
+    repository_directory=SKILLS_DIRECTORY,
+):
+    if not lock_active_account(requested_by.pk):
+        raise LifecycleError("This account is inactive.", status=403)
+    if not lock_account(skill.owner_id):
+        raise LifecycleError("Skill not found.", status=404)
+    if UserProfile.objects.filter(
+        user_id=skill.owner_id,
+        deletion_pending=True,
+    ).exists():
+        raise LifecycleError(
+            "This skill is being removed with its owner account.",
+            status=409,
+        )
+    with transaction.atomic():
+        if not VmSkill.objects.filter(pk=skill.pk).update(owner_id=F("owner_id")):
+            raise LifecycleError("Skill not found.", status=404)
+        skill.refresh_from_db()
+        directory = spool()
+        if directory is None:
+            raise LifecycleError("Skill execution is not configured.", status=503)
+        if repository_path(repository_directory, skill.name).exists():
+            raise LifecycleError(
+                "Resolve the skill name conflict before execution.",
+                status=409,
+            )
+        preparation = SkillPreparation.objects.filter(skill=skill).first()
+        if (
+            preparation is None
+            or preparation.fingerprint != definition_fingerprint(skill)
+        ):
+            raise LifecycleError("Prepare this skill before running it.", status=409)
+        outcome = preparation_outcome(preparation, directory)
+        if outcome is None or outcome.get("status") != "complete":
+            raise LifecycleError("Prepare this skill before running it.", status=409)
+        if len(input_text.encode("utf-8")) > 256 * 1024:
+            raise LifecycleError(
+                "Skill input exceeds the size limit.",
+                status=400,
+            )
+        try:
+            wheel_file = directory / f"{preparation.job_id}.skill-wheels"
+            if outcome.get("wheel_cache") or wheel_file.exists():
+                wheels = json.loads(
+                    read_limited(wheel_file, 8 * 1024 * 1024)
+                )
+                if not isinstance(wheels, dict) or any(
+                    not isinstance(key, str) or not isinstance(value, str)
+                    for key, value in wheels.items()
+                ):
+                    raise ValueError("Invalid prepared dependencies")
+            else:
+                wheels = preparation.payload.get("wheels", {})
+        except (OSError, ValueError):
+            raise LifecycleError(
+                "Prepared dependencies are unavailable; prepare this skill again.",
+                status=409,
+            ) from None
+        if len(selected_files) > 5 or sum(
+            len(item.payload) for item in selected_files
+        ) > 4 * 1024 * 1024:
+            raise LifecycleError(
+                "Selected files exceed the skill input limit.",
+                status=400,
+            )
+        payload = {
+            **preparation.payload,
+            "operation": "run",
+            "input": input_text,
+            "wheels": wheels,
+            "output_max_count": settings.SKILL_OUTPUT_MAX_COUNT,
+            "output_max_bytes": settings.SKILL_OUTPUT_MAX_BYTES,
+        }
+        if selected_files:
+            payload["input_files"] = [
+                {
+                    "id": (
+                        f"artifact-{item.pk}"
+                        if isinstance(item, SkillArtifact)
+                        else item.pk
+                    ),
+                    "name": item.name,
+                    "data": base64.b64encode(bytes(item.payload)).decode("ascii"),
+                }
+                for item in selected_files
+            ]
+            payload["requires_file_inputs"] = True
+        try:
+            encode_job(payload)
+        except ValueError:
+            raise LifecycleError(
+                "Skill job exceeds the size limit.",
+                status=400,
+            ) from None
+        identifier = uuid4()
+        retained_payload = {
+            key: value for key, value in payload.items() if key != "input_files"
+        }
+        execution = SkillRun.objects.create(
+            skill=skill,
+            skill_name=skill.name,
+            owner=requested_by,
+            job_id=identifier,
+            execution_payload=retained_payload,
+            selected_artifact_ids=[
+                item.pk for item in selected_files if isinstance(item, SkillArtifact)
+            ],
+        )
+        SkillOutbox.objects.create(
+            job_id=identifier,
+            payload=payload,
+            execution=execution,
+            requested_by=requested_by,
+        )
+        transaction.on_commit(lambda: dispatch_one(identifier))
+        return execution
+
+
+def cancel_account_work(account, *, include_shared_skills=False):
+    directory = spool()
+    identifiers = []
+    runs = SkillRun.objects.filter(owner=account)
+    if include_shared_skills:
+        runs = SkillRun.objects.filter(
+            Q(owner=account) | Q(skill__owner=account)
+        ).distinct()
+    for run in runs:
+        outcome = result(directory, run.job_id)
+        if outcome and outcome.get("generation", 0) >= run.lifecycle_generation:
+            continue
+        fields = []
+        if run.lifecycle != "cancelled":
+            run.lifecycle = "cancelled"
+            run.lifecycle_generation += 1
+            fields.extend(("lifecycle", "lifecycle_generation"))
+        uncertainty = run.lifecycle_uncertain or bool(
+            directory and (directory / f"{run.job_id}.skill-external").exists()
+        )
+        if uncertainty != run.lifecycle_uncertain:
+            run.lifecycle_uncertain = uncertainty
+            fields.append("lifecycle_uncertain")
+        if fields:
+            run.save(update_fields=fields)
+        SkillOutbox.objects.filter(job_id=run.job_id).delete()
+        identifiers.append((run.job_id, False))
+
+    preparations = (
+        SkillPreparation.objects.filter(skill__owner=account)
+        .select_related("skill")
+    )
+    for preparation in preparations:
+        outcome = result(directory, preparation.job_id)
+        if (
+            outcome
+            and outcome.get("generation", 0) >= preparation.lifecycle_generation
+        ):
+            continue
+        if preparation.lifecycle != "cancelled":
+            preparation.lifecycle = "cancelled"
+            preparation.lifecycle_generation += 1
+            preparation.save(update_fields=("lifecycle", "lifecycle_generation"))
+        SkillOutbox.objects.filter(job_id=preparation.job_id).delete()
+        identifiers.append((preparation.job_id, True))
+    return identifiers
+
+
+def pending_account_cancellations(account_id, *, include_shared_skills=False):
+    directory = spool()
+    pending = 0
+    runs = SkillRun.objects.filter(owner_id=account_id, lifecycle="cancelled")
+    if include_shared_skills:
+        runs = SkillRun.objects.filter(
+            Q(owner_id=account_id) | Q(skill__owner_id=account_id),
+            lifecycle="cancelled",
+        ).distinct()
+    preparations = SkillPreparation.objects.filter(
+        skill__owner_id=account_id,
+        lifecycle="cancelled",
+    )
+    for job in list(runs) + list(preparations):
+        outcome = result(directory, job.job_id)
+        if (
+            not outcome
+            or outcome.get("generation", 0) < job.lifecycle_generation
+        ):
+            pending += 1
+    return pending
+
+
+def _original_run_payload(directory, run):
+    if run.execution_payload:
+        return run.execution_payload.copy()
+    outbox = SkillOutbox.objects.filter(job_id=run.job_id).first()
+    if outbox:
+        return outbox.payload.copy()
+    if directory is not None:
+        for suffix in ("skill-input", "skill-running"):
+            try:
+                payload = json.loads(
+                    read_limited(
+                        directory / f"{run.job_id}.{suffix}",
+                        8 * 1024 * 1024,
+                    )
+                )
+                if isinstance(payload, dict) and isinstance(
+                    payload.get("input"), str
+                ):
+                    return payload
+            except (OSError, ValueError):
+                pass
+    return {}
+
+
+def _active_preparation(skill, directory):
+    preparation = (
+        SkillPreparation.objects.defer("payload").filter(skill=skill).first()
+    )
+    return bool(
+        preparation
+        and (
+            SkillOutbox.objects.filter(job_id=preparation.job_id).exists()
+            or directory is None
+            or any(
+                (directory / f"{preparation.job_id}.{suffix}").exists()
+                for suffix in ("skill-input", "skill-running")
+            )
+        )
+    )
+
+
+def update_definition(skill, fields):
+    directory = spool()
+    with transaction.atomic():
+        if _active_preparation(skill, directory):
+            raise LifecycleError(
+                "Wait for active skill jobs to finish.",
+                status=409,
+            )
+        updates = []
+        for run in SkillRun.objects.filter(skill=skill):
+            if execution_outcome(run, directory) is not None:
+                continue
+            uncertain = run.lifecycle_uncertain or (
+                not run.execution_payload
+                and directory is not None
+                and (
+                    (directory / f"{run.job_id}.skill-running").exists()
+                    or (
+                        not (directory / f"{run.job_id}.skill-input").exists()
+                        and not SkillOutbox.objects.filter(
+                            job_id=run.job_id
+                        ).exists()
+                    )
+                )
+            )
+            payload = _original_run_payload(directory, run)
+            if payload.get("entrypoint") not in fields["files"]:
+                payload = {}
+            else:
+                if payload.get("dependencies") != fields["dependencies"]:
+                    payload["wheels"] = {}
+                payload["files"] = fields["files"]
+                payload["dependencies"] = fields["dependencies"]
+            try:
+                encode_job(
+                    {
+                        "action": "updated",
+                        "generation": run.lifecycle_generation + 1,
+                        "payload": payload,
+                        "uncertain": uncertain,
+                    }
+                )
+            except ValueError:
+                raise LifecycleError(
+                    "Updated skill job exceeds the size limit.",
+                    status=400,
+                ) from None
+            updates.append((run, payload, uncertain))
+        for run, payload, uncertain in updates:
+            run.execution_payload = payload
+            run.lifecycle_uncertain = uncertain
+            run.lifecycle = "updated"
+            run.lifecycle_generation += 1
+            run.artifacts_imported = False
+            run.save(
+                update_fields=(
+                    "execution_payload",
+                    "lifecycle",
+                    "lifecycle_generation",
+                    "lifecycle_uncertain",
+                    "artifacts_imported",
+                )
+            )
+            SkillOutbox.objects.filter(job_id=run.job_id).delete()
+            transaction.on_commit(
+                lambda identifier=run.job_id: dispatch_lifecycle(identifier)
+            )
+        for field, value in fields.items():
+            setattr(skill, field, value)
+        skill.save(update_fields=tuple(fields))
+        return skill
+
+
+def delete_definition(skill):
+    directory = spool()
+    with transaction.atomic():
+        if _active_preparation(skill, directory):
+            raise LifecycleError(
+                "Wait for active skill jobs to finish.",
+                status=409,
+            )
+        runs = list(SkillRun.objects.filter(skill=skill))
+        if directory is None and runs:
+            raise LifecycleError(
+                "Skill execution is not configured.",
+                status=503,
+            )
+        for run in runs:
+            if execution_outcome(run, directory) is not None:
+                continue
+            SkillOutbox.objects.filter(job_id=run.job_id).delete()
+            run.lifecycle = "deleted"
+            run.execution_payload = {}
+            run.lifecycle_generation += 1
+            run.save(
+                update_fields=(
+                    "lifecycle",
+                    "lifecycle_generation",
+                    "execution_payload",
+                )
+            )
+            transaction.on_commit(
+                lambda identifier=run.job_id: dispatch_lifecycle(identifier)
+            )
+        skill.delete()
+
+
+def recover_dispatch():
+    return dispatch_pending()
+
+
+def resolve_uncertain_delivery(job_id):
+    return resolve_uncertain(job_id)

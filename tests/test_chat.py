@@ -757,11 +757,11 @@ class ChatTests(TestCase):
 
     def test_chat_updates_skill_with_pending_run(self):
         from superharry.models import SkillPreparation, VmSkill
-        from superharry.skill_jobs import skill_fingerprint
+        from superharry.skill_lifecycle import definition_fingerprint
 
         skill = VmSkill.objects.create(owner=self.user, name="owned", purpose="Original", instructions="Original", files={"main.py": "print(input())"})
         payload = {"operation": "prepare", "files": skill.files, "entrypoint": "main.py", "input": "", "dependencies": [], "wheels": {}}
-        preparation = SkillPreparation.objects.create(skill=skill, fingerprint=skill_fingerprint(skill), payload=payload)
+        preparation = SkillPreparation.objects.create(skill=skill, fingerprint=definition_fingerprint(skill), payload=payload)
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
             (Path(directory) / f"{preparation.job_id}.skill-result").write_text('{"status":"complete","output":""}')
             self.assertEqual(self.client.post("/skills/owned/run/", {"input": "original"}).status_code, 302)

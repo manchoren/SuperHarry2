@@ -55,11 +55,6 @@ def pending_network_requests(directory, job_id):
     return pending
 
 
-def skill_fingerprint(skill):
-    value = [skill.name, skill.purpose, skill.instructions, skill.files, skill.dependencies]
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode("ascii")).hexdigest()
-
-
 def encode_job(payload):
     data = json.dumps(payload, ensure_ascii=True).encode("ascii")
     if len(data) > MAX_JOB_BYTES:

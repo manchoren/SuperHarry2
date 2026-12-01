@@ -51,7 +51,7 @@ class SkillCatalogTests(TransactionTestCase):
             with patch("scripts.run_skill_jobs.run_skill", return_value={"status": "complete", "output": ""}):
                 process_queue(Path(directory))
             run = self.post_job("/skills/report/run/", {"input": "private"})
-            with patch("superharry.skill_views.dispatch_lifecycle", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_lifecycle", return_value=False):
                 self.assertEqual(self.client.post("/skills/report/delete/").status_code, 302)
             call_command("recover_skill_dispatch", verbosity=0)
             with patch("scripts.run_skill_jobs.run_skill") as worker:
@@ -603,7 +603,7 @@ class SkillCatalogTests(TransactionTestCase):
             "files": '{"main.py": "print(1)"}', "dependencies": "[]",
         })
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
-            with patch("superharry.skill_views.dispatch_one", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_one", return_value=False):
                 response = self.client.post("/skills/report/prepare/", {"entrypoint": "main.py"})
             self.assertEqual(response.status_code, 302)
             self.assertEqual(list(Path(directory).glob("*.skill-input")), [])
@@ -627,7 +627,7 @@ class SkillCatalogTests(TransactionTestCase):
             "files": '{"main.py": "print(1)"}', "dependencies": "[]",
         })
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
-            with patch("superharry.skill_views.dispatch_one", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_one", return_value=False):
                 self.client.post("/skills/report/prepare/", {"entrypoint": "main.py"})
             owner.delete()
             call_command("recover_skill_dispatch", verbosity=0)
@@ -649,7 +649,7 @@ class SkillCatalogTests(TransactionTestCase):
             with patch("scripts.run_skill_jobs.run_skill", return_value={"status": "complete", "output": ""}):
                 process_queue(Path(directory))
             self.client.force_login(requester)
-            with patch("superharry.skill_views.dispatch_one", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_one", return_value=False):
                 self.client.post("/skills/report/run/", {"input": "private"})
             requester.delete()
             call_command("recover_skill_dispatch", verbosity=0)
@@ -669,7 +669,7 @@ class SkillCatalogTests(TransactionTestCase):
         })
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
             self.client.force_login(administrator)
-            with patch("superharry.skill_views.dispatch_one", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_one", return_value=False):
                 self.client.post("/skills/report/prepare/", {"entrypoint": "main.py"})
             administrator.delete()
             call_command("recover_skill_dispatch", verbosity=0)
@@ -690,7 +690,7 @@ class SkillCatalogTests(TransactionTestCase):
             self.post_job("/skills/report/prepare/", {"entrypoint": "main.py"})
             with patch("scripts.run_skill_jobs.run_skill", return_value={"status": "complete", "output": ""}):
                 process_queue(Path(directory))
-            with patch("superharry.skill_views.dispatch_one", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_one", return_value=False):
                 response = self.client.post("/skills/report/run/", {"input": "private"})
             VmSkill.objects.get(name="report").delete()
             call_command("recover_skill_dispatch", verbosity=0)
@@ -788,7 +788,7 @@ class SkillCatalogTests(TransactionTestCase):
             "files": '{"main.py": "print(1)"}', "dependencies": "[]",
         })
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
-            with patch("superharry.skill_views.dispatch_one", return_value=False):
+            with patch("superharry.skill_lifecycle.dispatch_one", return_value=False):
                 self.client.post("/skills/report/prepare/", {"entrypoint": "main.py"})
             identifier = SkillOutbox.objects.get().job_id
             entered, release = threading.Event(), threading.Event()

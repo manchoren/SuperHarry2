@@ -131,7 +131,8 @@ def require_unambiguous_file_choice(prompt, selected, candidates):
 
 def available_chat_skills():
     from .models import VmSkill
-    from .skill_views import SKILLS_DIRECTORY, preparation_status
+    from .skill_lifecycle import preparation_status
+    from .skill_views import SKILLS_DIRECTORY
     from .text_skills import parse_definition, repository_definitions
 
     names = set(VmSkill.objects.values_list("name", flat=True))
@@ -1037,34 +1038,35 @@ def execute_message(submission, route_id, max_response_characters, skill, *, rea
                                         followup = call
                                     break
                                 from .models import VmSkill
-                                if VmSkill.objects.filter(name=args["name"]).exists():
-                                    from django.http import HttpRequest, QueryDict
-                                    from .skill_views import run
-                                    request = HttpRequest()
-                                    request.method, request.user = "POST", submission.owner
-                                    request.POST = QueryDict("", mutable=True)
-                                    request.POST["input"] = args["input"]
+                                local_skill = VmSkill.objects.filter(name=args["name"]).first()
+                                if local_skill is not None:
+                                    from .skill_lifecycle import LifecycleError, request_execution
                                     selected_files = select_skill_files(submission.owner, reply, scheduled, inputs, input_ids, artifact_ids)
-                                    request.skill_input_files = selected_files
                                     if max_response_characters - len(reply.content) < 180:
                                         raise ValueError("Insufficient response space to show the run link.")
-                                    with transaction.atomic():
-                                        response = run(request, args["name"])
-                                        if response.status_code == 302:
-                                            from .models import SkillRun
-                                            run_id = UUID(response["Location"].strip("/").split("/")[-1])
-                                            job = SkillRun.objects.get(job_id=run_id, owner=submission.owner)
+                                    try:
+                                        with transaction.atomic():
+                                            job = request_execution(
+                                                local_skill,
+                                                submission.owner,
+                                                args["input"],
+                                                selected_files=selected_files,
+                                            )
                                             job.reply = reply
                                             job.save(update_fields=("reply",))
                                             if scheduled:
                                                 ScheduleOccurrence.objects.filter(reply=reply, schedule__owner=submission.owner).update(skill_run=job)
-                                    tool_result = (f"Skill run queued. View its result and any approval requests at {response['Location']}."
-                                                   if response.status_code == 302 else response.content.decode("utf-8"))
+                                        run_url = reverse("skill-run-detail", args=(job.job_id,))
+                                        tool_result = f"Skill run queued. View its result and any approval requests at {run_url}."
+                                        request_succeeded = True
+                                    except LifecycleError as error:
+                                        tool_result = str(error)
+                                        request_succeeded = False
                                     notice = "\n" + tool_result + "\n"
                                     reply.content += notice
                                     reply.save(update_fields=("content",))
                                     yield {"text": notice}
-                                    if scheduled and response.status_code != 302:
+                                    if scheduled and not request_succeeded:
                                         failed = True
                                         error = tool_result
                                         break
@@ -1074,7 +1076,8 @@ def execute_message(submission, route_id, max_response_characters, skill, *, rea
                                     followup = call
                                     break
                                 from .text_skills import SKILLS_DIRECTORY, parse_definition, repository_path
-                                from .skill_jobs import dispatch_one, encode_job, run_result, spool
+                                from .skill_jobs import dispatch_one, encode_job, spool
+                                from .skill_lifecycle import execution_outcome
                                 definition_path = repository_path(SKILLS_DIRECTORY, args["name"])
                                 if definition_path.name == "SKILL.md" and definition_path.is_file():
                                     definition = parse_definition(definition_path)
@@ -1172,7 +1175,7 @@ def execute_message(submission, route_id, max_response_characters, skill, *, rea
                                     deadline = time.monotonic() + settings.SKILL_INTERACTIVE_WAIT_SECONDS
                                     outcome = None
                                     while time.monotonic() < deadline:
-                                        outcome = run_result(spool(), job)
+                                        outcome = execution_outcome(job)
                                         if outcome is not None:
                                             break
                                         time.sleep(.25)
