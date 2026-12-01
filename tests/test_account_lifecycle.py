@@ -172,7 +172,10 @@ class AccountLifecycleTests(TransactionTestCase):
         self.assertFalse(ScheduleOccurrence.objects.filter(schedule=canceled).exists())
 
     def test_inflight_chat_response_is_interrupted_and_confirmation_is_persisted(self):
-        from superharry.chat import ChatOutcome, execute_message
+        from superharry.chat_turns import (
+            ChatTurnOutcome,
+            execute_coordinated_message,
+        )
 
         prompt = self.conversation.messages.create(role=Message.Role.USER, content="Wait for a reply")
         reply = self.conversation.messages.create(
@@ -203,7 +206,9 @@ class AccountLifecycleTests(TransactionTestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server_thread.join)
         self.addCleanup(server.shutdown)
-        execution = execute_message(submission, "test/model", 200, None)
+        execution = execute_coordinated_message(
+            submission, "test/model", 200, None
+        )
         self.assertIsNone(next(execution))
         outcomes = []
         worker = threading.Thread(target=lambda: outcomes.extend(execution))
@@ -230,7 +235,7 @@ class AccountLifecycleTests(TransactionTestCase):
         else:
             self.assertContains(response, "All tracked ongoing work has confirmed it stopped.")
         result = outcomes[-1]
-        self.assertIsInstance(result, ChatOutcome)
+        self.assertIsInstance(result, ChatTurnOutcome)
         self.assertEqual(result.status, "interrupted")
         submission.refresh_from_db()
         self.assertIsNotNone(submission.cancel_requested_at)
@@ -242,7 +247,7 @@ class AccountLifecycleTests(TransactionTestCase):
         self.assertEqual(reply.content, "partial")
 
     def test_create_skill_admission_locks_active_account_before_persisting(self):
-        from superharry.chat import execute_message
+        from superharry.chat_turns import execute_coordinated_message
 
         prompt = self.conversation.messages.create(role=Message.Role.USER, content="Create a skill")
         reply = self.conversation.messages.create(prompt=prompt, role=Message.Role.ASSISTANT, content="", in_progress=True)
@@ -259,14 +264,16 @@ class AccountLifecycleTests(TransactionTestCase):
             patch("superharry.chat.stream_reply", side_effect=[(value for value in [call]), (value for value in ["done"])]),
             patch("superharry.account_state.lock_active_account", return_value=False),
         ):
-            outcome = list(execute_message(submission, "test/model", 2000, None))[-1]
+            outcome = list(execute_coordinated_message(
+                submission, "test/model", 2000, None
+            ))[-1]
         self.assertEqual(outcome.status, "complete")
         self.assertFalse(VmSkill.objects.filter(owner=self.account, name="must-not-persist").exists())
         reply.refresh_from_db()
         self.assertIn("could not be created", reply.content)
 
     def test_update_skill_admission_locks_active_account_before_saving(self):
-        from superharry.chat import execute_message
+        from superharry.chat_turns import execute_coordinated_message
 
         skill = VmSkill.objects.create(
             owner=self.account,
@@ -290,7 +297,9 @@ class AccountLifecycleTests(TransactionTestCase):
             patch("superharry.chat.stream_reply", side_effect=[(value for value in [call]), (value for value in ["done"])]),
             patch("superharry.account_state.lock_active_account", return_value=False),
         ):
-            outcome = list(execute_message(submission, "test/model", 2000, None))[-1]
+            outcome = list(execute_coordinated_message(
+                submission, "test/model", 2000, None
+            ))[-1]
         self.assertEqual(outcome.status, "complete")
         skill.refresh_from_db()
         self.assertEqual(skill.purpose, "Original purpose")
