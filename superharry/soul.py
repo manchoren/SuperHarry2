@@ -23,11 +23,13 @@ def settings(request):
     profile_error = ""
     profile_notice = ""
     password_notice = ""
+    active_settings_section = "profile"
     password_form = PasswordChangeForm(request.user, request.POST if request.method == "POST" and request.POST.get("action") == "password" else None)
     has_avatar = bool(UserProfile.objects.filter(user=request.user).exclude(avatar__isnull=True).exclude(avatar=b"").exists())
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "password":
+            active_settings_section = "security"
             if password_form.is_valid():
                 user = password_form.save()
                 update_session_auth_hash(request, user)
@@ -64,6 +66,7 @@ def settings(request):
         "profile_error": profile_error,
         "profile_notice": profile_notice,
         "password_notice": password_notice,
+        "active_settings_section": active_settings_section,
         "has_avatar": has_avatar,
         "avatar_max_bytes": django_settings.AVATAR_MAX_BYTES,
         "avatar_max_mb": django_settings.AVATAR_MAX_BYTES / (1024 * 1024),

@@ -108,7 +108,7 @@
 {% endif %}
 
 <p id="chat-status" class="sh-notice" role="status" aria-live="polite"></p>
-<p><a id="chat-history" hidden>Open saved conversation</a></p>
+
 <form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}">
   {% csrf_token %}
   <input type="hidden" name="submission_id" value="{{ submission_id }}">
@@ -146,11 +146,11 @@
     <details class="composer-popover model-controls sh-disclosure">
       <summary class="sh-button sh-button-quiet"><span>Model</span><span id="selected-model-label">{{ model_selection_label }}</span></summary>
       <div class="composer-panel sh-popover model-controls-panel">
-        <label class="sh-model" for="conversation-model">Model
-          <select id="conversation-model" name="model" data-selection="{{ model_selection }}"{% if conversation %} data-endpoint="{% url 'conversation-model' conversation.pk %}"{% endif %}>
-            {% for option in model_options %}<option value="{{ option.id }}" data-efforts="{% for effort in option.efforts %}{{ effort }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if option.id == model_selection %} selected{% endif %}{% if option.disabled %} disabled{% endif %}>{{ option.label }}</option>{% endfor %}
-          </select>
-        </label>
+        <div class="sh-model">Model
+          <span class="model-choice-list" role="group" aria-label="Available models" data-selection="{{ model_selection }}"{% if conversation %} data-endpoint="{% url 'conversation-model' conversation.pk %}"{% endif %}>
+          {% for option in model_options %}<span class="model-choice" data-model="{{ option.id }}" data-catalog-disabled="{{ option.catalog_disabled|yesno:'true,false' }}"><label><input type="radio" name="model" value="{{ option.id }}" data-efforts="{% for effort in option.efforts %}{{ effort }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if option.id == model_selection %} checked{% endif %}{% if option.disabled %} disabled{% endif %}> {{ option.label }}</label>{% if option.id != 'auto' and option.id != 'free' and not option.disabled and not option.catalog_disabled %}<button type="button" class="model-favorite" data-model="{{ option.id }}" data-endpoint="{% url 'model-favorite' %}" aria-label="{% if option.id in model_favorites %}Remove {{ option.label }} from favorites{% else %}Add {{ option.label }} to favorites{% endif %}" aria-pressed="{% if option.id in model_favorites %}true{% else %}false{% endif %}" title="Favorite model"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg></button>{% endif %}</span>{% endfor %}
+          </span>
+        </div>
         <label class="reasoning-control sh-model" for="reasoning-effort"{% if not reasoning_options %} hidden{% endif %}>Reasoning
           <input id="reasoning-effort" type="range" name="reasoning_effort" min="0" max="{{ reasoning_options|length }}" step="1" value="{% if reasoning_effort == 'none' %}0{% else %}{% for option in reasoning_options %}{% if option == reasoning_effort %}{{ forloop.counter }}{% endif %}{% endfor %}{% endif %}" data-choices="none{% for option in reasoning_options %},{{ option }}{% endfor %}"{% if conversation %} data-endpoint="{% url 'conversation-reasoning' conversation.pk %}"{% endif %}>
           <output id="reasoning-label">{% if reasoning_effort == 'none' %}Off{% else %}{{ reasoning_effort|capfirst }}{% endif %}</output>

@@ -1,4 +1,35 @@
 (() => {
+  const tabs = document.querySelector("[data-settings-tabs]");
+  if (tabs) {
+    const links = Array.from(tabs.querySelectorAll("a[href^='#']"));
+    const sections = links.map((link) => document.querySelector(link.hash)).filter(Boolean);
+    const selectSection = () => {
+      const requested = links.find((link) => link.hash === window.location.hash);
+      const selected = requested || links.find((link) => link.classList.contains("is-active")) || links[0];
+      links.forEach((link) => {
+        const active = link === selected;
+        link.classList.toggle("is-active", active);
+        link.setAttribute("aria-selected", String(active));
+        link.tabIndex = active ? 0 : -1;
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+      sections.forEach((section) => section.classList.toggle("is-active", `#${section.id}` === selected?.hash));
+    };
+    selectSection();
+    window.addEventListener("hashchange", selectSection);
+    tabs.addEventListener("keydown", (event) => {
+      const index = links.indexOf(document.activeElement);
+      if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0
+        : event.key === "End" ? links.length - 1
+          : (index + (event.key === "ArrowRight" ? 1 : -1) + links.length) % links.length;
+      links[next].click();
+      links[next].focus();
+    });
+  }
+
   const fileInput = document.querySelector("#avatar");
   const preview = document.querySelector("#selected-avatar-preview");
   const saved = document.querySelector("#saved-avatar");

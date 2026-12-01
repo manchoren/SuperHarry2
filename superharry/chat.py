@@ -26,10 +26,10 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .gateway import GatewayFailure, available_route_catalog, available_routes
 from .gateway_worker import read_gateway_stream
-from .compaction import compact_conversation, context_messages, context_token_limit, estimate_tokens, valid_summary
+from .compaction import compact_conversation, context_messages, context_token_limit, estimate_tokens
 from .soul import guidance
 from .memories import relevant_memory_excerpts
-from .models import ChatInput, ChatLimits, ChatRoute, ChatSubmission, Conversation, ConversationEvent, Message, Schedule, ScheduleOccurrence, SkillArtifact
+from .models import ChatInput, ChatLimits, ChatRoute, ChatSubmission, Conversation, ConversationEvent, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
 from .text_skills import text_skill
@@ -177,6 +177,13 @@ def conversation_route_id(selection):
     if selection == "free":
         return settings.CHAT_MODEL
     return selection
+
+
+def model_selection_is_enabled(selection, routes, current_selection=None):
+    route_id = conversation_route_id(selection)
+    return route_id in routes and (
+        selection == current_selection or ModelVisibility.is_enabled(route_id)
+    )
 
 
 SKILL_MENTION_PATTERN = re.compile(r"(?<![\w/])/([A-Za-z0-9](?:[A-Za-z0-9-]{0,46}[A-Za-z0-9])?)(?![\w/-])")
@@ -407,17 +414,44 @@ def page(request, conversation_id=None):
     except GatewayFailure:
         route_catalog = {}
     routes = sorted(route_catalog)
+    model_selection = conversation.preferred_model if conversation else (
+        UserProfile.objects.filter(user=request.user).values_list("preferred_model", flat=True).first() or "auto"
+    )
+    current_selection = conversation.preferred_model if conversation else None
     def effort_options(route_id):
         return route_reasoning_options(route_catalog.get(route_id, {}))
     model_options = [
-        {"id": "auto", "label": "Auto", "efforts": effort_options(ChatRoute.active_id())},
-        {"id": "free", "label": "Free" if settings.CHAT_MODEL in routes else "Free (unavailable)", "disabled": settings.CHAT_MODEL not in routes,
-         "efforts": effort_options(settings.CHAT_MODEL)},
+        {
+            "id": "auto",
+            "label": "Auto" if ChatRoute.active_id() in routes else "Auto (unavailable)",
+            "disabled": not model_selection_is_enabled("auto", set(routes), current_selection),
+            "catalog_disabled": not ModelVisibility.is_enabled(ChatRoute.active_id()),
+            "efforts": effort_options(ChatRoute.active_id()),
+        },
+        {
+            "id": "free",
+            "label": "Free" if settings.CHAT_MODEL in routes else "Free (unavailable)",
+            "disabled": not model_selection_is_enabled("free", set(routes), current_selection),
+            "catalog_disabled": not ModelVisibility.is_enabled(settings.CHAT_MODEL),
+            "efforts": effort_options(settings.CHAT_MODEL),
+        },
     ]
     model_options.extend({"id": route, "label": route, "efforts": effort_options(route)} for route in routes if route not in {ChatRoute.active_id(), settings.CHAT_MODEL})
+    visibility = {row.model_id: row.enabled for row in ModelVisibility.objects.filter(model_id__in=routes)}
+    favorites = set(ModelFavorite.objects.filter(user=request.user).values_list("model_id", flat=True))
+    favorites.intersection_update(route for route in routes if visibility.get(route, True))
+    model_options = [item for item in model_options if item["id"] in {"auto", "free"} or visibility.get(item["id"], True)]
+    model_options.sort(key=lambda item: (item["id"] not in favorites, item["id"]))
     if conversation and conversation.preferred_model not in {item["id"] for item in model_options}:
-        model_options.append({"id": conversation.preferred_model, "label": f"{conversation.preferred_model} (unavailable)", "disabled": True, "efforts": []})
-    model_selection = conversation.preferred_model if conversation else "auto"
+        if conversation.preferred_model in routes and ModelVisibility.objects.filter(model_id=conversation.preferred_model, enabled=False).exists():
+            model_options.append({
+                "id": conversation.preferred_model,
+                "label": conversation.preferred_model,
+                "catalog_disabled": True,
+                "efforts": effort_options(conversation.preferred_model),
+            })
+        else:
+            model_options.append({"id": conversation.preferred_model, "label": f"{conversation.preferred_model} (unavailable)", "disabled": True, "efforts": []})
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
     limits = ChatLimits.objects.get(pk=1)
@@ -433,6 +467,7 @@ def page(request, conversation_id=None):
         "chat_attachments": chat_attachments,
         "active_model": ChatRoute.active_id(),
         "model_options": model_options,
+        "model_favorites": favorites,
         "model_selection": model_selection,
         "model_selection_label": selected_option.get("label", model_selection),
         "reasoning_options": reasoning_options,
@@ -441,7 +476,7 @@ def page(request, conversation_id=None):
         "context_estimate": context_estimate,
         "context_used_percent": context_used,
         "response_reservation_tokens": limits.response_reservation_tokens,
-        "conversation_events": conversation.events.order_by("created_at", "pk") if conversation else (),
+        "conversation_events": conversation.events.exclude(content="Auto model is unknown").order_by("created_at", "pk") if conversation else (),
         "available_skills": available_skills,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
@@ -464,7 +499,10 @@ def select_conversation_model(request, conversation_id):
     routes = set(route_catalog)
     if selection == "free" and settings.CHAT_MODEL not in routes:
         return JsonResponse({"error": "The Free model is unavailable."}, status=503)
-    if selection not in {"auto", "free"} and (len(selection) > 255 or selection not in routes):
+    if (
+        len(selection) > 255
+        or not model_selection_is_enabled(selection, routes, conversation.preferred_model)
+    ):
         return JsonResponse({"error": "Select a configured model."}, status=400)
     if selection == conversation.preferred_model:
         return HttpResponse(status=204)
@@ -481,6 +519,39 @@ def select_conversation_model(request, conversation_id):
     label = "Auto" if selection == "auto" else "Free" if selection == "free" else selection
     ConversationEvent.objects.create(conversation=conversation, content=f"Model changed to {label}.")
     return JsonResponse({"efforts": efforts, "reasoning_effort": requested_effort})
+
+
+@never_cache
+@login_required
+@require_POST
+def toggle_model_favorite(request):
+    model_id = request.POST.get("model", "")
+    try:
+        routes = set(available_route_catalog())
+    except GatewayFailure:
+        return JsonResponse({"error": "The model catalog is unavailable."}, status=503)
+    if model_id not in routes or not ModelVisibility.is_enabled(model_id):
+        return JsonResponse({"error": "Select an enabled model."}, status=400)
+    favorite, created = ModelFavorite.objects.get_or_create(user=request.user, model_id=model_id)
+    if not created:
+        favorite.delete()
+    return JsonResponse({"favorite": created})
+
+
+@never_cache
+@login_required
+@require_POST
+def delete_conversation(request, conversation_id):
+    conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
+    if request.POST.get("confirmed") != "1":
+        return JsonResponse({"error": "Confirm the conversation deletion first."}, status=400)
+    return_to_id = request.POST.get("return_to_conversation")
+    conversation.delete()
+    if not return_to_id:
+        return redirect("chat")
+    if Conversation.objects.filter(pk=return_to_id, owner=request.user).exists():
+        return redirect("chat-history", conversation_id=return_to_id)
+    return redirect("chat")
 
 
 @never_cache
@@ -813,7 +884,8 @@ def execute_message(submission, route_id, max_response_characters, skill, *, rea
                             else:
                                 content = "Auto model is unknown"
                             ConversationEvent.objects.create(conversation=reply.conversation, content=content)
-                            yield {"model_event": content}
+                            if content != "Auto model is unknown":
+                                yield {"model_event": content}
                         continue
                     if isinstance(text, dict) and "reasoning" in text:
                         if text["reasoning"]:
@@ -1297,7 +1369,14 @@ def send(request, conversation_id=None):
     routes = set(route_catalog)
     if model_selection == "free" and settings.CHAT_MODEL not in routes:
         return JsonResponse({"error": "The Free model is unavailable."}, status=503)
-    if model_selection not in {"auto", "free"} and (len(model_selection) > 255 or model_selection not in routes):
+    if (
+        len(model_selection) > 255
+        or not model_selection_is_enabled(
+            model_selection,
+            routes,
+            conversation.preferred_model if conversation else None,
+        )
+    ):
         return JsonResponse({"error": "Select a configured model."}, status=400)
     if model_selection == "auto" and ChatRoute.active_id() not in routes:
         return JsonResponse({"error": "The active model is unavailable."}, status=503)
@@ -1334,6 +1413,8 @@ def send(request, conversation_id=None):
         attachment_data.append((attachment.name[:255], payload, media))
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
     def create_reply():
+        if conversation is None:
+            UserProfile.objects.update_or_create(user=request.user, defaults={"preferred_model": model_selection})
         target = conversation or conversations.create(
             owner=request.user, title=text[:100], memory_enabled=memory_enabled,
             preferred_model=model_selection,

@@ -12,6 +12,28 @@ class UserProfile(models.Model):
     must_change_password = models.BooleanField(default=False)
     deletion_pending = models.BooleanField(default=False)
     deletion_stop_confirmed = models.BooleanField(default=False)
+    preferred_model = models.CharField(max_length=255, default="auto")
+
+
+class ModelVisibility(models.Model):
+    model_id = models.CharField(max_length=255, unique=True)
+    enabled = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("model_id",)
+
+    @classmethod
+    def is_enabled(cls, model_id):
+        state = cls.objects.filter(model_id=model_id).values_list("enabled", flat=True).first()
+        return state is not False
+
+
+class ModelFavorite(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="model_favorites")
+    model_id = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("user", "model_id"), name="unique_user_model_favorite")]
 
 
 class Conversation(models.Model):

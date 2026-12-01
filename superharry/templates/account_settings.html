@@ -5,8 +5,9 @@
 {% block ui_content %}
 <header class="sh-heading settings-heading"><div><h1>Settings</h1><p class="sh-muted">Manage your profile, password, and agent guidance.</p></div></header>
 
+<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="security-tab" href="#security" role="tab" aria-controls="security" aria-selected="{% if active_settings_section == "security" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "security" %}0{% else %}-1{% endif %}"{% if active_settings_section == "security" %} class="is-active" aria-current="page"{% endif %}>Security</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a></nav>
 <div class="settings-grid">
-  <section class="settings-card sh-card" aria-labelledby="profile-heading">
+  <section class="settings-card sh-card{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <h2 id="profile-heading">Profile</h2>
     {% if profile_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ profile_error }}</p>{% endif %}
     {% if profile_notice %}<p class="sh-status settings-feedback" role="status">{{ profile_notice }}</p>{% endif %}
@@ -28,7 +29,7 @@
     {% if has_avatar %}<form id="remove-avatar-form" method="post" class="visually-hidden">{% csrf_token %}</form>{% endif %}
   </section>
 
-  <section class="settings-card sh-card" aria-labelledby="password-heading">
+  <section class="settings-card sh-card{% if active_settings_section == "security" %} is-active{% endif %}" id="security" role="tabpanel" aria-labelledby="password-heading">
     <h2 id="password-heading">Change password</h2>
     {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
     <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
@@ -45,7 +46,7 @@
     </form>
   </section>
 
-  <section class="settings-card sh-card agent-card" aria-labelledby="agent-heading">
+  <section class="settings-card sh-card agent-card{% if active_settings_section == "agent" %} is-active{% endif %}" id="agent" role="tabpanel" aria-labelledby="agent-heading">
     <h2 id="agent-heading">Agent</h2>
     <p class="muted">SOUL.md contains general agent guidance. Application permissions and safeguards are enforced separately.</p>
     <label class="sh-field" for="soul-viewer">Current repository-managed SOUL.md (read only)<textarea id="soul-viewer" class="soul-viewer" rows="16" readonly aria-readonly="true">{{ soul }}</textarea></label>

@@ -43,9 +43,12 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             page.get_by_role("button", name="Sign in").click()
             page.get_by_role("link", name="Profile settings").click()
             assert page.get_by_role("heading", name="Profile").is_visible()
+            page.get_by_role("tab", name="Security").click()
             assert page.get_by_role("heading", name="Change password").is_visible()
+            page.get_by_role("tab", name="Agent").click()
             assert page.get_by_role("heading", name="Agent").is_visible()
             assert page.get_by_label("Current repository-managed SOUL.md (read only)").get_attribute("readonly") is not None
+            page.get_by_role("tab", name="Profile").click()
             page.locator("#avatar").focus()
             page.keyboard.press("Tab")
             assert page.evaluate("document.activeElement.textContent") == "Update image"
@@ -74,6 +77,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             update_box = page.get_by_role("button", name="Update image").bounding_box()
             remove_box = page.get_by_role("button", name="Remove image").bounding_box()
             assert update_box and remove_box and remove_box["x"] > update_box["x"]
+            page.get_by_role("tab", name="Security").click()
             show_passwords = page.get_by_label("Show passwords")
             password_fields = [page.locator("#id_old_password"), page.locator("#id_new_password1"), page.locator("#id_new_password2")]
             assert all(field.get_attribute("type") == "password" for field in password_fields)
@@ -81,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             assert all(field.get_attribute("type") == "text" for field in password_fields)
             show_passwords.uncheck()
             assert all(field.get_attribute("type") == "password" for field in password_fields)
+            page.get_by_role("tab", name="Profile").click()
             theme_slider = page.locator("[data-theme-select]")
             theme_slider.evaluate("el => { el.value = '0'; el.dispatchEvent(new Event('input', {bubbles: true})); }")
             assert page.locator("html").get_attribute("data-theme") == "light"
@@ -94,6 +99,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.get_by_role("button", name="Remove image").click()
             assert page.locator(".sidebar-footer .avatar-initial").is_visible()
+            page.get_by_role("tab", name="Security").click()
             password_fields[0].fill("wrong-password")
             password_fields[1].fill("new-synthetic-password-68")
             password_fields[2].fill("new-synthetic-password-68")

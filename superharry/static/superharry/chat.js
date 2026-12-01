@@ -1,14 +1,23 @@
 const composer = document.querySelector("#composer");
 const input = document.querySelector("#message");
 const statusMessage = document.querySelector("#chat-status");
-const historyLink = document.querySelector("#chat-history");
 const messages = document.querySelector("#messages");
 const skillMenuSearch = document.querySelector("#skill-menu-search");
-const conversationModel = document.querySelector("#conversation-model");
+const conversationModel = document.querySelector(".model-choice-list");
 const selectedModelLabel = document.querySelector("#selected-model-label");
 const reasoningControl = document.querySelector("#reasoning-effort");
 const reasoningLabel = document.querySelector("#reasoning-label");
 const compactContext = document.querySelector("#compact-context");
+
+document.querySelectorAll(".model-favorite").forEach((button) => button.addEventListener("click", async () => {
+  const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "";
+  const body = new FormData(); body.set("model", button.dataset.model); body.set("csrfmiddlewaretoken", token);
+  const response = await fetch(button.dataset.endpoint, {method: "POST", body});
+  if (!response.ok) { if (statusMessage) statusMessage.textContent = (await response.json().catch(() => ({}))).error || "Favorite could not be updated."; return; }
+  const result = await response.json();
+  button.setAttribute("aria-pressed", String(result.favorite));
+  button.setAttribute("aria-label", `${result.favorite ? "Remove" : "Add"} ${button.dataset.model} ${result.favorite ? "from" : "to"} favorites`);
+}));
 
 const composerPopovers = Array.from(composer?.querySelectorAll("details.composer-popover") || []);
 function closeComposerPopovers(except = null) {
@@ -99,44 +108,51 @@ reasoningControl?.addEventListener("change", async () => {
   }
 });
 
-conversationModel?.addEventListener("change", async () => {
+conversationModel?.addEventListener("change", async (changeEvent) => {
+  if (!changeEvent.target.matches('input[name="model"]')) return;
+  const selectedModel = changeEvent.target;
   conversationModel.closest("details")?.removeAttribute("open");
-  const previous = conversationModel.dataset.selection;
-  const previousOption = Array.from(conversationModel.options).find((option) => option.value === previous);
+  const previous = conversationModel.dataset.selection || selectedModel.value;
+  const previousOption = conversationModel.querySelector(`input[value="${CSS.escape(previous || "")}"]`);
   if (!conversationModel.dataset.endpoint) {
-    conversationModel.dataset.selection = conversationModel.value;
-    if (selectedModelLabel) selectedModelLabel.textContent = conversationModel.selectedOptions[0]?.textContent.trim() || "Model";
-    applyReasoningOptions(conversationModel.selectedOptions[0]);
+    conversationModel.dataset.selection = selectedModel.value;
+    if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
+    applyReasoningOptions(selectedModel);
     return;
   }
   if (!window.confirm("Changing the model can affect conversation coherence. Change it?")) {
-    conversationModel.value = previous;
+    selectedModel.checked = false; previousOption.checked = true;
     if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || "Model";
     applyReasoningOptions(previousOption);
     return;
   }
   const previousEffort = reasoningControl?.dataset.choices.split(",")[Number(reasoningControl.value)] || "none";
-  const selectedEffort = applyReasoningOptions(conversationModel.selectedOptions[0], previousEffort);
+  const selectedEffort = applyReasoningOptions(selectedModel, previousEffort);
+  const oldEfforts = previousOption.dataset.efforts;
   const form = new FormData();
-  form.set("model", conversationModel.value);
+  form.set("model", selectedModel.value);
   form.set("confirmed", "1");
   form.set("reasoning_effort", selectedEffort);
   form.set("csrfmiddlewaretoken", document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "");
   const response = await fetch(conversationModel.dataset.endpoint, {method: "POST", body: form});
   if (!response.ok) {
-    conversationModel.value = previous;
+    selectedModel.checked = false; previousOption.checked = true;
+    previousOption.dataset.efforts = oldEfforts;
     if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || "Model";
     applyReasoningOptions(previousOption, previousEffort);
     if (statusMessage) statusMessage.textContent = (await response.json()).error || "The model could not be changed.";
     return;
   }
   const result = await response.json().catch(() => ({}));
-  conversationModel.dataset.selection = conversationModel.value;
-  if (selectedModelLabel) selectedModelLabel.textContent = conversationModel.selectedOptions[0]?.textContent.trim() || "Model";
+  conversationModel.dataset.selection = selectedModel.value;
+  if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
   if (reasoningControl) {
-    const selected = conversationModel.selectedOptions[0];
-    selected.dataset.efforts = (result.efforts || []).join(",");
-    applyReasoningOptions(selected, result.reasoning_effort || "none");
+    selectedModel.dataset.efforts = (result.efforts || []).join(",");
+    applyReasoningOptions(selectedModel, result.reasoning_effort || "none");
+  }
+  const previousChoice = previousOption?.closest(".model-choice");
+  if (previousChoice?.dataset.catalogDisabled === "true") {
+    previousChoice.remove();
   }
   const events = document.querySelector("#conversation-events") || (() => {
     const section = document.createElement("section");
@@ -146,7 +162,7 @@ conversationModel?.addEventListener("change", async () => {
     return section;
   })();
   const event = document.createElement("p");
-  event.textContent = `Model changed to ${conversationModel.selectedOptions[0].textContent}.`;
+  event.textContent = `Model changed to ${selectedModel.parentElement.textContent.trim()}.`;
   events.append(event);
 });
 function insertSkillMenuMention() {
@@ -291,6 +307,12 @@ if (input && highlights && skillSuggestions) {
   });
   input.addEventListener("scroll", updateHighlights);
   input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && (skillSuggestions.hidden || suggestionItems.length === 0)) {
+      event.preventDefault();
+      composer?.requestSubmit();
+      return;
+    }
+    if (event.key === "Enter" && event.shiftKey && !skillSuggestions.hidden) closeSkillSuggestions();
     if (skillSuggestions.hidden) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -358,6 +380,7 @@ async function readReply(body, output) {
           continue;
         }
         if (event.model_event) {
+          if (event.model_event === "Auto model is unknown") continue;
           const history = document.querySelector("#conversation-events") || (() => {
             const section = document.createElement("section");
             section.id = "conversation-events";
@@ -386,6 +409,7 @@ async function submitChat(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const sendingMessage = form === composer;
+  const firstMessage = sendingMessage && !/\/chat\/\d+\/send\/$/.test(new URL(form.action, window.location.href).pathname);
   if (chatButtons[0].disabled || (sendingMessage && !input.value.trim())) return;
 
   const data = new FormData(form);
@@ -403,8 +427,9 @@ async function submitChat(event) {
   chatButtons.forEach((button) => { button.disabled = true; });
   input.readOnly = true;
   statusMessage.textContent = "Waiting for the model…";
+  let response;
   try {
-    const response = await fetch(form.action, { method: "POST", body: data });
+    response = await fetch(form.action, { method: "POST", body: data });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(error.error || "Your message could not be sent.");
@@ -417,8 +442,6 @@ async function submitChat(event) {
     if (!response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
       throw new Error("Sign in again to continue.");
     }
-    historyLink.href = location;
-    historyLink.hidden = false;
     if (sendingMessage) {
       appendMessage("You", data.get("message"));
       input.value = "";
@@ -426,12 +449,30 @@ async function submitChat(event) {
     }
     const output = appendMessage("Assistant", "");
     statusMessage.textContent = "Receiving reply…";
-    await readReply(response.body, output);
-    window.location.assign(location);
+    try {
+      await readReply(response.body, output);
+    } catch (error) {
+      if (firstMessage && location) {
+        window.location.assign(location);
+        return;
+      }
+      throw error;
+    }
+    if (location) {
+      window.location.assign(location);
+      return;
+    }
+    statusMessage.textContent = "Reply complete.";
+    input.readOnly = false;
+    chatButtons.forEach((button) => { button.disabled = false; });
   } catch (error) {
     statusMessage.textContent = error.message;
-    // When the message has been saved, let the user reopen its conversation.
-    if (historyLink.hidden) {
+    const recoveryLocation = response?.headers?.get("Location");
+    if (firstMessage && recoveryLocation) {
+      window.location.assign(recoveryLocation);
+      return;
+    }
+    if (!response?.ok || !recoveryLocation || !firstMessage) {
       input.readOnly = false;
       if (input.value) updateHighlights();
       chatButtons.forEach((button) => { button.disabled = false; });

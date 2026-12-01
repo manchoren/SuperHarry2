@@ -97,7 +97,18 @@ pre { overflow-x: auto; }
 .rail-button, .sidebar-icon { width: 2.75rem; height: 2.75rem; min-height: 2.75rem; display: inline-grid; place-items: center; padding: .6rem; border: 0; border-radius: .7rem; color: var(--text); background: transparent; cursor: pointer; }
 .rail-button:hover, .sidebar-icon:hover, .new-chat-link:hover { color: var(--text); background: var(--accent-soft); }
 .rail-button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
-.rail-button svg, .sidebar-icon svg, .new-chat-link svg, .composer-options svg, .theme-slider-row svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
+.rail-button svg, .sidebar-icon svg, .new-chat-link svg, .composer-options svg, .theme-slider-row svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.conversation-row { display: flex; align-items: center; gap: .15rem; }
+.conversation-row > a { flex: 1; min-width: 0; }
+.conversation-delete-form { margin: 0; }
+.conversation-delete { width: 2rem; min-width: 2rem; height: 2rem; min-height: 2rem; padding: 0; background: transparent; color: var(--muted); border: 1px solid transparent; opacity: 0; }
+.conversation-row:hover .conversation-delete, .conversation-row:focus-within .conversation-delete, .conversation-delete:focus-visible { opacity: 1; }
+.model-choice-list { display: grid; gap: .25rem; }
+.model-choice { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.model-choice label { flex: 1; }
+.model-choice input[type=radio] { width: auto; }
+.model-favorite { min-width: 2.5rem !important; width: 2.5rem; padding: .3rem !important; color: var(--accent) !important; background: transparent !important; border-color: var(--line) !important; }
+.model-favorite[aria-pressed="true"] .sh-icon { fill: currentColor; }
 .account-management-link svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .menu-toggle { display: inline-grid; margin: 0; position: static; }
 .appearance-popover { position: relative; }

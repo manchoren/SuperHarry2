@@ -29,7 +29,7 @@
   {% if show_conversations %}
   <nav class="conversation-nav" aria-label="Conversations" data-status-url="{% url 'conversation-status' %}"{% if conversation %} data-active-id="{{ conversation.pk }}" data-seen-url="{% url 'conversation-seen' conversation.pk %}"{% endif %}>
     <h2>Conversations</h2>
-    <ul>{% for item in conversations %}<li><a href="{% url 'chat-history' item.pk %}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }} <small class="conversation-state" data-conversation-id="{{ item.pk }}" aria-live="polite"></small></a></li>{% empty %}<li class="muted">No conversations yet</li>{% endfor %}</ul>
+    <ul>{% for item in conversations %}<li class="conversation-row"><a href="{% url 'chat-history' item.pk %}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }} <small class="conversation-state" data-conversation-id="{{ item.pk }}" aria-live="polite"></small></a><form method="post" action="{% url 'conversation-delete' item.pk %}" class="conversation-delete-form">{% csrf_token %}<input type="hidden" name="confirmed" value="1">{% if conversation and item.pk != conversation.pk %}<input type="hidden" name="return_to_conversation" value="{{ conversation.pk }}">{% endif %}<button type="submit" class="conversation-delete" aria-label="Delete conversation: {{ item.title }}" title="Delete conversation" onclick="return confirm('Permanently delete this conversation?')"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-trash"></use></svg></button></form></li>{% empty %}<li class="muted">No conversations yet</li>{% endfor %}</ul>
   </nav>
   {% endif %}
 </aside>{% endif %}

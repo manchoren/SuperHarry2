@@ -22,6 +22,127 @@ from superharry.soul import guidance
 
 
 class ChatTests(TestCase):
+    def test_conversation_delete_requires_owner_and_cascades(self):
+        from superharry.models import Conversation, ConversationEvent, Message
+        conversation = Conversation.objects.create(owner=self.user, title="Delete me")
+        Message.objects.create(conversation=conversation, role="user", content="synthetic")
+        ConversationEvent.objects.create(conversation=conversation, content="synthetic")
+        other = Client()
+        other.force_login(get_user_model().objects.create_user(username="delete-other"))
+        self.assertEqual(other.post(f"/chat/{conversation.pk}/delete/", {"confirmed": "1"}).status_code, 404)
+        self.assertTrue(Conversation.objects.filter(pk=conversation.pk).exists())
+        response = self.client.post(f"/chat/{conversation.pk}/delete/", {"confirmed": "1"})
+        self.assertRedirects(response, "/")
+        self.assertFalse(Message.objects.filter(conversation_id=conversation.pk).exists())
+        self.assertFalse(ConversationEvent.objects.filter(conversation_id=conversation.pk).exists())
+
+    def test_conversation_delete_requires_server_side_confirmation(self):
+        from superharry.models import Conversation
+        conversation = Conversation.objects.create(owner=self.user, title="Keep until confirmed")
+
+        response = self.client.post(f"/chat/{conversation.pk}/delete/")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(Conversation.objects.filter(pk=conversation.pk).exists())
+
+    def test_deleting_another_conversation_returns_to_open_chat(self):
+        from superharry.models import Conversation
+        open_conversation = Conversation.objects.create(owner=self.user, title="Keep open")
+        deleted_conversation = Conversation.objects.create(owner=self.user, title="Delete other")
+        response = self.client.post(
+            f"/chat/{deleted_conversation.pk}/delete/",
+            {"return_to_conversation": open_conversation.pk, "confirmed": "1"},
+        )
+        self.assertRedirects(response, f"/chat/{open_conversation.pk}/")
+        self.assertTrue(Conversation.objects.filter(pk=open_conversation.pk).exists())
+        self.assertFalse(Conversation.objects.filter(pk=deleted_conversation.pk).exists())
+
+    def test_delete_conversation_rejects_return_target_owned_by_another_user(self):
+        from superharry.models import Conversation
+        other_user = get_user_model().objects.create_user(username="return-target-other")
+        foreign_conversation = Conversation.objects.create(owner=other_user, title="Foreign chat")
+        own_conversation = Conversation.objects.create(owner=self.user, title="Delete mine")
+        response = self.client.post(
+            f"/chat/{own_conversation.pk}/delete/",
+            {"return_to_conversation": foreign_conversation.pk, "confirmed": "1"},
+        )
+        self.assertRedirects(response, "/")
+
+    def test_unknown_auto_model_event_is_stored_but_not_rendered(self):
+        from superharry.models import Conversation, ConversationEvent
+        conversation = Conversation.objects.create(owner=self.user, title="Events")
+        event = ConversationEvent.objects.create(conversation=conversation, content="Auto model is unknown")
+        response = self.client.get(f"/chat/{conversation.pk}/")
+        self.assertNotContains(response, "Auto model is unknown")
+        self.assertTrue(ConversationEvent.objects.filter(pk=event.pk, content="Auto model is unknown").exists())
+        self.assertNotContains(response, 'id="conversation-events"')
+
+    def test_model_favorite_is_user_scoped_and_visibility_is_enforced(self):
+        from superharry.models import ModelFavorite, ModelVisibility
+        ModelVisibility.objects.create(model_id="test/alternate", enabled=True)
+        response = self.client.post("/chat/models/favorite/", {"model": "test/alternate"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["favorite"])
+        self.assertTrue(ModelFavorite.objects.filter(user=self.user, model_id="test/alternate").exists())
+        other = Client()
+        other.force_login(get_user_model().objects.create_user(username="favorite-other"))
+        self.assertNotContains(other.get("/"), 'aria-pressed="true"')
+        self.gateway_responses.append((200, b"data: [DONE]\n\n"))
+        self.client.post("/chat/send/", {"message": "First accepted", "model": "test/alternate"})
+        page = self.client.get("/")
+        self.assertLess(page.content.index(b'value="test/alternate"'), page.content.index(b'value="free"'))
+        ModelVisibility.objects.filter(model_id="test/alternate").update(enabled=False)
+        self.assertEqual(self.client.post("/chat/models/favorite/", {"model": "test/alternate"}).status_code, 400)
+        from superharry.models import Conversation
+        conversation = Conversation.objects.create(owner=self.user, title="Existing", preferred_model="test/alternate")
+        page = self.client.get(f"/chat/{conversation.pk}/")
+        self.assertContains(page, 'value="test/alternate"')
+        self.assertContains(page, 'data-catalog-disabled="true"')
+        self.assertNotContains(page, 'class="model-favorite" data-model="test/alternate"')
+        switched = self.client.post(f"/chat/{conversation.pk}/model/", {"model": "auto", "confirmed": "1"})
+        self.assertEqual(switched.status_code, 200)
+        page = self.client.get(f"/chat/{conversation.pk}/")
+        self.assertNotContains(page, 'value="test/alternate"')
+
+    def test_admin_model_visibility_page_updates_catalog_without_gateway_routing(self):
+        from superharry.models import ModelVisibility
+        from unittest.mock import patch
+        admin_client = Client()
+        admin_client.force_login(get_user_model().objects.create_superuser(username="models-admin"))
+        url = "/admin/superharry/chatroute/models/"
+        with patch("superharry.route_admin.available_routes", return_value=["test/free-model", "test/new-model"]):
+            page = admin_client.get(url)
+            self.assertContains(page, "test/new-model")
+            self.assertContains(page, "New models default to enabled")
+            response = admin_client.post(url, {"model_id": "test/new-model", "enabled": "0"})
+        self.assertRedirects(response, url)
+        self.assertFalse(ModelVisibility.objects.get(model_id="test/new-model").enabled)
+
+    def test_user_profile_model_preference_defaults_to_auto(self):
+        from superharry.models import UserProfile
+        UserProfile.objects.get_or_create(user=self.user)
+        self.assertEqual(UserProfile.objects.get(user=self.user).preferred_model, "auto")
+
+    def test_rejected_new_chat_does_not_change_saved_model_preference(self):
+        from superharry.models import ModelVisibility, UserProfile
+        profile, _ = UserProfile.objects.get_or_create(user=self.user)
+        profile.preferred_model = "auto"
+        profile.save(update_fields=("preferred_model",))
+        ModelVisibility.objects.create(model_id="test/alternate", enabled=False)
+        response = self.client.post("/chat/send/", {"message": "Rejected model", "model": "test/alternate"})
+        self.assertEqual(response.status_code, 400)
+        profile.refresh_from_db()
+        self.assertEqual(profile.preferred_model, "auto")
+
+    def test_settings_exposes_profile_security_and_agent_sections(self):
+        response = self.client.get("/settings/")
+        self.assertContains(response, 'class="sh-tabs"')
+        self.assertContains(response, 'href="#profile"')
+        self.assertContains(response, 'href="#security"')
+        self.assertContains(response, 'href="#agent"')
+        self.assertContains(response, 'id="soul-viewer"')
+
+
     def test_same_named_files_with_overlapping_ids_require_qualified_identity(self):
         from superharry.chat import AmbiguousFileSelection, require_unambiguous_file_choice
         from superharry.models import ChatInput, SkillArtifact
@@ -1438,8 +1559,58 @@ class ChatTests(TestCase):
             return_value={name: {"id": name} for name in ("test/free-model", "test/alternate", "superharry-auto")},
         ):
             response = self.client.post("/chat/send/", {"message": "Use Auto without metadata", "model": "auto"})
-            list(response.streaming_content)
+            events = [json.loads(chunk) for chunk in response.streaming_content]
         self.assertTrue(ConversationEvent.objects.filter(content="Auto model is unknown").exists())
+        self.assertNotIn({"model_event": "Auto model is unknown"}, events)
+
+    def test_disabled_alias_routes_cannot_be_selected_for_a_new_chat(self):
+        from superharry.models import ModelVisibility
+
+        ModelVisibility.objects.create(model_id="test/free-model", enabled=False)
+
+        for selection in ("auto", "free"):
+            with self.subTest(selection=selection):
+                response = self.client.post("/chat/send/", {
+                    "message": f"Use disabled {selection}",
+                    "model": selection,
+                })
+                self.assertEqual(response.status_code, 400)
+
+    def test_existing_conversation_can_keep_a_disabled_alias_until_switching_away(self):
+        from superharry.models import Conversation, ModelVisibility
+
+        ModelVisibility.objects.create(model_id="test/free-model", enabled=False)
+        conversation = Conversation.objects.create(owner=self.user, title="Keep Auto", preferred_model="auto")
+
+        continued = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Continue"})
+        list(continued.streaming_content)
+        self.assertEqual(continued.status_code, 200)
+        conversation.refresh_from_db()
+        self.assertEqual(conversation.preferred_model, "auto")
+
+        switched = self.client.post(f"/chat/{conversation.pk}/model/", {
+            "model": "test/alternate",
+            "confirmed": "1",
+        })
+        self.assertEqual(switched.status_code, 200)
+        self.assertEqual(
+            self.client.post(f"/chat/{conversation.pk}/model/", {
+                "model": "auto",
+                "confirmed": "1",
+            }).status_code,
+            400,
+        )
+
+    def test_catalog_visibility_does_not_change_gateway_routing_or_credentials(self):
+        from superharry.models import ModelVisibility
+
+        ModelVisibility.objects.create(model_id="test/alternate", enabled=False)
+        response = self.client.post("/chat/send/", {"message": "Use auto"})
+        list(response.streaming_content)
+
+        self.assertEqual(self.requests[-1][0], "/v1/chat/completions")
+        self.assertEqual(self.requests[-1][1], "Bearer test-gateway-key")
+        self.assertEqual(self.requests[-1][2]["model"], "test/free-model")
 
     def test_verified_reasoning_effort_is_persisted_and_sent_to_the_selected_route(self):
         from superharry.models import Conversation
@@ -1724,7 +1895,7 @@ class ChatTests(TestCase):
 
         conversation = Conversation.objects.create(owner=self.user, title="Unavailable model", preferred_model="test/removed")
         page = self.client.get(f"/chat/{conversation.pk}/")
-        self.assertContains(page, 'value="test/removed" data-efforts="" selected disabled')
+        self.assertContains(page, 'value="test/removed" data-efforts="" checked disabled')
         self.assertContains(page, "test/removed (unavailable)")
 
     def test_chat_requires_sign_in(self):

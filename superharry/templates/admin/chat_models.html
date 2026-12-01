@@ -1,0 +1,5 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Models currently reported by the gateway. New models default to enabled. These controls do not change gateway routes or credentials.</p>
+<ul>{% for model_id, enabled in models %}<li><strong>{{ model_id }}</strong> — {% if enabled %}Enabled{% else %}Disabled{% endif %}{% if can_change %}<form method="post">{% csrf_token %}<input type="hidden" name="model_id" value="{{ model_id }}"><input type="hidden" name="enabled" value="{% if enabled %}0{% else %}1{% endif %}"><button type="submit">{% if enabled %}Disable{% else %}Enable{% endif %}</button></form>{% endif %}</li>{% empty %}<li>No gateway models are available.</li>{% endfor %}</ul>
+{% endblock %}

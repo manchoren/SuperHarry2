@@ -34,6 +34,7 @@ class Gateway(BaseHTTPRequestHandler):
                 {
                     "data": [
                         {"id": "test/free-model"},
+                        {"id": "test/disabled-model"},
                         {
                             "id": "test/reasoning-model",
                             "capabilities": {
@@ -78,16 +79,35 @@ import superharry.chat
 from superharry.gateway import stream_reply
 
 superharry.chat.stream_reply = stream_reply
+superharry.chat.available_route_catalog = lambda: {
+    "test/free-model": {"id": "test/free-model"},
+    "test/disabled-model": {"id": "test/disabled-model"},
+    "test/reasoning-model": {
+        "id": "test/reasoning-model",
+        "capabilities": {"supportsThinking": True, "effort_tiers": ["low", "medium"]},
+    },
+}
 
 call_command("migrate", verbosity=0)
 User = get_user_model()
 user = User.objects.create_user(username="ui-test", password="synthetic-password-32")
-from superharry.models import Conversation, Message, Schedule
+from superharry.models import Conversation, Message, Schedule, ModelVisibility
 from django.utils import timezone
 from datetime import timedelta
 
 conversation = Conversation.objects.create(
     owner=user, title="Synthetic conversation", memory_enabled=False
+)
+ModelVisibility.objects.create(model_id="test/reasoning-model", enabled=True)
+ModelVisibility.objects.create(model_id="test/disabled-model", enabled=False)
+disabled_conversation = Conversation.objects.create(
+    owner=user,
+    title="Synthetic disabled model conversation",
+    memory_enabled=False,
+    preferred_model="test/disabled-model",
+)
+deletable_conversation = Conversation.objects.create(
+    owner=user, title="Synthetic deletable conversation", memory_enabled=False
 )
 prompt = Message.objects.create(
     conversation=conversation, role="user", content="Synthetic prompt"
@@ -220,32 +240,88 @@ with sync_playwright() as p:
     composer_options = page.locator("#composer .composer-options")
     model_disclosure = page.locator("#composer details.model-controls")
     assert not model_disclosure.evaluate("element => element.open")
-    assert not page.locator("#conversation-model").is_visible()
+    assert not page.locator(".model-choice-list").is_visible()
     model_disclosure.locator("summary").focus()
     page.keyboard.press("Enter")
     assert model_disclosure.evaluate("element => element.open")
-    assert page.locator("#conversation-model").is_visible()
+    assert page.locator(".model-choice-list").is_visible()
     assert page.locator("#reasoning-effort").is_hidden()
     assert page.locator(".conversation-memory-state").is_visible()
     assert page.locator('[aria-label="Saved memory is off"]').is_visible()
     page.keyboard.press("Escape")
     assert not model_disclosure.evaluate("element => element.open")
     assert model_disclosure.locator("summary").evaluate("element => element === document.activeElement")
-    model_choice = page.locator("#conversation-model")
-    original_model = model_choice.input_value()
+    model_choice = page.locator(".model-choice-list")
+    original_model = page.locator('.model-choice-list input[name="model"]:checked').input_value()
     model_disclosure.locator("summary").click()
     page.once("dialog", lambda dialog: dialog.dismiss())
-    model_choice.select_option("test/reasoning-model")
+    page.locator('.model-choice-list input[name="model"][value="test/reasoning-model"]').click()
     assert not model_disclosure.evaluate("element => element.open")
-    assert model_choice.input_value() == original_model
-    model_endpoint = model_choice.get_attribute("data-endpoint")
+    assert page.locator('.model-choice-list input[name="model"]:checked').input_value() == original_model
+    model_endpoint = page.locator(".model-choice-list").get_attribute("data-endpoint")
     page.route("**" + model_endpoint, lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"Synthetic save failure"}'))
     model_disclosure.locator("summary").click()
     page.once("dialog", lambda dialog: dialog.accept())
-    model_choice.select_option("test/reasoning-model")
+    page.locator('.model-choice-list input[name="model"][value="test/reasoning-model"]').click()
     assert not model_disclosure.evaluate("element => element.open")
     assert "Synthetic save failure" in page.locator("#chat-status").inner_text()
     page.unroute("**" + model_endpoint)
+    favorite_button = page.locator('.model-favorite[data-model="test/reasoning-model"]')
+    model_disclosure.locator("summary").click()
+    assert favorite_button.get_attribute("aria-pressed") == "false"
+    assert favorite_button.locator('use[href$="#icon-star"]').count() == 1
+    favorite_button.click()
+    page.wait_for_function("element => element.getAttribute('aria-pressed') === 'true'", arg=favorite_button.element_handle())
+    page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
+    page.locator(".model-choice-list").wait_for(state="attached")
+    assert page.locator('.model-choice-list .model-choice').first.get_attribute("data-model") == "test/reasoning-model"
+    assert page.locator('.model-choice-list input[name="model"]:checked').input_value() == "auto"
+    page.goto("http://127.0.0.1:18765/chat/%s/" % disabled_conversation.pk)
+    disabled_option = page.locator(
+        '.model-choice[data-model="test/disabled-model"]'
+    )
+    assert disabled_option.get_attribute("data-catalog-disabled") == "true"
+    assert disabled_option.locator('input[name="model"]').is_enabled()
+    assert disabled_option.locator(".model-favorite").count() == 0
+    page.locator("#composer details.model-controls summary").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator('.model-choice-list input[name="model"][value="auto"]').click()
+    page.wait_for_function(
+        "model => !document.querySelector(`.model-choice[data-model=\"${model}\"]`)",
+        arg="test/disabled-model",
+    )
+    assert page.locator(
+        '.model-choice-list input[name="model"][value="auto"]'
+    ).is_checked()
+    page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
+    delete_button = page.get_by_role("button", name="Delete conversation: Synthetic deletable conversation")
+    assert page.locator(f'form[action="/chat/{deletable_conversation.pk}/delete/"] input[name="return_to_conversation"]').input_value() == str(conversation.pk)
+    assert delete_button.is_visible()
+    assert delete_button.locator('use[href$="#icon-trash"]').count() == 1
+    assert delete_button.evaluate("element => getComputedStyle(element).opacity") == "0"
+    delete_button.focus()
+    assert delete_button.evaluate("element => getComputedStyle(element).opacity") == "1"
+    assert delete_button.evaluate("element => element.matches(':focus-visible')")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    delete_button.click()
+    assert page.url.endswith("/chat/%s/" % conversation.pk)
+    assert page.get_by_role("button", name="Delete conversation: Synthetic deletable conversation").is_visible()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Delete conversation: Synthetic deletable conversation").click()
+    page.wait_for_url("**/chat/%s/" % conversation.pk)
+    assert page.url.endswith("/chat/%s/" % conversation.pk)
+    assert page.get_by_role("button", name="Delete conversation: Synthetic deletable conversation").count() == 0
+    assert page.get_by_role("heading", name="Synthetic conversation").is_visible()
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.get_by_role("button", name="Toggle conversations").click()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.get_by_role("button", name="Delete conversation: Synthetic conversation").is_visible()
+    page.locator(f'.conversation-row a[href="/chat/{conversation.pk}/"]').focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.matches(':focus-visible')")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto("http://127.0.0.1:18765/")
     page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
     active_model = page.locator(".composer-active-model")
     model_name = page.locator(".composer-active-model-name")
@@ -311,14 +387,14 @@ with sync_playwright() as p:
     model_disclosure.locator("summary").focus()
     page.keyboard.press("Enter")
     assert model_disclosure.evaluate("element => element.open")
-    model_choice = page.locator("#conversation-model")
+    model_choice = page.locator(".model-choice-list")
     assert model_choice.is_visible()
     assert page.locator("#reasoning-effort").is_hidden()
-    model_choice.select_option("test/reasoning-model")
+    page.locator('.model-choice-list input[name="model"][value="test/reasoning-model"]').click()
     assert not model_disclosure.evaluate("element => element.open")
     model_disclosure.locator("summary").click()
     assert page.locator("#reasoning-effort").is_visible()
-    model_choice.select_option("auto")
+    page.locator('.model-choice-list input[name="model"][value="auto"]').click()
     assert not model_disclosure.evaluate("element => element.open")
     model_disclosure.locator("summary").click()
     assert page.locator("#reasoning-effort").is_hidden()
@@ -393,6 +469,7 @@ with sync_playwright() as p:
     )
     assert page.locator('[aria-label="Saved memory is on"]').is_visible()
     assert page.get_by_text("Browser streamed response").is_visible()
+    assert page.get_by_text("Auto model is unknown", exact=True).count() == 0
     if os.environ.get("UI_CHAT_ONLY") == "1":
         chat_violations = {}
         for mode in ("light", "dark"):
@@ -624,6 +701,13 @@ with sync_playwright() as p:
     page.goto("http://127.0.0.1:18765/files/")
     assert page.get_by_role("table").locator("tbody tr").count() == 2
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
+    page.get_by_role("button", name="Toggle conversations").click()
+    active_delete = page.get_by_role("button", name="Delete conversation: Synthetic conversation")
+    page.once("dialog", lambda dialog: dialog.accept())
+    active_delete.click()
+    page.wait_for_url("http://127.0.0.1:18765/")
+    assert page.get_by_role("heading", name="New chat").is_visible()
     print(
         "PASS: login, navigation, desktop, mobile menu, light/dark/system persistence and system changes"
     )
