@@ -8,8 +8,8 @@ The sandbox still runs without direct network access, application credentials, o
 
 The initial capabilities are intentionally explicit:
 
-- **PDF:** read extractable text from up to 30 pages; create simple Latin-1 text PDFs. Encrypted PDFs, OCR, table extraction, complex layouts, and non-Latin text creation are not supported.
-- **DOCX:** read up to 200 paragraphs and 20 tables; create a simple title and text document. Advanced layout, tracked changes, comments, and conversion are not supported.
+- **PDF:** read extractable text from up to 30 pages; create simple Latin-1 text PDFs. The original PDF skill does not itself convert files; conversion is specified separately in [File conversion skill](file-conversion-spec.md).
+- **DOCX:** read up to 200 paragraphs and 20 tables; create a simple title and text document. Advanced layout, tracked changes, and comments are not supported. Conversion is specified separately in [File conversion skill](file-conversion-spec.md).
 - **XLSX:** read or create up to five sheets with at most 1,000 rows and 30 columns per sheet. Stored formulas are not recalculated. Charts, formatting, macros, and legacy XLS are not supported.
 
 Extracted text is bounded and may be truncated; the result reports that condition. A structured skill error is shown to the user and returned to the agent when the operation is unsupported or the file cannot be processed. During interactive chat the application waits briefly for the worker and passes its result back to the model; a job that outlasts that wait remains available through its result link. Scheduled runs retain the existing asynchronous completion behavior. These local functional checks do not prove the behavior of every document or replace a deployed-service or live-provider check.

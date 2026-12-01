@@ -23,6 +23,13 @@ The current working environment is Docker Desktop on Windows. Record controlled 
 - The agent selects an appropriate skill through chat. A regular user can explicitly request a summary of their own CSV and read the result; attaching a file alone does not start processing.
 - Isolated Docker Desktop checks verify job isolation, network denial or approved mediation as applicable, limits, and cleanup after success, failure, and timeout. The owner replaced the former dedicated VM requirement for issue #28 with Docker Desktop validation on 2026-11-25.
 
+## 4. File conversion skill
+
+- The agent can invoke a fixed converter for DOCX, XLSX, PPTX, ODT, ODS, and ODP to PDF, and PDF to DOCX. Scanned PDFs produce a DOCX with an image of every page; this does not perform OCR. Video and general image conversion remain deferred.
+- Password-protected PDF conversion prompts through a private, one-use field. The password remains volatile and is absent from chat, model context, persisted jobs, logs, artifacts, and diagnostics. Retry requires entering it again.
+- Conversion errors provide a diagnostic ID. Sanitized diagnostics are visible only to administrators and expire after 30 days.
+- Synthetic-file checks cover conversion behavior, ownership, artifacts/downloads, password handling/redaction, diagnostics access/expiry, worker isolation, limits, and cleanup. Record Docker and deployment evidence separately.
+
 ## Validation evidence
 
 ### Docker and gateway

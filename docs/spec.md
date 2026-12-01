@@ -58,3 +58,4 @@ Track implementation and runtime verification separately in the milestones and i
 - [Milestones and acceptance criteria](milestones.md)
 - [Docker and deployment runbook](vm-runbook.md)
 - [Input downloads and conversation attachments](input-attachments-spec.md)
+- [File conversion skill](file-conversion-spec.md)
