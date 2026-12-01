@@ -32,6 +32,8 @@ def execute_coordinated_message(
     skill,
     *,
     reasoning_effort="none",
+    scheduled=False,
+    inputs=None,
     selected_skill=None,
     skill_mentions=None,
 ):
@@ -44,6 +46,8 @@ def execute_coordinated_message(
             max_response_characters,
             skill,
             reasoning_effort=reasoning_effort,
+            scheduled=scheduled,
+            inputs=inputs,
             selected_skill=selected_skill,
             skill_mentions=skill_mentions,
         )

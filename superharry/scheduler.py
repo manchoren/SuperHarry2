@@ -14,7 +14,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from .chat import ChatOutcome, execute_message
+from .chat_turns import ChatTurnOutcome, execute_coordinated_message
 from .gateway import GatewayFailure, available_routes
 from .models import ChatInput, ChatLimits, ChatRoute, ChatSubmission, Message, Schedule, ScheduleOccurrence, UserChatLimits
 from .quota import AdmissionDenied, admit
@@ -309,8 +309,15 @@ def _run_due():
         occurrence.status = "running"
         occurrence.save(update_fields=("reply", "status"))
         outcome = None
-        for event in execute_message(submission, route, limit, skill, scheduled=True, inputs=[selected[item] for item in schedule.input_ids]):
-            if isinstance(event, ChatOutcome):
+        for event in execute_coordinated_message(
+            submission,
+            route,
+            limit,
+            skill,
+            scheduled=True,
+            inputs=[selected[item] for item in schedule.input_ids],
+        ):
+            if isinstance(event, ChatTurnOutcome):
                 outcome = event
         occurrence.status = outcome.status
         occurrence.failure_reason = outcome.error if outcome.status == "failed" else ""
