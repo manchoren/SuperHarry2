@@ -16,6 +16,8 @@
 .profile-actions, .profile-primary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .profile-actions { justify-content: space-between; }
 .profile-remove-button { margin-left: auto; }
+.profile-password-section { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.profile-password-section h3 { margin: 0 0 1rem; font-size: 1.1rem; }
 .password-field { display: grid; gap: .35rem; min-width: 0; }
 .password-field > label { margin: 0; }
 .password-field > input { width: 100%; }

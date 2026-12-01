@@ -56,11 +56,19 @@ class ProfileTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('new-password-456'))
 
-    def test_settings_has_three_cards_and_complete_read_only_guidance(self):
+    def test_settings_merges_avatar_and_password_before_read_only_guidance(self):
         response = self.client.get('/settings/')
         self.assertContains(response, 'aria-labelledby="profile-heading"')
         self.assertContains(response, 'aria-labelledby="password-heading"')
         self.assertContains(response, 'aria-labelledby="agent-heading"')
+        self.assertLess(
+            response.content.index(b'id="profile"'),
+            response.content.index(b'id="password-heading"'),
+        )
+        self.assertLess(
+            response.content.index(b'id="password-heading"'),
+            response.content.index(b'id="agent"'),
+        )
         self.assertContains(response, 'Current repository-managed SOUL.md (read only)')
         self.assertContains(response, 'readonly')
         self.assertContains(response, 'SOUL.md contains general agent guidance')

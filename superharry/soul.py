@@ -29,7 +29,7 @@ def settings(request):
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "password":
-            active_settings_section = "security"
+            active_settings_section = "profile"
             if password_form.is_valid():
                 user = password_form.save()
                 update_session_auth_hash(request, user)

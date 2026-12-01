@@ -5,7 +5,7 @@
 {% block ui_content %}
 <header class="sh-heading settings-heading"><div><h1>Settings</h1><p class="sh-muted">Manage your profile, password, and agent guidance.</p></div></header>
 
-<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="security-tab" href="#security" role="tab" aria-controls="security" aria-selected="{% if active_settings_section == "security" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "security" %}0{% else %}-1{% endif %}"{% if active_settings_section == "security" %} class="is-active" aria-current="page"{% endif %}>Security</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a></nav>
+<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a></nav>
 <div class="settings-grid">
   <section class="settings-card sh-card{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <h2 id="profile-heading">Profile</h2>
@@ -27,23 +27,22 @@
       {% if has_avatar %}<button class="sh-button sh-button-secondary subtle-button profile-remove-button" name="action" value="remove-avatar" type="submit" form="remove-avatar-form">Remove image</button>{% endif %}</div>
     </form>
     {% if has_avatar %}<form id="remove-avatar-form" method="post" class="visually-hidden">{% csrf_token %}</form>{% endif %}
-  </section>
-
-  <section class="settings-card sh-card{% if active_settings_section == "security" %} is-active{% endif %}" id="security" role="tabpanel" aria-labelledby="password-heading">
-    <h2 id="password-heading">Change password</h2>
-    {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
-    <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
-      {% csrf_token %}<input type="hidden" name="action" value="password">
-      {% if password_form.non_field_errors %}<div class="sh-notice sh-notice-error field-errors" role="alert">{{ password_form.non_field_errors }}</div>{% endif %}
-      {% for field in password_form %}
-        <div class="password-field"><label class="sh-field" for="{{ field.id_for_label }}">{{ field.label }}
-          <input type="password" name="{{ field.html_name }}" id="{{ field.id_for_label }}" autocomplete="{{ field.field.widget.attrs.autocomplete|default:'current-password' }}"{% if field.field.required %} required{% endif %}{% if field.errors %} aria-invalid="true" aria-describedby="{{ field.id_for_label }}-errors{% if field.help_text %} {{ field.id_for_label }}-help{% endif %}"{% elif field.help_text %} aria-describedby="{{ field.id_for_label }}-help"{% endif %}>
-          {% if field.help_text %}<small class="field-help" id="{{ field.id_for_label }}-help">{{ field.help_text|safe }}</small>{% endif %}
-        </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
-      {% endfor %}
-      <label class="sh-check show-password-control" for="show-passwords"><input id="show-passwords" type="checkbox"><span>Show passwords</span></label>
-      <button class="sh-button sh-button-primary" type="submit">Change password</button>
-    </form>
+    <section class="profile-password-section" aria-labelledby="password-heading">
+      <h3 id="password-heading">Password</h3>
+      {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
+      <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
+        {% csrf_token %}<input type="hidden" name="action" value="password">
+        {% if password_form.non_field_errors %}<div class="sh-notice sh-notice-error field-errors" role="alert">{{ password_form.non_field_errors }}</div>{% endif %}
+        {% for field in password_form %}
+          <div class="password-field"><label class="sh-field" for="{{ field.id_for_label }}">{{ field.label }}
+            <input type="password" name="{{ field.html_name }}" id="{{ field.id_for_label }}" autocomplete="{{ field.field.widget.attrs.autocomplete|default:'current-password' }}"{% if field.field.required %} required{% endif %}{% if field.errors %} aria-invalid="true" aria-describedby="{{ field.id_for_label }}-errors{% if field.help_text %} {{ field.id_for_label }}-help{% endif %}"{% elif field.help_text %} aria-describedby="{{ field.id_for_label }}-help"{% endif %}>
+            {% if field.help_text %}<small class="field-help" id="{{ field.id_for_label }}-help">{{ field.help_text|safe }}</small>{% endif %}
+          </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
+        {% endfor %}
+        <label class="sh-check show-password-control" for="show-passwords"><input id="show-passwords" type="checkbox"><span>Show passwords</span></label>
+        <button class="sh-button sh-button-primary" type="submit">Change password</button>
+      </form>
+    </section>
   </section>
 
   <section class="settings-card sh-card agent-card{% if active_settings_section == "agent" %} is-active{% endif %}" id="agent" role="tabpanel" aria-labelledby="agent-heading">

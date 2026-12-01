@@ -134,11 +134,11 @@ class ChatTests(TestCase):
         profile.refresh_from_db()
         self.assertEqual(profile.preferred_model, "auto")
 
-    def test_settings_exposes_profile_security_and_agent_sections(self):
+    def test_settings_exposes_profile_and_agent_sections(self):
         response = self.client.get("/settings/")
         self.assertContains(response, 'class="sh-tabs"')
         self.assertContains(response, 'href="#profile"')
-        self.assertContains(response, 'href="#security"')
+        self.assertNotContains(response, 'href="#security"')
         self.assertContains(response, 'href="#agent"')
         self.assertContains(response, 'id="soul-viewer"')
 
