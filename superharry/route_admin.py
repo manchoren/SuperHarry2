@@ -9,7 +9,7 @@ from django.views.decorators.http import require_http_methods
 from .gateway import (
     GatewayFailure, available_routes, manage_gateway, probe_route, provider_connections,
 )
-from .models import ChatRoute, ModelVisibility
+from .models import ChatRoute
 
 
 class ModelEntryForm(forms.Form):
@@ -31,27 +31,7 @@ class ChatRouteAdmin(admin.ModelAdmin):
         view = require_http_methods(("GET", "POST"))(self.route_management)
         return [
             path("", self.admin_site.admin_view(view), name="superharry_chatroute_changelist"),
-            path("models/", self.admin_site.admin_view(require_http_methods(("GET", "POST"))(self.model_visibility)), name="superharry_chatroute_models"),
         ]
-
-    def model_visibility(self, request):
-        if request.method == "POST":
-            if not self.has_change_permission(request):
-                raise PermissionDenied
-            model_id = request.POST.get("model_id", "")
-            if model_id not in available_routes():
-                self.message_user(request, "Select a model reported by the gateway.", level=messages.ERROR)
-            else:
-                ModelVisibility.objects.update_or_create(model_id=model_id, defaults={"enabled": request.POST.get("enabled") == "1"})
-                self.message_user(request, "Model visibility was updated. Gateway routing was not changed.")
-            return redirect("admin:superharry_chatroute_models")
-        routes = self.read_gateway(request, available_routes)
-        existing = {item.model_id: item.enabled for item in ModelVisibility.objects.all()}
-        return TemplateResponse(request, "admin/chat_models.html", {
-            **self.admin_site.each_context(request), "title": "User model visibility",
-            "models": [(route, existing.get(route, True)) for route in routes],
-            "can_change": self.has_change_permission(request),
-        })
 
     def changelist_view(self, request, extra_context=None):
         context = dict(extra_context or {})

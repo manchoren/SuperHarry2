@@ -71,4 +71,86 @@
         .forEach((input) => { input.type = showPasswords.checked ? "text" : "password"; });
     });
   }
+
+  const modelsPanel = document.querySelector("[data-models-panel]");
+  if (modelsPanel) {
+    const search = modelsPanel.querySelector("#model-settings-search");
+    const rows = Array.from(modelsPanel.querySelectorAll("[data-model-row]"));
+    const empty = modelsPanel.querySelector("[data-model-settings-empty]");
+    const clear = modelsPanel.querySelector("[data-model-settings-clear]");
+    const filterRows = () => {
+      const query = search.value.trim().toLocaleLowerCase();
+      let visible = 0;
+      rows.forEach((row) => {
+        const match = `${row.dataset.model} ${row.dataset.label}`.toLocaleLowerCase().includes(query);
+        row.hidden = !match;
+        if (match) visible += 1;
+      });
+      empty.hidden = visible !== 0;
+    };
+    search.addEventListener("input", filterRows);
+    clear.addEventListener("click", () => {
+      search.value = "";
+      filterRows();
+      search.focus();
+    });
+
+    const updateModel = async (form, action) => {
+      const row = form.closest("[data-model-row]");
+      const feedback = form.querySelector("[data-model-settings-feedback]");
+      const controls = Array.from(form.elements).filter((element) => element.matches("button, select"));
+      const body = new FormData(form);
+      body.set("action", action);
+      controls.forEach((control) => { control.disabled = true; });
+      feedback.hidden = true;
+      try {
+        const response = await fetch(form.getAttribute("action"), {
+          method: "POST",
+          body,
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "The model could not be updated.");
+        const availability = form.querySelector("[data-model-availability]");
+        const favorite = form.querySelector("[data-model-favorite]");
+        const favoriteValue = form.querySelector("[data-model-favorite-value]");
+        if (action === "availability") {
+          availability.value = data.enabled ? "1" : "0";
+          favorite.disabled = !data.enabled;
+          if (!data.enabled) {
+            favorite.classList.remove("is-favorite");
+            favorite.setAttribute("aria-pressed", "false");
+            favorite.setAttribute("aria-label", `Add ${data.model} to favorites`);
+            favoriteValue.value = "1";
+          }
+        } else {
+          favorite.classList.toggle("is-favorite", data.favorite);
+          favorite.setAttribute("aria-pressed", String(data.favorite));
+          favorite.setAttribute("aria-label", `${data.favorite ? "Remove" : "Add"} ${data.model} ${data.favorite ? "from" : "to"} favorites`);
+          favoriteValue.value = data.favorite ? "0" : "1";
+        }
+        feedback.textContent = data.message;
+        feedback.classList.remove("sh-notice-error");
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.classList.add("sh-notice-error");
+      } finally {
+        controls.forEach((control) => { control.disabled = false; });
+        if (action === "availability" && form.querySelector("[data-model-availability]").value === "0") {
+          form.querySelector("[data-model-favorite]").disabled = true;
+        }
+        feedback.hidden = false;
+        row.classList.add("is-updated");
+      }
+    };
+    modelsPanel.querySelectorAll("[data-model-settings-form]").forEach((form) => {
+      form.querySelector("[data-model-availability]").addEventListener("change", () => updateModel(form, "availability"));
+      form.querySelector("[data-model-favorite]").addEventListener("click", (event) => {
+        event.preventDefault();
+        updateModel(form, "favorite");
+      });
+      form.addEventListener("submit", (event) => event.preventDefault());
+    });
+  }
 })();

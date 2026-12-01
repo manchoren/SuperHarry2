@@ -104,19 +104,21 @@ class ChatTests(TestCase):
         page = self.client.get(f"/chat/{conversation.pk}/")
         self.assertNotContains(page, 'value="test/alternate"')
 
-    def test_admin_model_visibility_page_updates_catalog_without_gateway_routing(self):
-        from superharry.models import ModelVisibility
+    def test_admin_route_page_removes_duplicate_model_visibility_link(self):
         from unittest.mock import patch
         admin_client = Client()
         admin_client.force_login(get_user_model().objects.create_superuser(username="models-admin"))
-        url = "/admin/superharry/chatroute/models/"
-        with patch("superharry.route_admin.available_routes", return_value=["test/free-model", "test/new-model"]):
-            page = admin_client.get(url)
-            self.assertContains(page, "test/new-model")
-            self.assertContains(page, "New models default to enabled")
-            response = admin_client.post(url, {"model_id": "test/new-model", "enabled": "0"})
-        self.assertRedirects(response, url)
-        self.assertFalse(ModelVisibility.objects.get(model_id="test/new-model").enabled)
+        with (
+            patch("superharry.route_admin.available_routes", return_value=["test/free-model"]),
+            patch("superharry.route_admin.provider_connections", return_value=[]),
+        ):
+            page = admin_client.get("/admin/superharry/chatroute/")
+        self.assertContains(page, "test/free-model")
+        self.assertNotContains(page, "Manage user model visibility")
+        self.assertEqual(
+            admin_client.get("/admin/superharry/chatroute/models/").status_code,
+            404,
+        )
 
     def test_user_profile_model_preference_defaults_to_auto(self):
         from superharry.models import UserProfile

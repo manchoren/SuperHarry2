@@ -11,6 +11,7 @@ urlpatterns = [
     path("logout/", auth_views.LogoutView.as_view(next_page="login"), name="logout"),
     path("settings/", soul.settings, name="account-settings"),
     path("settings/avatar/", soul.avatar, name="account-avatar"),
+    path("settings/models/", soul.update_model_setting, name="settings-model-update"),
     path("accounts/", accounts.account_list, name="account-list"),
     path("accounts/new/", accounts.account_create, name="account-create"),
     path("accounts/audit/", accounts.account_audit_log, name="account-audit"),

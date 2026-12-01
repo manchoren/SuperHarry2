@@ -30,6 +30,17 @@
 .show-password-control input { flex: 0 0 auto; margin: 0; }
 .agent-card { grid-column: 1 / -1; }
 .agent-card > p { margin-top: -.35rem; }
+.settings-models-card { grid-column: 1 / -1; }
+.settings-models-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, 20rem); gap: 1rem; align-items: end; margin-bottom: 1rem; }
+.model-settings-list { display: grid; gap: .65rem; max-height: 65vh; overflow-y: auto; padding-right: .35rem; scrollbar-gutter: stable; }
+.model-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-width: 0; padding: .8rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); }
+.model-settings-identity { display: grid; gap: .2rem; min-width: 0; }
+.model-settings-identity strong, .model-settings-identity code { overflow-wrap: anywhere; }
+.model-settings-actions { display: grid; grid-template-columns: minmax(9rem, auto) auto; align-items: end; gap: .5rem; min-width: 0; margin: 0; }
+.model-settings-actions .model-availability { margin: 0; }
+.model-settings-favorite { align-self: end; margin-bottom: .15rem; }
+.model-settings-feedback { grid-column: 1 / -1; margin: 0; padding: .35rem .5rem; font-size: .85rem; }
+.model-settings-row.is-updated { border-color: var(--accent); }
 .soul-viewer { width: 100%; height: 22rem; max-height: 55vh; overflow: auto; resize: vertical; white-space: pre; }
 [hidden] { display: none !important; }
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
@@ -40,4 +51,8 @@
   .profile-primary-actions { align-items: stretch; flex-direction: column; }
   .profile-actions button { width: 100%; }
   .profile-remove-button { margin-left: 0; }
+  .settings-models-card { grid-column: auto; }
+  .settings-models-heading { grid-template-columns: minmax(0, 1fr); }
+  .model-settings-row { align-items: stretch; flex-direction: column; }
+  .model-settings-actions { grid-template-columns: minmax(0, 1fr) auto; }
 }

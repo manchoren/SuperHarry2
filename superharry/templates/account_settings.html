@@ -5,7 +5,7 @@
 {% block ui_content %}
 <header class="sh-heading settings-heading"><div><h1>Settings</h1><p class="sh-muted">Manage your profile, password, and agent guidance.</p></div></header>
 
-<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a></nav>
+<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a>{% if can_manage_models %}<a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">Models</a>{% endif %}</nav>
 <div class="settings-grid">
   <section class="settings-card sh-card{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <h2 id="profile-heading">Profile</h2>
@@ -50,6 +50,40 @@
     <p class="muted">SOUL.md contains general agent guidance. Application permissions and safeguards are enforced separately.</p>
     <label class="sh-field" for="soul-viewer">Current repository-managed SOUL.md (read only)<textarea id="soul-viewer" class="soul-viewer" rows="16" readonly aria-readonly="true">{{ soul }}</textarea></label>
   </section>
+
+  {% if can_manage_models %}
+  <section class="settings-card sh-card settings-models-card" id="models" role="tabpanel" aria-labelledby="models-heading" data-models-panel>
+    <div class="settings-models-heading">
+      <div><h2 id="models-heading">Models</h2><p class="sh-muted">Control which gateway models users can newly select. Your star remains personal.</p></div>
+      <label class="sh-field model-settings-search" for="model-settings-search">Search models<input id="model-settings-search" type="search" autocomplete="off" placeholder="Filter by model ID"></label>
+    </div>
+    {% if model_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ model_error }}</p>{% endif %}
+    <div class="model-settings-list" data-model-settings-list>
+      {% for model in model_rows %}
+      <article class="model-settings-row" data-model-row data-model="{{ model.id }}" data-label="{{ model.label|escape }}">
+        <div class="model-settings-identity"><strong>{{ model.label }}</strong>{% if model.label != model.id %}<code>{{ model.id }}</code>{% endif %}</div>
+        <form method="post" action="{% url 'settings-model-update' %}" class="model-settings-actions" data-model-settings-form>
+          {% csrf_token %}
+          <input type="hidden" name="model" value="{{ model.id }}">
+          <label class="sh-field model-availability" for="model-availability-{{ forloop.counter }}">Availability
+            <select id="model-availability-{{ forloop.counter }}" name="enabled" aria-label="Availability for {{ model.id }}" data-model-availability data-action="availability">
+              <option value="1"{% if model.enabled %} selected{% endif %}>Available</option>
+              <option value="0"{% if not model.enabled %} selected{% endif %}>Disabled</option>
+            </select>
+          </label>
+          <button type="submit" name="action" value="favorite" class="model-favorite model-settings-favorite{% if model.favorite %} is-favorite{% endif %}" aria-label="{% if model.favorite %}Remove {{ model.id }} from favorites{% else %}Add {{ model.id }} to favorites{% endif %}" aria-pressed="{% if model.favorite %}true{% else %}false{% endif %}"{% if not model.enabled %} disabled{% endif %} data-model-favorite>
+            <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg>
+          </button>
+          <input type="hidden" name="favorite" value="{% if model.favorite %}0{% else %}1{% endif %}" data-model-favorite-value>
+          <button type="submit" class="visually-hidden" name="action" value="availability">Save availability</button>
+          <p class="model-settings-feedback settings-feedback" role="status" aria-live="polite" data-model-settings-feedback hidden></p>
+        </form>
+      </article>
+      {% endfor %}
+    </div>
+    <div class="sh-empty" data-model-settings-empty{% if model_rows %} hidden{% endif %}><p>No models found.</p><button class="sh-button sh-button-secondary" type="button" data-model-settings-clear>Clear search</button></div>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}
 {% block extra_scripts %}<script defer src="{% static 'superharry/settings.js' %}"></script>{% endblock %}

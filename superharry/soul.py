@@ -5,16 +5,25 @@ from django.conf import settings as django_settings
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
+from django.db import transaction
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .models import UserProfile
+from .gateway import GatewayFailure, available_route_catalog
+from .models import ModelFavorite, ModelVisibility, UserProfile
 
 
 def guidance():
     return (Path(__file__).resolve().parent.parent / "SOUL.md").read_text(encoding="utf-8")
+
+
+def can_manage_models(user):
+    return user.is_superuser or (
+        user.is_active
+        and user.groups.filter(name="Administrators").exists()
+    )
 
 
 @login_required
@@ -60,6 +69,43 @@ def settings(request):
                     profile_error = "Choose a valid PNG or JPEG image."
         else:
             return HttpResponse(status=400)
+    manage_models = can_manage_models(request.user)
+    model_rows = []
+    model_error = ""
+    if manage_models:
+        try:
+            catalog = available_route_catalog()
+        except GatewayFailure as failure:
+            model_error = str(failure)
+        else:
+            model_ids = sorted(catalog)
+            with transaction.atomic():
+                ModelVisibility.objects.bulk_create(
+                    [
+                        ModelVisibility(model_id=model_id)
+                        for model_id in model_ids
+                    ],
+                    ignore_conflicts=True,
+                )
+            visibility = {
+                row.model_id: row.enabled
+                for row in ModelVisibility.objects.filter(model_id__in=model_ids)
+            }
+            favorites = set(
+                ModelFavorite.objects.filter(
+                    user=request.user,
+                    model_id__in=model_ids,
+                ).values_list("model_id", flat=True)
+            )
+            model_rows = [
+                {
+                    "id": model_id,
+                    "label": catalog[model_id].get("name") or model_id,
+                    "enabled": visibility.get(model_id, True),
+                    "favorite": model_id in favorites,
+                }
+                for model_id in model_ids
+            ]
     return render(request, "account_settings.html", {
         "soul": guidance(),
         "password_form": password_form,
@@ -71,7 +117,85 @@ def settings(request):
         "avatar_max_bytes": django_settings.AVATAR_MAX_BYTES,
         "avatar_max_mb": django_settings.AVATAR_MAX_BYTES / (1024 * 1024),
         "avatar_initial": request.user.first_name or request.user.username,
+        "can_manage_models": manage_models,
+        "model_rows": model_rows,
+        "model_error": model_error,
     })
+
+
+@login_required
+@require_POST
+def update_model_setting(request):
+    if not can_manage_models(request.user):
+        return JsonResponse({"error": "Administrator access is required."}, status=403)
+    try:
+        routes = set(available_route_catalog())
+    except GatewayFailure as failure:
+        return JsonResponse({"error": str(failure)}, status=503)
+    model_id = request.POST.get("model", "")
+    if not 0 < len(model_id) <= 255 or model_id not in routes:
+        return JsonResponse(
+            {"error": "Select a model reported by the gateway."},
+            status=400,
+        )
+    action = request.POST.get("action", "")
+    if action == "availability":
+        enabled_value = request.POST.get("enabled")
+        if enabled_value not in ("0", "1"):
+            return JsonResponse({"error": "Choose Available or Disabled."}, status=400)
+        enabled = enabled_value == "1"
+        favorites_removed = 0
+        with transaction.atomic():
+            ModelVisibility.objects.update_or_create(
+                model_id=model_id,
+                defaults={"enabled": enabled},
+            )
+            if not enabled:
+                favorites_removed, _ = ModelFavorite.objects.filter(
+                    model_id=model_id
+                ).delete()
+        message = (
+            f"Model available. {model_id} can be selected in chat."
+            if enabled
+            else f"Model disabled. Removed {favorites_removed} favorites."
+        )
+        return JsonResponse({
+            "model": model_id,
+            "enabled": enabled,
+            "favorites_removed": favorites_removed,
+            "message": message,
+        })
+    if action == "favorite":
+        if not ModelVisibility.is_enabled(model_id):
+            return JsonResponse(
+                {"error": "Enable the model before adding it to favorites."},
+                status=409,
+            )
+        favorite_value = request.POST.get("favorite")
+        if favorite_value not in ("0", "1"):
+            return JsonResponse(
+                {"error": "Choose whether to favorite this model."},
+                status=400,
+            )
+        favorite = favorite_value == "1"
+        if favorite:
+            ModelFavorite.objects.get_or_create(
+                user=request.user,
+                model_id=model_id,
+            )
+            message = f"{model_id} added to favorites."
+        else:
+            ModelFavorite.objects.filter(
+                user=request.user,
+                model_id=model_id,
+            ).delete()
+            message = f"{model_id} removed from favorites."
+        return JsonResponse({
+            "model": model_id,
+            "favorite": favorite,
+            "message": message,
+        })
+    return JsonResponse({"error": "Choose a supported model update."}, status=400)
 
 
 @login_required
