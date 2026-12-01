@@ -8,6 +8,17 @@ const selectedModelLabel = document.querySelector("#selected-model-label");
 const reasoningControl = document.querySelector("#reasoning-effort");
 const reasoningLabel = document.querySelector("#reasoning-label");
 const compactContext = document.querySelector("#compact-context");
+const modelPicker = conversationModel?.closest(".model-controls");
+const modelPickerSearch = document.querySelector("#model-picker-search");
+const modelPickerRows = Array.from(conversationModel?.querySelectorAll(".model-choice") || []);
+const modelPickerEmpty = document.querySelector("[data-model-picker-empty]");
+const reorderModelChoices = () => {
+  modelPickerRows.sort((left, right) => {
+    const favoriteDifference = Number(right.dataset.favorite === "true") - Number(left.dataset.favorite === "true");
+    return favoriteDifference || left.dataset.model.localeCompare(right.dataset.model);
+  });
+  modelPickerRows.forEach((row) => conversationModel.append(row));
+};
 
 document.querySelectorAll(".model-favorite").forEach((button) => button.addEventListener("click", async () => {
   const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "";
@@ -17,6 +28,9 @@ document.querySelectorAll(".model-favorite").forEach((button) => button.addEvent
   const result = await response.json();
   button.setAttribute("aria-pressed", String(result.favorite));
   button.setAttribute("aria-label", `${result.favorite ? "Remove" : "Add"} ${button.dataset.model} ${result.favorite ? "from" : "to"} favorites`);
+  const row = button.closest(".model-choice");
+  if (row) row.dataset.favorite = String(result.favorite);
+  reorderModelChoices();
 }));
 
 const composerPopovers = Array.from(composer?.querySelectorAll("details.composer-popover") || []);
@@ -28,6 +42,9 @@ function closeComposerPopovers(except = null) {
 composerPopovers.forEach((popover) => {
   popover.addEventListener("toggle", () => {
     if (popover.open) closeComposerPopovers(popover);
+    if (popover === modelPicker && popover.open) {
+      requestAnimationFrame(() => modelPickerSearch?.focus());
+    }
   });
   popover.addEventListener("change", (event) => {
     if (event.target.matches("#attachment")) popover.open = false;
@@ -46,6 +63,25 @@ document.addEventListener("keydown", (event) => {
   closeComposerPopovers();
   openPopover?.querySelector("summary")?.focus({preventScroll: true});
 }, true);
+
+if (modelPickerSearch && conversationModel) {
+  const filterModels = () => {
+    const query = modelPickerSearch.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    modelPickerRows.forEach((row) => {
+      const match = `${row.dataset.model} ${row.dataset.label}`.toLocaleLowerCase().includes(query);
+      row.hidden = !match;
+      if (match) visible += 1;
+    });
+    if (modelPickerEmpty) modelPickerEmpty.hidden = visible !== 0;
+  };
+  modelPickerSearch.addEventListener("input", filterModels);
+  document.querySelector("[data-model-picker-clear]")?.addEventListener("click", () => {
+    modelPickerSearch.value = "";
+    filterModels();
+    modelPickerSearch.focus();
+  });
+}
 
 compactContext?.addEventListener("click", async () => {
   compactContext.disabled = true;

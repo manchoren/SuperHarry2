@@ -245,6 +245,13 @@ with sync_playwright() as p:
     page.keyboard.press("Enter")
     assert model_disclosure.evaluate("element => element.open")
     assert page.locator(".model-choice-list").is_visible()
+    search = page.locator("#model-picker-search")
+    assert search.evaluate("element => element === document.activeElement")
+    search.fill("missing model")
+    assert page.get_by_text("No models found").is_visible()
+    assert page.locator('.model-choice-list input[name="model"]:checked').input_value() == "auto"
+    page.get_by_role("button", name="Clear search").click()
+    assert search.input_value() == ""
     assert page.locator("#reasoning-effort").is_hidden()
     assert page.locator(".conversation-memory-state").is_visible()
     assert page.locator('[aria-label="Saved memory is off"]').is_visible()

@@ -104,6 +104,23 @@ class ChatTests(TestCase):
         page = self.client.get(f"/chat/{conversation.pk}/")
         self.assertNotContains(page, 'value="test/alternate"')
 
+    def test_model_picker_exposes_search_empty_state_and_favorited_alias_route(self):
+        from superharry.models import ModelFavorite
+
+        ModelFavorite.objects.create(user=self.user, model_id="test/free-model")
+        response = self.client.get("/")
+
+        self.assertContains(response, 'id="model-picker-search"')
+        self.assertContains(response, 'data-model-picker-list')
+        self.assertContains(response, "No models found")
+        self.assertContains(response, 'data-model-picker-clear')
+        self.assertContains(response, 'value="free"')
+        self.assertContains(response, 'value="test/free-model"')
+        self.assertContains(
+            response,
+            'class="model-favorite" data-model="test/free-model"',
+        )
+
     def test_admin_route_page_removes_duplicate_model_visibility_link(self):
         from unittest.mock import patch
         admin_client = Client()

@@ -441,6 +441,22 @@ def page(request, conversation_id=None):
     favorites = set(ModelFavorite.objects.filter(user=request.user).values_list("model_id", flat=True))
     favorites.intersection_update(route for route in routes if visibility.get(route, True))
     model_options = [item for item in model_options if item["id"] in {"auto", "free"} or visibility.get(item["id"], True)]
+    represented_routes = {
+        ChatRoute.active_id(),
+        settings.CHAT_MODEL,
+    }
+    for route in represented_routes:
+        if (
+            route in favorites
+            and route in routes
+            and visibility.get(route, True)
+            and route not in {item["id"] for item in model_options}
+        ):
+            model_options.append({
+                "id": route,
+                "label": route,
+                "efforts": effort_options(route),
+            })
     model_options.sort(key=lambda item: (item["id"] not in favorites, item["id"]))
     if conversation and conversation.preferred_model not in {item["id"] for item in model_options}:
         if conversation.preferred_model in routes and ModelVisibility.objects.filter(model_id=conversation.preferred_model, enabled=False).exists():
