@@ -1,0 +1,207 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+
+from superharry.chat_turns import (
+    ChatTurnOutcome,
+    CoordinatedToolResult,
+    execute_coordinated_turn,
+)
+from superharry.gateway import GatewayFailure
+from superharry.models import ChatSubmission, Conversation, Message, VmSkill
+
+
+class CoordinatedTurnTests(TestCase):
+    def setUp(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        conversation = Conversation.objects.create(owner=owner, title="Turn")
+        prompt = conversation.messages.create(
+            role=Message.Role.USER,
+            content="Hello",
+        )
+        reply = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content="",
+            complete=False,
+            in_progress=True,
+        )
+        self.submission = ChatSubmission.objects.create(
+            owner=owner,
+            reply=reply,
+            fingerprint="fingerprint",
+        )
+
+    def test_turn_streams_events_in_order_and_persists_completion(self):
+        calls = []
+
+        def gateway(messages, **kwargs):
+            calls.append((messages, kwargs))
+            kwargs["on_submit"]()
+            yield "Hello"
+            yield {"reasoning": "Checking"}
+            yield " world"
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Hello"}],
+            gateway=gateway,
+        ))
+
+        self.submission.refresh_from_db()
+        self.submission.reply.refresh_from_db()
+        self.assertIsNone(events[0])
+        self.assertEqual(events[1:4], [
+            {"text": "Hello"},
+            {"reasoning": "Checking"},
+            {"text": " world"},
+        ])
+        self.assertEqual(events[-1], ChatTurnOutcome("complete"))
+        self.assertEqual(self.submission.reply.content, "Hello world")
+        self.assertTrue(self.submission.reply.complete)
+        self.assertFalse(self.submission.active)
+        self.assertIsNotNone(self.submission.submitted_day)
+        self.assertEqual(len(calls), 1)
+
+    def test_early_close_preserves_partial_reply_and_releases_submission(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield "Partial"
+            yield " discarded"
+
+        execution = execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Hello"}],
+            gateway=gateway,
+        )
+        next(execution)
+        self.assertEqual(next(execution), {"text": "Partial"})
+        execution.close()
+
+        self.submission.refresh_from_db()
+        self.submission.reply.refresh_from_db()
+        self.assertEqual(self.submission.reply.content, "Partial")
+        self.assertFalse(self.submission.reply.complete)
+        self.assertFalse(self.submission.reply.in_progress)
+        self.assertFalse(self.submission.active)
+
+    def test_cancellation_is_an_observable_final_outcome(self):
+        execution = execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[],
+            gateway=lambda messages, **kwargs: iter(()),
+        )
+        next(execution)
+        self.submission.cancel_requested_at = timezone.now()
+        self.submission.save(update_fields=("cancel_requested_at",))
+
+        self.assertEqual(list(execution), [ChatTurnOutcome("cancelled")])
+        self.submission.refresh_from_db()
+        self.assertIsNotNone(self.submission.cancellation_confirmed_at)
+
+    def test_adapter_failures_keep_their_distinct_outcomes(self):
+        cases = [
+            (GatewayFailure("The free route has exhausted its quota."), "quota"),
+            (GatewayFailure("The free route is currently unavailable."), "unavailable"),
+            (TimeoutError(), "timeout"),
+            (ValueError("malformed"), "failed"),
+            (OSError("closed"), "incomplete"),
+        ]
+
+        for error, expected in cases:
+            with self.subTest(expected=expected):
+                self.submission.active = True
+                self.submission.cancel_requested_at = None
+                self.submission.cancellation_confirmed_at = None
+                self.submission.reply.complete = False
+                self.submission.reply.in_progress = True
+                self.submission.reply.save(update_fields=("complete", "in_progress"))
+                self.submission.save(
+                    update_fields=(
+                        "active",
+                        "cancel_requested_at",
+                        "cancellation_confirmed_at",
+                    )
+                )
+
+                def gateway(messages, **kwargs):
+                    raise error
+                    yield
+
+                events = list(execute_coordinated_turn(
+                    self.submission,
+                    route_id="test/model",
+                    max_response_characters=200,
+                    messages=[],
+                    gateway=gateway,
+                ))
+                self.assertEqual(events[-1].status, expected)
+
+    def test_tool_waiting_state_is_persisted_without_completing_reply(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "request_user_input",
+                    "arguments": '{"question":"Choose"}',
+                }
+            }
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult(
+                "needs_user_input",
+                "Choose one.",
+            ),
+        ))
+
+        self.assertIn(
+            {"text": "Choose one.", "needs_user_input": True},
+            events,
+        )
+        self.assertEqual(events[-1], ChatTurnOutcome("needs_user_input"))
+        self.submission.reply.refresh_from_db()
+        self.assertFalse(self.submission.reply.complete)
+
+    def test_unprepared_local_skill_never_reaches_the_gateway(self):
+        skill = VmSkill.objects.create(
+            owner=self.submission.owner,
+            name="report",
+            purpose="Report",
+            instructions="Draft",
+            files={"main.py": "print('ok')"},
+        )
+        called = False
+
+        def gateway(messages, **kwargs):
+            nonlocal called
+            called = True
+            yield "unexpected"
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[],
+            gateway=gateway,
+            required_local_skill=skill,
+        ))
+
+        self.assertFalse(called)
+        self.assertEqual(
+            events[-1],
+            ChatTurnOutcome(
+                "unavailable",
+                "The selected local skill is not prepared.",
+            ),
+        )
