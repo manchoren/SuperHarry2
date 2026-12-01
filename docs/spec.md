@@ -23,7 +23,7 @@ Deliver chat and administration first, then saved memory, then dynamically disco
 11. As a regular user, I want locally rejected requests to be free and repeat delivery of one submission to count once so my quota reflects submissions to the gateway.
 12. As the owner, I want provisioning reruns to preserve persistent state and administrator choices so I can repair an installation safely.
 13. As a regular user, I want to save, view, edit, and delete memories so I control what persists beyond chat history.
-14. As a regular user, I want a memory toggle in the model controls that defaults to on for each new conversation so I can control whether relevant saved memories enter hosted requests.
+14. As a regular user, I want the memory toggle at the top-right of the model controls, beside a shortened search field, and defaulted to on for each new conversation so I can control whether relevant saved memories enter hosted requests without losing search usability.
 15. As a regular user, I want the agent to select an appropriate available skill through chat so I can use its workflow from the normal interface.
 16. As a regular user, I want to request a summary of a specific CSV I own and read the result so I control which file is processed.
 17. As a regular user, I want server-side ownership checks on my conversations, memories, files, and results so other users cannot access them.

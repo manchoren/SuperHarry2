@@ -112,8 +112,8 @@ class ChatTests(TestCase):
 
         self.assertContains(response, 'id="model-picker-search"')
         self.assertContains(response, 'data-model-picker-list')
-        self.assertContains(response, "No models found")
-        self.assertContains(response, 'data-model-picker-clear')
+        self.assertNotContains(response, 'data-model-picker-empty')
+        self.assertNotContains(response, 'data-model-picker-clear')
         self.assertContains(response, 'value="free"')
         self.assertContains(response, 'value="test/free-model"')
         self.assertContains(

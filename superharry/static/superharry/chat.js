@@ -11,7 +11,6 @@ const compactContext = document.querySelector("#compact-context");
 const modelPicker = conversationModel?.closest(".model-controls");
 const modelPickerSearch = document.querySelector("#model-picker-search");
 const modelPickerRows = Array.from(conversationModel?.querySelectorAll(".model-choice") || []);
-const modelPickerEmpty = document.querySelector("[data-model-picker-empty]");
 const reorderModelChoices = () => {
   modelPickerRows.sort((left, right) => {
     const favoriteDifference = Number(right.dataset.favorite === "true") - Number(left.dataset.favorite === "true");
@@ -67,20 +66,12 @@ document.addEventListener("keydown", (event) => {
 if (modelPickerSearch && conversationModel) {
   const filterModels = () => {
     const query = modelPickerSearch.value.trim().toLocaleLowerCase();
-    let visible = 0;
     modelPickerRows.forEach((row) => {
       const match = `${row.dataset.model} ${row.dataset.label}`.toLocaleLowerCase().includes(query);
       row.hidden = !match;
-      if (match) visible += 1;
     });
-    if (modelPickerEmpty) modelPickerEmpty.hidden = visible !== 0;
   };
   modelPickerSearch.addEventListener("input", filterModels);
-  document.querySelector("[data-model-picker-clear]")?.addEventListener("click", () => {
-    modelPickerSearch.value = "";
-    filterModels();
-    modelPickerSearch.focus();
-  });
 }
 
 compactContext?.addEventListener("click", async () => {

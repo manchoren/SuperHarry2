@@ -37,7 +37,7 @@
 .model-settings-identity { display: grid; gap: .2rem; min-width: 0; }
 .model-settings-identity strong, .model-settings-identity code { overflow-wrap: anywhere; }
 .model-settings-actions { display: grid; grid-template-columns: minmax(9rem, auto) auto; align-items: end; gap: .5rem; min-width: 0; margin: 0; }
-.model-settings-actions .model-availability { margin: 0; }
+.model-settings-actions .model-availability { margin: 0; display:none}
 .model-settings-favorite { align-self: end; margin-bottom: .15rem; }
 .model-settings-feedback { grid-column: 1 / -1; margin: 0; padding: .35rem .5rem; font-size: .85rem; }
 .model-settings-row.is-updated { border-color: var(--accent); }

@@ -211,6 +211,15 @@ with sync_playwright() as p:
         page.screenshot(path=os.environ["UI_LAYOUT_SCREENSHOT"], full_page=True)
     assert page.locator("html").get_attribute("data-theme") == "dark"
     original_url = page.url
+    page.locator("#composer details.model-controls summary").click()
+    new_chat_search_box = page.locator("#model-picker-search").bounding_box()
+    new_chat_memory_box = page.locator(".memory-toggle-wrap").bounding_box()
+    assert new_chat_search_box["x"] + new_chat_search_box["width"] < new_chat_memory_box["x"]
+    assert abs(
+        new_chat_memory_box["y"] + new_chat_memory_box["height"] / 2
+        - (new_chat_search_box["y"] + new_chat_search_box["height"] / 2)
+    ) < 2
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="Search conversations (coming later)").click()
     assert page.url == original_url
     page.get_by_role("button", name="Hide conversations").click()
@@ -245,15 +254,26 @@ with sync_playwright() as p:
     page.keyboard.press("Enter")
     assert model_disclosure.evaluate("element => element.open")
     assert page.locator(".model-choice-list").is_visible()
+    panel_box = page.locator(".model-controls-panel").bounding_box()
+    assert panel_box["width"] >= 700
+    assert abs(panel_box["y"] + panel_box["height"] / 2 - 450) < 2
     search = page.locator("#model-picker-search")
     assert search.evaluate("element => element === document.activeElement")
+    memory_state = page.locator(".conversation-memory-state")
+    search_box = search.bounding_box()
+    memory_box = memory_state.bounding_box()
+    panel_box = page.locator(".model-controls-panel").bounding_box()
+    assert search_box["x"] + search_box["width"] < memory_box["x"]
+    assert abs(memory_box["y"] + memory_box["height"] / 2 - (search_box["y"] + search_box["height"] / 2)) < 2, (search_box, memory_box)
+    assert memory_box["x"] + memory_box["width"] <= panel_box["x"] + panel_box["width"]
     search.fill("missing model")
-    assert page.get_by_text("No models found").is_visible()
+    assert page.locator(".model-choice:visible").count() == 0
+    assert page.locator("[data-model-picker-empty]").count() == 0
     assert page.locator('.model-choice-list input[name="model"]:checked').input_value() == "auto"
-    page.get_by_role("button", name="Clear search").click()
+    search.fill("")
     assert search.input_value() == ""
     assert page.locator("#reasoning-effort").is_hidden()
-    assert page.locator(".conversation-memory-state").is_visible()
+    assert memory_state.is_visible()
     assert page.locator('[aria-label="Saved memory is off"]').is_visible()
     page.keyboard.press("Escape")
     assert not model_disclosure.evaluate("element => element.open")
@@ -326,6 +346,13 @@ with sync_playwright() as p:
     page.locator(f'.conversation-row a[href="/chat/{conversation.pk}/"]').focus()
     page.keyboard.press("Tab")
     assert page.evaluate("document.activeElement.matches(':focus-visible')")
+    page.get_by_role("button", name="Toggle conversations").click()
+    model_disclosure.locator("summary").click()
+    panel_box = page.locator(".model-controls-panel").bounding_box()
+    assert panel_box["x"] >= 0
+    assert panel_box["x"] + panel_box["width"] <= 375
+    assert abs(panel_box["y"] + panel_box["height"] / 2 - 406) < 2
+    page.keyboard.press("Escape")
     page.set_viewport_size({"width": 1440, "height": 900})
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("http://127.0.0.1:18765/")

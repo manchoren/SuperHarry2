@@ -144,6 +144,7 @@
   color: var(--sh-text);
   font-size: .8rem;
   font-weight: 650;
+  text-wrap: nowrap;
 }
 .sh-status-info { background: var(--sh-selected); color: var(--sh-accent); }
 .sh-status-success { background: var(--sh-success-bg); color: var(--sh-success); }
