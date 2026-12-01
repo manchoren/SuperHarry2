@@ -8,7 +8,7 @@ from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from .gateway import GatewayFailure
-from .models import ChatSubmission
+from .models import ChatSubmission, Message
 from .skill_lifecycle import preparation_status
 
 
@@ -23,6 +23,36 @@ class CoordinatedToolResult:
     status: str
     text: str = ""
     error: str = ""
+
+
+def execute_coordinated_message(
+    submission,
+    route_id,
+    max_response_characters,
+    skill,
+    *,
+    reasoning_effort="none",
+    selected_skill=None,
+    skill_mentions=None,
+):
+    from .chat import ChatOutcome, execute_message
+
+    with closing(
+        execute_message(
+            submission,
+            route_id,
+            max_response_characters,
+            skill,
+            reasoning_effort=reasoning_effort,
+            selected_skill=selected_skill,
+            skill_mentions=skill_mentions,
+        )
+    ) as execution:
+        for event in execution:
+            if isinstance(event, ChatOutcome):
+                yield ChatTurnOutcome(event.status, event.error)
+            else:
+                yield event
 
 
 def _submission_can_continue(submission):
@@ -191,18 +221,31 @@ def execute_coordinated_turn(
                 cancelled = True
                 complete = False
                 outcome = ChatTurnOutcome("cancelled")
-            reply.complete = complete and not cancelled
-            reply.in_progress = False
-            reply.completed_at = timezone.now() if reply.complete else None
-            reply.save(update_fields=("complete", "in_progress", "completed_at"))
-            submission.refresh_from_db()
-            submission.active = False
-            fields = ["active"]
-            if (
-                submission.cancel_requested_at
-                and not submission.cancellation_confirmed_at
-            ):
-                submission.cancellation_confirmed_at = timezone.now()
-                fields.append("cancellation_confirmed_at")
-            submission.save(update_fields=fields)
+            persisted_reply = Message.objects.select_for_update().filter(
+                pk=reply.pk
+            ).first()
+            if persisted_reply is not None:
+                persisted_reply.complete = complete and not cancelled
+                persisted_reply.in_progress = False
+                persisted_reply.completed_at = (
+                    timezone.now() if persisted_reply.complete else None
+                )
+                persisted_reply.save(
+                    update_fields=("complete", "in_progress", "completed_at")
+                )
+            persisted_submission = (
+                ChatSubmission.objects.select_for_update()
+                .filter(pk=submission.pk)
+                .first()
+            )
+            if persisted_submission is not None:
+                persisted_submission.active = False
+                fields = ["active"]
+                if (
+                    persisted_submission.cancel_requested_at
+                    and not persisted_submission.cancellation_confirmed_at
+                ):
+                    persisted_submission.cancellation_confirmed_at = timezone.now()
+                    fields.append("cancellation_confirmed_at")
+                persisted_submission.save(update_fields=fields)
     yield outcome

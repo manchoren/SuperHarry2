@@ -1280,26 +1280,31 @@ def execute_message(submission, route_id, max_response_characters, skill, *, rea
                 cancelled = True
                 complete = False
                 failed = False
-            reply.complete = complete
-            reply.in_progress = False
-            reply.completed_at = timezone.now() if complete else None
-            reply.save(update_fields=("complete", "in_progress", "completed_at"))
+            persisted_reply = Message.objects.select_for_update().filter(pk=reply.pk).first()
+            if persisted_reply is not None:
+                persisted_reply.complete = complete
+                persisted_reply.in_progress = False
+                persisted_reply.completed_at = timezone.now() if complete else None
+                persisted_reply.save(update_fields=("complete", "in_progress", "completed_at"))
             if scheduled and waiting_for_user:
                 ScheduleOccurrence.objects.filter(reply=reply).update(status="needs_user_input")
-            submission.refresh_from_db()
-            submission.active = False
-            update_fields = ["active"]
-            if submission.cancel_requested_at and not submission.cancellation_confirmed_at:
-                submission.cancellation_confirmed_at = timezone.now()
-                update_fields.append("cancellation_confirmed_at")
-            submission.save(update_fields=update_fields)
+            persisted_submission = ChatSubmission.objects.select_for_update().filter(pk=submission.pk).first()
+            if persisted_submission is not None:
+                persisted_submission.active = False
+                update_fields = ["active"]
+                if persisted_submission.cancel_requested_at and not persisted_submission.cancellation_confirmed_at:
+                    persisted_submission.cancellation_confirmed_at = timezone.now()
+                    update_fields.append("cancellation_confirmed_at")
+                persisted_submission.save(update_fields=update_fields)
 
     status = "needs_user_input" if waiting_for_user else "awaiting_preparation" if waiting_for_preparation else "awaiting_skill" if waiting_for_skill else "complete" if complete else "failed" if failed else "interrupted"
     yield ChatOutcome(status, "" if complete else error)
 
 
 def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
-    execution = execute_message(
+    from .chat_turns import ChatTurnOutcome, execute_coordinated_message
+
+    execution = execute_coordinated_message(
         submission, route_id, max_response_characters, skill,
         reasoning_effort=reasoning_effort, selected_skill=selected_skill, skill_mentions=skill_mentions,
     )
@@ -1307,7 +1312,7 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
         for event in execution:
             if event is None:
                 yield None
-            elif isinstance(event, ChatOutcome):
+            elif isinstance(event, ChatTurnOutcome):
                 yield json.dumps({"error": event.error} if event.status in ("failed", "interrupted") or event.error else {"done": True}) + "\n"
             else:
                 yield json.dumps(event) + "\n"

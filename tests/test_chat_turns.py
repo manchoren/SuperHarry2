@@ -89,6 +89,23 @@ class CoordinatedTurnTests(TestCase):
         self.assertFalse(self.submission.reply.in_progress)
         self.assertFalse(self.submission.active)
 
+    def test_early_close_tolerates_conversation_deletion(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield "Partial"
+
+        execution = execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[],
+            gateway=gateway,
+        )
+        next(execution)
+        self.submission.reply.conversation.delete()
+
+        execution.close()
+
     def test_cancellation_is_an_observable_final_outcome(self):
         execution = execute_coordinated_turn(
             self.submission,
