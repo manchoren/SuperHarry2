@@ -42,8 +42,15 @@ with sync_playwright() as playwright:
         assert page.locator(".sh-composer input[type=checkbox]").is_checked()
         assert page.get_by_text("/Summarize", exact=True).is_visible()
         page.locator(".sh-composer .sh-disclosure").nth(2).locator("summary").click()
-        assert page.locator("#example-model").is_visible()
+        assert page.locator("#example-model-search").is_visible()
+        assert page.locator(".sh-model-picker-list").first.is_visible()
+        assert page.get_by_text("No models found", exact=True).count() == 1
         assert page.locator("#example-reasoning").is_visible()
+        assert page.locator("#settings-profile").get_by_role(
+            "heading", name="Password"
+        ).count() == 1
+        assert page.locator("#settings-models").count() == 1
+        assert page.get_by_text("Models · administrator only", exact=True).count() == 1
         page.locator("#file-detail").click()
         assert page.get_by_text("File access audit", exact=True).is_visible()
         assert page.get_by_text("Jordan Lee downloaded inventory-summary.pdf", exact=False).is_visible()

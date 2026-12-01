@@ -99,7 +99,16 @@
                 <summary class="sh-button sh-button-quiet"><svg class="sh-icon"><use href="#icon-skill"/></svg> Skills</summary>
                 <div class="sh-popover"><label class="sh-field" for="skill-mention-search">Insert skill mention <input id="skill-mention-search" list="available-skills-example" autocomplete="off" placeholder="Search skills"></label><datalist id="available-skills-example"><option value="Summarize" label="Summarize source files"></datalist><small>Select a skill to insert its editable <code>/name</code> mention.</small></div>
               </details>
-              <details class="sh-disclosure"><summary class="sh-button sh-button-quiet">Model · Auto</summary><div class="sh-popover sh-stack"><label class="sh-field" for="example-model">Model <select id="example-model"><option>Auto</option><option>Example model</option></select></label><label class="sh-field" for="example-reasoning">Reasoning <input id="example-reasoning" type="range" min="0" max="3" step="1" value="1"><output>Standard</output></label><label class="sh-check"><input type="checkbox" checked> Use saved memories in this conversation</label></div></details>
+              <details class="sh-disclosure"><summary class="sh-button sh-button-quiet">Model · Auto</summary><div class="sh-popover sh-stack">
+                <label class="sh-field" for="example-model-search">Search models <input id="example-model-search" type="search" placeholder="Search by ID or label"></label>
+                <div class="sh-model-picker-list" role="group" aria-label="Available models">
+                  <label class="sh-model-choice"><input type="radio" name="example-model" value="auto" checked> <span>Auto <small>Routing alias</small></span></label>
+                  <label class="sh-model-choice"><input type="radio" name="example-model" value="gemma"> <span>google/gemma-4</span></label><button class="sh-button model-favorite" type="button" aria-label="Remove google/gemma-4 from favorites" aria-pressed="true"><svg class="sh-icon"><use href="#icon-star"/></svg></button>
+                  <label class="sh-model-choice"><input type="radio" name="example-model" value="free"> <span>Free <small>Routing alias</small></span></label>
+                </div>
+                <label class="sh-field" for="example-reasoning">Reasoning <input id="example-reasoning" type="range" min="0" max="3" step="1" value="1"><output>Standard</output></label>
+                <label class="sh-check"><input type="checkbox" checked> Use saved memories in this conversation</label>
+              </div></details>
               <button class="sh-button sh-button-primary sh-send" type="button"><svg class="sh-icon"><use href="#icon-send"/></svg> Send</button>
             </div>
           </div>
@@ -145,10 +154,11 @@
       <article class="sh-card sh-stack" id="csv-failure"><h3>Failure summary</h3><p class="sh-status sh-status-error">Could not process file</p><p>The file needs a header row. Check the CSV and try again.</p><a href="#csv">Choose another file</a></article>
     </div></section>
 
-    <section class="catalog-section" id="settings" aria-labelledby="settings-heading"><header class="catalog-section-heading"><h2 id="settings-heading">Settings</h2><p>Profile and avatar, password, and agent guidance.</p></header><div class="sh-screen-content sh-stack">
-      <form class="sh-card sh-stack"><h3>Profile</h3><p class="sh-monogram" aria-label="Avatar preview">JL</p><label class="sh-field">Display name <input value="Jordan Lee"></label><label class="sh-field">Avatar <input type="file" accept="image/*"></label><button class="sh-button sh-button-primary" type="button">Save profile</button></form>
-      <form class="sh-card sh-stack"><h3>Password</h3><label class="sh-field">Current password <input type="password"></label><label class="sh-field">New password <input type="password"></label><button class="sh-button sh-button-secondary" type="button">Change password</button></form>
-      <form class="sh-card sh-stack"><h3>Agent guidance</h3><label class="sh-field">Instructions for the assistant <textarea rows="3">Use concise headings and call out assumptions.</textarea></label><button class="sh-button sh-button-primary" type="button">Save guidance</button></form>
+    <section class="catalog-section" id="settings" aria-labelledby="settings-heading"><header class="catalog-section-heading"><h2 id="settings-heading">Settings</h2><p>Merged personal Profile and Agent tabs, plus administrator-only model controls.</p></header><div class="sh-screen-content sh-stack">
+      <nav class="sh-tabs" aria-label="Settings tabs"><a href="#settings-profile" aria-current="page">Profile</a><a href="#settings-agent">Agent</a><a href="#settings-models">Models · administrator</a></nav>
+      <form class="sh-card sh-stack" id="settings-profile"><h3>Profile</h3><p class="sh-monogram" aria-label="Avatar preview">JL</p><label class="sh-field">Avatar <input type="file" accept="image/*"></label><button class="sh-button sh-button-primary" type="button">Update image</button><div class="catalog-password-section"><h4>Password</h4><label class="sh-field">Current password <input type="password"></label><label class="sh-field">New password <input type="password"></label><button class="sh-button sh-button-secondary" type="button">Change password</button></div></form>
+      <article class="sh-card sh-stack" id="settings-agent"><h3>Agent</h3><p class="sh-muted">Repository-managed guidance · read only</p><label class="sh-field">Current SOUL.md <textarea rows="4" readonly>Be concise, useful, and explicit about uncertainty.</textarea></label></article>
+      <section class="sh-card sh-stack" id="settings-models" aria-labelledby="settings-models-heading"><h3 id="settings-models-heading">Models · administrator only</h3><label class="sh-field">Search models <input type="search" placeholder="Filter by model ID"></label><article class="sh-settings-model-row"><div><strong>google/gemma-4</strong><code>google/gemma-4</code></div><label class="sh-field">Availability <select><option>Available</option><option>Disabled</option></select></label><button class="sh-button model-favorite" type="button" aria-label="Remove google/gemma-4 from favorites" aria-pressed="true"><svg class="sh-icon"><use href="#icon-star"/></svg></button><p class="sh-status" role="status">Model available. google/gemma-4 can be selected in chat.</p></article><div class="sh-empty"><p>No models found</p><button class="sh-button sh-button-secondary" type="button">Clear search</button></div></section>
     </div></section>
 
     <section class="catalog-section" id="access" aria-labelledby="access-heading"><header class="catalog-section-heading"><h2 id="access-heading">Access</h2><p>Sign in and required password change, with validation feedback.</p></header><div class="sh-screen-content sh-stack">
@@ -310,13 +320,25 @@
           <h3 id="memory-heading">New chat and memory</h3>
           <p>Memory starts enabled for a new conversation. Let the user opt out before the first message; existing conversation memory is read-only.</p>
           <div class="sh-card sh-stack">
-            <details class="sh-disclosure" open><summary class="sh-button sh-button-quiet">Model</summary><div class="sh-popover sh-stack"><p>Active model: Auto</p><label class="sh-field">Reasoning <select><option>Standard</option><option>Extended</option></select></label><label class="sh-check"><input type="checkbox" checked> Use saved memories in this conversation</label></div></details>
+            <details class="sh-disclosure" open><summary class="sh-button sh-button-quiet">Model · Auto</summary><div class="sh-popover sh-stack"><label class="sh-field">Search models <input type="search" placeholder="Search by ID or label"></label><div class="sh-model-picker-list" role="group" aria-label="Available models"><label class="sh-model-choice"><input type="radio" name="catalog-model" checked> <span>Auto</span></label><label class="sh-model-choice"><input type="radio" name="catalog-model"> <span>google/gemma-4</span></label><button class="sh-button model-favorite" type="button" aria-pressed="true" aria-label="Remove google/gemma-4 from favorites"><svg class="sh-icon"><use href="#icon-star"/></svg></button></div><label class="sh-field">Reasoning <select><option>Standard</option><option>Extended</option></select></label><label class="sh-check"><input type="checkbox" checked> Use saved memories in this conversation</label></div></details>
             <label class="sh-field">Message <textarea rows="2" placeholder="Ask SuperHarry"></textarea></label>
           </div>
           <details class="catalog-code"><summary>HTML</summary><pre><code>&lt;label class="sh-check"&gt;
   &lt;input type="checkbox" name="use_memory" checked&gt;
   Use saved memories in this conversation
-&lt;/label&gt;</code></pre></details>
+&lt;/label&gt;
+
+&lt;label class="sh-field"&gt;Search models
+  &lt;input type="search" name="model_search"&gt;
+&lt;/label&gt;
+&lt;div class="sh-model-picker-list" role="group" aria-label="Available models"&gt;
+  &lt;label class="sh-model-choice"&gt;
+    &lt;input type="radio" name="model" value="model-id"&gt;
+    &lt;span&gt;model-id&lt;/span&gt;
+  &lt;/label&gt;
+  &lt;button class="sh-button model-favorite" type="button"
+          aria-pressed="false" aria-label="Add model-id to favorites"&gt;☆&lt;/button&gt;
+&lt;/div&gt;</code></pre></details>
         </section>
         <section class="catalog-specimen" id="folders-example" aria-labelledby="folders-heading">
           <h3 id="folders-heading">Folders and empty states</h3>
