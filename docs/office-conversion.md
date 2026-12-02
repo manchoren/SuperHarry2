@@ -22,7 +22,9 @@ then invoke `convert` with:
 `parameters` is optional. The only supported parameter is `filename`; it must
 be a simple basename ending in `.pdf` and no longer than 120 characters. With
 no filename, the worker keeps the selected file's basename and changes its
-extension to `.pdf`. The original remains unchanged.
+extension to `.pdf`. Future PDF-to-DOCX parameters, including page-render DPI
+and output quality/layout options, are outside this implemented operation and
+must be documented before they are exposed. The original remains unchanged.
 
 Supported input formats:
 
