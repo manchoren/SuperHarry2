@@ -39,6 +39,30 @@ LABEL org.superharry.runtime="playwright-browser" \
       org.superharry.upstream-playwright-skill="dd47a6a023e249eb1b36e9e943eab89d0900865d"
 ENTRYPOINT ["/opt/venv/bin/python", "-EsB", "/skill_worker.py"]
 
+FROM skill-worker AS skill-converter-worker
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libreoffice-common=4:26.8.3.1-3 \
+        libreoffice-core=4:26.8.3.1-3+b1 \
+        libreoffice-writer=4:26.8.3.1-3+b1 \
+        libreoffice-calc=4:26.8.3.1-3+b1 \
+        libreoffice-impress=4:26.8.3.1-3+b1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY superharry/skills/convert/main.py /opt/converter/main.py
+COPY superharry/skills/convert/LIBREOFFICE-COPYRIGHT \
+     superharry/skills/convert/MPL-2.0.txt \
+     superharry/skills/convert/Apache-2.0.txt \
+     superharry/skills/convert/NOTICE.txt \
+     /opt/converter/notices/
+RUN chown -R root:root /opt/converter \
+    && chmod 0444 /opt/converter/main.py \
+    && chmod 0444 /opt/converter/notices/*
+USER app
+LABEL org.superharry.runtime="office-converter" \
+      org.superharry.libreoffice="4:26.8.3.1-3+b1"
+ENTRYPOINT ["/opt/venv/bin/python", "-EsB", "/skill_worker.py"]
+
 FROM python-base AS django
 ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \

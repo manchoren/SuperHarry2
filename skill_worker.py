@@ -322,6 +322,8 @@ def main():
     artifact_count = MAX_ARTIFACT_COUNT
     artifact_bytes = MAX_ARTIFACT_BYTES
     baselines = {}
+    converter_runtime = False
+    failure_message = None
     try:
         raw = sys.stdin.buffer.readline(MAX_REQUEST + 1)
         if len(raw) > MAX_REQUEST:
@@ -333,16 +335,32 @@ def main():
             else:
                 run_playwright_request(request)
             return
-        files = validate_skill_files(request["files"])
-        entrypoint = request["entrypoint"]
         input_text = request["input"]
         operation = request.get("operation", "run")
+        converter_runtime = request.get("runtime") == "office-converter"
+        if converter_runtime:
+            expected = {"runtime", "operation", "input", "input_files", "requires_file_inputs",
+                        "output_protocol", "output_max_count", "output_max_bytes", "execution_timeout"}
+            if (
+                set(request) != expected
+                or operation != "run"
+                or request["output_protocol"] != "structured"
+                or request["output_max_count"] != 1
+            ):
+                raise ValueError("Invalid converter request")
+            files = {}
+            dependencies = []
+            wheels = {}
+            entrypoint = "/opt/converter/main.py"
+        else:
+            files = validate_skill_files(request["files"])
+            entrypoint = request["entrypoint"]
+            dependencies = request.get("dependencies", [])
+            wheels = request.get("wheels", {})
         if operation not in ("prepare", "run"):
             raise ValueError("Invalid operation")
-        if entrypoint not in files or not isinstance(input_text, str):
+        if (not converter_runtime and entrypoint not in files) or not isinstance(input_text, str):
             raise ValueError("Invalid input")
-        dependencies = request.get("dependencies", [])
-        wheels = request.get("wheels", {})
         if not isinstance(dependencies, list) or not isinstance(wheels, dict):
             raise ValueError("Invalid dependencies")
         if any(not isinstance(item, str) or not re.fullmatch(
@@ -401,14 +419,22 @@ def main():
             contents = base64.b64decode(item["data"], validate=True)
             total += len(contents)
             if total > 4 * 1024 * 1024:
+                if converter_runtime:
+                    reason = "input_limit_exceeded"
+                    failure_message = "The selected office file exceeds the 4 MiB input limit."
                 raise ValueError("Selected files are too large")
-            target = root / "inputs" / str(item["id"])
+            suffix = Path(item["name"]).suffix if converter_runtime else ""
+            target = root / "inputs" / (str(item["id"]) + suffix)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(contents)
             manifest.append({"id": item["id"], "name": item["name"], "path": str(target)})
             digest = hashlib.sha256(contents).digest()
             baselines[item["name"]] = digest if item["name"] not in baselines else None
         environment["SKILL_INPUT_MANIFEST"] = json.dumps(manifest, ensure_ascii=True)
+        if converter_runtime:
+            converter_tmp = root / "converter"
+            converter_tmp.mkdir()
+            environment["CONVERTER_TMPDIR"] = str(converter_tmp)
         reason = "file_preparation_failed"
         for name, content in files.items():
             target = root / name
@@ -438,7 +464,7 @@ def main():
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 150:
             raise ValueError("Invalid execution timeout")
         completed = subprocess.run(
-            [sys.executable, "-sB", str(root / entrypoint)],
+            [sys.executable, "-sB", entrypoint if converter_runtime else str(root / entrypoint)],
             input=input_text.encode("utf-8"), cwd=root,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True,
             env={**environment, "PYTHONPATH": "/env/packages:/", "SKILL_NETWORK_SOCKET": str(socket_path)},
@@ -462,6 +488,8 @@ def main():
         result = {"status": "timeout", "stage": stage, "reason": "execution_timeout"}
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         result = {"status": "failed", "stage": stage, "reason": reason}
+        if failure_message is not None:
+            result["message"] = failure_message
     if collect_outputs:
         try:
             artifacts = []

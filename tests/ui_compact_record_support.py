@@ -10,7 +10,13 @@ def assert_compact_record_table(page, table, *, narrow):
     assert actual_display == expected_display, (classes, expected_display, actual_display)
 
     rows = table.locator("tbody > tr.sh-compact-record")
-    assert rows.count() > 0, (classes, "no compact data rows")
+    if rows.count() == 0:
+        empty_rows = table.locator("tbody > tr.sh-compact-empty-row")
+        assert empty_rows.count() == 1, (classes, "no compact data or empty row")
+        assert empty_rows.locator(":scope > td.sh-empty").is_visible(), (
+            classes,
+            "compact empty state is hidden",
+        )
     for row_index in range(rows.count()):
         cells = rows.nth(row_index).locator(":scope > th, :scope > td")
         assert cells.count() > 0, (classes, row_index, "row has no cells")

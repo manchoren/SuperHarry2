@@ -121,6 +121,15 @@ class ChatTests(TestCase):
             'class="model-favorite" data-model="test/free-model"',
         )
 
+    def test_model_picker_exposes_unfavorited_alias_backed_concrete_route(self):
+        response = self.client.get("/")
+
+        self.assertContains(response, 'value="auto"')
+        self.assertContains(response, 'value="free"')
+        self.assertContains(response, 'value="test/free-model"')
+        self.assertContains(response, 'value="test/alternate"')
+        self.assertContains(response, 'data-route="test/free-model"')
+
     def test_admin_route_page_removes_duplicate_model_visibility_link(self):
         from unittest.mock import patch
         admin_client = Client()
@@ -197,6 +206,70 @@ class ChatTests(TestCase):
             output = ''.join(json.loads(chunk).get('text', '') for chunk in ambiguous.streaming_content)
             self.assertIn('Which file should I use?', output)
             self.assertEqual(SkillRun.objects.filter(owner=self.user, skill_name=skill.name).count(), 1)
+
+    def test_convert_queues_selected_owned_office_file_and_publishes_private_pdf(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title='Conversion')
+        prompt = Message.objects.create(conversation=conversation, role='user', content='Earlier upload')
+        original = b'PK synthetic DOCX content'
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name='selected.docx',
+            media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            payload=original,
+        )
+        request = {
+            'name': 'convert',
+            'input': json.dumps({'operation': 'office-to-pdf', 'parameters': {'filename': 'selected.pdf'}}),
+            'input_ids': [selected.pk],
+        }
+        event = {'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'convert', 'function': {
+            'name': 'invoke_skill', 'arguments': json.dumps(request),
+        }}]}}]}
+        self.gateway_responses.append((200, b'data: ' + json.dumps(event).encode() + b'\n\ndata: [DONE]\n\n'))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory, SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f'/chat/{conversation.pk}/send/',
+                {'message': 'Convert selected.docx to PDF'},
+            )
+            list(response.streaming_content)
+            run = SkillRun.objects.get(owner=self.user, skill_name='convert')
+            queued = SkillOutbox.objects.get(execution=run).payload
+            self.assertEqual(queued['runtime'], 'office-converter')
+            self.assertEqual(queued['input'], request['input'])
+            self.assertEqual(
+                [(item['id'], item['name']) for item in queued['input_files']],
+                [(selected.pk, selected.name)],
+            )
+            self.assertNotIn('source', queued)
+            self.assertNotIn('files', queued)
+
+            pdf = b'%PDF-1.7\nsynthetic conversion output\n%%EOF\n'
+            (Path(directory) / f'{run.job_id}.skill-result').write_text(
+                json.dumps({'status': 'complete', 'output': 'Created selected.pdf.'}),
+                encoding='utf-8',
+            )
+            (Path(directory) / f'{run.job_id}.skill-artifacts').write_text(
+                json.dumps({
+                    'generation': 0,
+                    'files': [{'name': 'selected.pdf', 'data': base64.b64encode(pdf).decode('ascii')}],
+                }),
+                encoding='utf-8',
+            )
+            artifacts = self.client.get(f'/skill-runs/{run.job_id}/artifacts/').json()['artifacts']
+            self.assertEqual(len(artifacts), 1)
+            self.assertEqual(artifacts[0]['name'], 'selected.pdf')
+            self.assertEqual(self.client.get(artifacts[0]['url']).content, pdf)
+            other = Client()
+            other.force_login(get_user_model().objects.create_user(username='conversion-other'))
+            self.assertEqual(other.get(artifacts[0]['url']).status_code, 404)
+            selected.refresh_from_db()
+            self.assertEqual(bytes(selected.payload), original)
 
     def test_skill_cannot_select_file_from_another_conversation(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill

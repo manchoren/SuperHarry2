@@ -10,6 +10,8 @@ from wsgiref.simple_server import make_server
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
+AXE_PATH = Path(os.environ["UI_AXE_PATH"])
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
     os.environ.update(DJANGO_SETTINGS_MODULE="superharry.settings", DJANGO_SECRET_KEY="synthetic-test", DJANGO_DATABASE_PATH=str(Path(directory) / "db.sqlite3"))
@@ -42,11 +44,75 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             page.get_by_label("Password:").fill("synthetic-password-32")
             page.get_by_role("button", name="Sign in").click()
             page.get_by_role("link", name="Profile settings").click()
-            assert page.get_by_role("heading", name="Profile").is_visible()
-            assert page.get_by_role("heading", name="Password").is_visible()
-            profile_box = page.get_by_role("heading", name="Profile").bounding_box()
-            password_box = page.get_by_role("heading", name="Password").bounding_box()
-            assert profile_box and password_box and password_box["x"] > profile_box["x"]
+            profile_panel = page.locator("#profile")
+            profile_heading = profile_panel.get_by_role(
+                "heading", name="Profile", exact=True
+            )
+            password_heading = profile_panel.get_by_role(
+                "heading", name="Password", exact=True
+            )
+            assert profile_heading.is_visible()
+            assert password_heading.is_visible()
+            page.emulate_media(reduced_motion="reduce", color_scheme="light")
+            page.add_script_tag(path=str(AXE_PATH))
+            assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+            for theme_value, theme_name in (("0", "light"), ("2", "dark")):
+                theme_slider = page.locator("[data-theme-select]")
+                theme_slider.evaluate(
+                    "(el, value) => {"
+                    " el.value = value;"
+                    " el.dispatchEvent(new Event('input', {bubbles: true}));"
+                    "}",
+                    theme_value,
+                )
+                assert page.locator("html").get_attribute("data-theme") == theme_name
+                for width, stacked in ((1440, False), (768, True), (375, True)):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(
+                        """stacked => {
+                          const profile = document.querySelector('#profile-heading');
+                          const password = document.querySelector('#password-heading');
+                          const profileBox = profile.getBoundingClientRect();
+                          const passwordBox = password.getBoundingClientRect();
+                          return stacked
+                            ? passwordBox.top > profileBox.top
+                            : passwordBox.left > profileBox.left &&
+                              Math.abs(passwordBox.top - profileBox.top) < 1;
+                        }""",
+                        arg=stacked,
+                    )
+                    profile_box = profile_heading.bounding_box()
+                    password_box = password_heading.bounding_box()
+                    assert profile_box and password_box
+                    if stacked:
+                        assert password_box["y"] > profile_box["y"]
+                    else:
+                        assert password_box["x"] > profile_box["x"]
+                        assert abs(password_box["y"] - profile_box["y"]) < 1
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= window.innerWidth"
+                    ), (theme_name, width, "page overflow")
+                    violations = page.evaluate(
+                        "async () => (await axe.run(document, {runOnly: {type: 'tag', values: "
+                        "['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}}))"
+                        ".violations.map(item => item.id)"
+                    )
+                    assert not violations, (theme_name, width, "axe", violations)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.locator("#avatar").focus()
+            page.keyboard.press("Tab")
+            assert page.get_by_role("button", name="Update image").evaluate(
+                "element => element === document.activeElement && "
+                "element.matches(':focus-visible')"
+            )
+            assert page.get_by_role("button", name="Update image").evaluate(
+                "element => parseFloat(getComputedStyle(element).outlineWidth) >= 2"
+            )
+            page.keyboard.press("Tab")
+            assert page.locator("#id_old_password").evaluate(
+                "element => element === document.activeElement && "
+                "element.matches(':focus-visible')"
+            )
             page.get_by_role("tab", name="Agent").click()
             assert page.get_by_role("heading", name="Agent").is_visible()
             assert page.get_by_label("Current repository-managed SOUL.md (read only)").get_attribute("readonly") is not None
@@ -97,8 +163,8 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             page.set_viewport_size({"width": 375, "height": 812})
             assert page.locator("#avatar").is_visible()
             assert page.get_by_role("button", name="Update image").is_visible()
-            profile_box = page.get_by_role("heading", name="Profile").bounding_box()
-            password_box = page.get_by_role("heading", name="Password").bounding_box()
+            profile_box = profile_heading.bounding_box()
+            password_box = password_heading.bounding_box()
             assert profile_box and password_box and password_box["y"] > profile_box["y"]
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.get_by_role("button", name="Remove image").click()
@@ -113,6 +179,8 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             password_fields[2].fill("new-synthetic-password-68")
             page.get_by_role("button", name="Change password").click()
             assert page.get_by_role("status").inner_text() == "Password updated."
+            page.goto(base + "/")
+            assert page.get_by_role("heading", name="New chat").is_visible()
             browser.close()
         print("Profile browser smoke passed")
     finally:

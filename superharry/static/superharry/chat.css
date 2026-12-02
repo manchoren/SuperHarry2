@@ -233,7 +233,9 @@ pre { overflow-x: auto; }
 .chat-page #composer .sh-send { margin-inline-start: auto; }
 .chat-page #composer .composer-model { margin-inline-start: 0; }
 .chat-page #composer .composer-model[aria-label="Active model"] { margin-inline-end: auto; }
-.chat-page #composer > .composer-active-model { justify-self: stretch; }
+.chat-page #composer > .composer-active-model { display: flex; align-items: center; justify-self: end; gap: .35rem; max-width: min(100%, 24rem); min-width: 0; color: var(--muted); font-size: .78rem; }
+.composer-active-model > span:first-child { flex: none; }
+.composer-active-model-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-page #composer .composer-options .model-controls { margin-inline-start: 0; }
 .chat-page .composer-options .sh-disclosure > summary { border: 0; }
 .chat-page .composer-options .sh-disclosure > summary:is(:hover, :focus-visible) { background: var(--sh-selected); }

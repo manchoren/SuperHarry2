@@ -76,6 +76,8 @@ def deploy(env):
                        cwd=ROOT, env=env, check=True)
         subprocess.run(["docker", "build", "--target", "skill-browser-worker", "-t", "superharry-skill-browser-worker:local", "."],
                        cwd=ROOT, env=env, check=True)
+        subprocess.run(["docker", "build", "--target", "skill-converter-worker", "-t", "superharry-skill-converter-worker:local", "."],
+                       cwd=ROOT, env=env, check=True)
     subprocess.run(command + ["up", "--build", "-d", "--no-deps", "django", "scheduler"],
                    cwd=ROOT, env=env, check=True)
     probe = (

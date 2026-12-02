@@ -58,6 +58,7 @@ jobs:
         run: |
           python -m tests.ui_memories_csv_smoke
           python -m tests.ui_profile_smoke
+          python -m tests.ui_screen_catalog_smoke
       - name: Exercise Skills and browser consent
         run: python -m tests.ui_browser_session_smoke
       - name: Exercise Schedules

@@ -59,9 +59,13 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
     job_id = uuid4() if job_id is None else UUID(str(job_id))
     name = container_name(job_id)
     browser_runtime = request.get("runtime") == "playwright-browser"
-    cpu_limit, memory_limit, pids_limit, work_limit = (
-        ("1.0", "512m", "128", "64m") if browser_runtime else ("0.5", "128m", "32", "16m")
-    )
+    converter_runtime = request.get("runtime") == "office-converter"
+    if browser_runtime:
+        cpu_limit, memory_limit, pids_limit, work_limit = "1.0", "512m", "128", "64m"
+    elif converter_runtime:
+        cpu_limit, memory_limit, pids_limit, work_limit = "1.0", "512m", "64", "128m"
+    else:
+        cpu_limit, memory_limit, pids_limit, work_limit = "0.5", "128m", "32", "16m"
     command = [
         "docker", "run", "--rm", "--interactive", "--pull=never", "--name", name,
         "--network=none", "--ipc=none", f"--cpus={cpu_limit}", f"--memory={memory_limit}",
@@ -70,6 +74,8 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
         f"--tmpfs=/work:rw,nosuid,nodev,size={work_limit},mode=1777",
         "--tmpfs=/env:rw,nosuid,nodev,size=64m,mode=1777", image,
     ]
+    if converter_runtime:
+        command.insert(-1, "--tmpfs=/tmp:rw,nosuid,nodev,size=64m,mode=1777")
     try:
         outcome = _execute(command, payload, timeout, network_handler, browser_handler, package_handler, cancelled, artifact_handler,
                            browser_handoff=request.get("browser_handoff") is True)
@@ -271,9 +277,14 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
             return {"status": "failed", "stage": result["stage"], "reason": result["reason"]}
         if result.get("stage") in ("preparation", "execution"):
             failure = {"status": "failed", "stage": result["stage"]}
-            if result.get("reason") in ("invalid_request", "dependency_preparation_failed", "file_preparation_failed", "execution_failed", "output_limit_or_invalid", "skill_reported_error"):
+            if result.get("reason") in (
+                "invalid_request", "dependency_preparation_failed", "file_preparation_failed",
+                "execution_failed", "output_limit_or_invalid", "skill_reported_error",
+                "input_limit_exceeded",
+            ):
                 failure["reason"] = result["reason"]
-            if result.get("reason") == "skill_reported_error" and isinstance(result.get("message"), str):
+            if (result.get("reason") in ("skill_reported_error", "input_limit_exceeded")
+                    and isinstance(result.get("message"), str)):
                 failure["message"] = result["message"][:1000]
             if captured_artifacts and artifact_handler is None:
                 failure["artifacts"] = captured_artifacts

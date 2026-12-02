@@ -199,13 +199,18 @@ def cleanup_browser_handoff_bridge(identifier, request):
         raise RuntimeError("Owner-control bridge cleanup could not be confirmed") from None
 
 
-def process_queue(spool, runtime_check=None, *, image=None, browser_image="superharry-skill-browser-worker:local", package_handler=None, public_resources=DEFAULT_PUBLIC_RESOURCES, mediator=None):
+def process_queue(spool, runtime_check=None, *, image=None, browser_image="superharry-skill-browser-worker:local",
+                  converter_image="superharry-skill-converter-worker:local", package_handler=None,
+                  public_resources=DEFAULT_PUBLIC_RESOURCES, mediator=None):
     while _process_queue_once(spool, runtime_check=runtime_check, image=image, package_handler=package_handler,
-                              browser_image=browser_image, public_resources=public_resources, mediator=mediator):
+                              browser_image=browser_image, converter_image=converter_image,
+                              public_resources=public_resources, mediator=mediator):
         pass
 
 
-def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image="superharry-skill-browser-worker:local", package_handler=None, public_resources=DEFAULT_PUBLIC_RESOURCES, mediator=None):
+def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image="superharry-skill-browser-worker:local",
+                        converter_image="superharry-skill-converter-worker:local", package_handler=None,
+                        public_resources=DEFAULT_PUBLIC_RESOURCES, mediator=None):
     rescan = False
     for control in spool.glob("*.skill-control"):
         identifier = job_id(control)
@@ -277,12 +282,14 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
             continue
         request = {}
         browser_runtime = False
+        converter_runtime = False
         browser_handoff = False
         browser_owner_id = None
         browser_token = None
         try:
             request = json.loads(read_limited(running, MAX_JOB_BYTES))
             browser_runtime = isinstance(request, dict) and request.get("runtime") == "playwright-browser"
+            converter_runtime = isinstance(request, dict) and request.get("runtime") == "office-converter"
             browser_session = browser_runtime and request.get("browser_session") is True
             browser_handoff = browser_runtime and request.get("browser_handoff") is True
             continue_with_model = browser_runtime and request.get("continue_with_model") is True
@@ -716,7 +723,7 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                 value = {"generation": request.get("_lifecycle_generation", 0), "files": files}
                 publish(spool / f"{identifier}.skill-artifacts", json.dumps(value, ensure_ascii=True).encode("ascii"), replace=True)
 
-            selected_image = browser_image if browser_runtime else image
+            selected_image = browser_image if browser_runtime else converter_image if converter_runtime else image
             image_options = {"image": selected_image} if selected_image is not None else {}
             browser_options = {"browser_handler": send_browser} if browser_runtime else {}
             browser_search_failed = False
@@ -872,13 +879,15 @@ def recover_interrupted(spool):
             applying.replace(control)
 
 
-def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=None, browser_image="superharry-skill-browser-worker:local"):
+def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=None,
+              browser_image="superharry-skill-browser-worker:local",
+              converter_image="superharry-skill-converter-worker:local"):
     validate_runtime()
     with lock_spool(spool):
         recover_interrupted(spool)
         while True:
             process_queue(spool, runtime_check=validate_runtime, public_resources=public_resources, image=image,
-                          browser_image=browser_image)
+                          browser_image=browser_image, converter_image=converter_image)
             if once:
                 return
             time.sleep(1)
@@ -889,6 +898,7 @@ if __name__ == "__main__":
     parser.add_argument("--spool", type=Path, required=True)
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--browser-image", default="superharry-skill-browser-worker:local")
+    parser.add_argument("--converter-image", default="superharry-skill-converter-worker:local")
     parser.add_argument("--public-resource", action="append", default=[],
                         help="An exact, independently verified public HTTPS URL eligible for retrieval without approval; may be repeated.")
     args = parser.parse_args()
@@ -899,4 +909,5 @@ if __name__ == "__main__":
                 or url.password is not None or url.fragment):
             parser.error("Public resources must be exact HTTPS URLs without credentials or fragments.")
         resources.add(resource)
-    supervise(args.spool.resolve(), args.once, public_resources=resources, browser_image=args.browser_image)
+    supervise(args.spool.resolve(), args.once, public_resources=resources, browser_image=args.browser_image,
+              converter_image=args.converter_image)

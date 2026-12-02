@@ -5,6 +5,8 @@ const messages = document.querySelector("#messages");
 const skillMenuSearch = document.querySelector("#skill-menu-search");
 const conversationModel = document.querySelector(".model-choice-list");
 const selectedModelLabel = document.querySelector("#selected-model-label");
+const activeModel = document.querySelector(".composer-active-model");
+const activeModelName = document.querySelector(".composer-active-model-name");
 const reasoningControl = document.querySelector("#reasoning-effort");
 const reasoningLabel = document.querySelector("#reasoning-label");
 const compactContext = document.querySelector("#compact-context");
@@ -18,6 +20,14 @@ const reorderModelChoices = () => {
   });
   modelPickerRows.forEach((row) => conversationModel.append(row));
 };
+
+function updateActiveModel(option) {
+  const route = option?.dataset.route || option?.value;
+  if (!route || !activeModel || !activeModelName) return;
+  activeModelName.textContent = route;
+  activeModel.setAttribute("aria-label", `Active model: ${route}`);
+  activeModel.setAttribute("title", route);
+}
 
 document.querySelectorAll(".model-favorite").forEach((button) => button.addEventListener("click", async () => {
   const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "";
@@ -144,6 +154,7 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   if (!conversationModel.dataset.endpoint) {
     conversationModel.dataset.selection = selectedModel.value;
     if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
+    updateActiveModel(selectedModel);
     applyReasoningOptions(selectedModel);
     return;
   }
@@ -173,6 +184,7 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   const result = await response.json().catch(() => ({}));
   conversationModel.dataset.selection = selectedModel.value;
   if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
+  updateActiveModel(selectedModel);
   if (reasoningControl) {
     selectedModel.dataset.efforts = (result.efforts || []).join(",");
     applyReasoningOptions(selectedModel, result.reasoning_effort || "none");

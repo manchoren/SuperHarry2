@@ -1,0 +1,70 @@
+# Office-to-PDF conversion
+
+The repository-managed `convert` skill converts one explicitly selected office
+file in a dedicated isolated Docker worker. The agent chooses the operation and
+bounded options but cannot provide executable code, an entrypoint, commands, or
+dependencies.
+
+## Public operation contract
+
+Select exactly one owned conversation file with `input_ids` or `artifact_ids`,
+then invoke `convert` with:
+
+```json
+{
+  "operation": "office-to-pdf",
+  "parameters": {
+    "filename": "result.pdf"
+  }
+}
+```
+
+`parameters` is optional. The only supported parameter is `filename`; it must
+be a simple basename ending in `.pdf` and no longer than 120 characters. With
+no filename, the worker keeps the selected file's basename and changes its
+extension to `.pdf`. The original remains unchanged.
+
+Supported input formats:
+
+- DOCX
+- XLSX
+- PPTX
+- ODT
+- ODS
+- ODP
+
+PDF-to-DOCX, scanned-page conversion, OCR, passwords, video conversion, and
+general image conversion are not exposed by this skill.
+
+## Runtime boundary
+
+The fixed entrypoint is copied read-only to `/opt/converter/main.py`; it is not
+present in the agent-controlled job payload. Django selects owned files and the
+host worker runs LibreOffice in a disposable `--network=none` container with no
+Docker socket, application credentials, or database. The converter image has a
+read-only root filesystem, no added capabilities or privileges, and bounded
+CPU, memory, processes, temporary storage, and execution time.
+
+Current bounds:
+
+- one input file and 4 MiB total input;
+- 10,000 archive entries and 32 MiB expanded office-archive data;
+- one PDF output and 2 MiB output data;
+- 200 output pages;
+- 90 seconds inside the converter, with the host container timeout enforcing
+  termination;
+- one CPU, 512 MiB memory and 64 processes;
+- 128 MiB `/work` and 64 MiB `/tmp` temporary filesystems.
+
+Encrypted office files, malformed archives, unsupported extensions, invalid
+schemas, page/output/input limit failures, and LibreOffice failures return
+structured failures without artifacts. The normal skill artifact service
+imports successful PDFs and keeps downloads owner-scoped.
+
+## Pinned dependencies and notices
+
+The worker pins LibreOffice `4:26.8.3.1` Debian packages in the
+`skill-converter-worker` Docker stage and the Python packages in
+`requirements-skill.txt`, including `pypdf`. The LibreOffice Debian copyright
+record, MPL-2.0 text, Apache-2.0 text, and a short notice are preserved beside
+the skill and copied into the image under `/opt/converter/notices/`.

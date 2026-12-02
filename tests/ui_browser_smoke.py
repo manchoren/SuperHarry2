@@ -364,6 +364,18 @@ with sync_playwright() as p:
     assert page.evaluate("document.querySelector('.composer-active-model-name').scrollWidth > document.querySelector('.composer-active-model-name').clientWidth")
     assert "test/free-model" in active_model.get_attribute("aria-label")
     assert "test/free-model" in active_model.get_attribute("title")
+    composer_box = page.locator("#composer").bounding_box()
+    active_model_box = active_model.bounding_box()
+    assert composer_box and active_model_box
+    assert active_model_box["x"] > composer_box["x"] + composer_box["width"] / 2
+    assert active_model_box["x"] + active_model_box["width"] <= composer_box["x"] + composer_box["width"]
+    page.set_viewport_size({"width": 375, "height": 812})
+    assert active_model.is_visible()
+    active_model_box = active_model.bounding_box()
+    assert active_model_box and active_model_box["x"] >= 0
+    assert active_model_box["x"] + active_model_box["width"] <= 375
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.set_viewport_size({"width": 1440, "height": 900})
     rail = page.locator(".icon-rail")
     rail_icon = rail.locator(".rail-button svg.sh-icon").first
     assert 0 < float(rail_icon.evaluate("element => getComputedStyle(element).strokeWidth.replace('px', '')")) < 2

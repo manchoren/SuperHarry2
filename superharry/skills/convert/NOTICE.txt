@@ -1,0 +1,11 @@
+The office-to-PDF worker invokes LibreOffice from the pinned Debian packages
+listed in the image label and Dockerfile. LibreOffice is distributed under the
+Mozilla Public License 2.0 and includes third-party notices described in
+LIBREOFFICE-COPYRIGHT.
+
+The Debian package copyright record and the MPL-2.0 and Apache-2.0 license
+texts referenced by it are preserved beside this notice and copied into the
+converter image at /opt/converter/notices/.
+
+LibreOffice project: https://www.libreoffice.org/
+LibreOffice source: https://download.documentfoundation.org/libreoffice/src/

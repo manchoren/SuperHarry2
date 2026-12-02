@@ -15,6 +15,9 @@ catalog_html = CATALOG.read_text(encoding="utf-8")
 template_html = TEMPLATE.read_text(encoding="utf-8")
 expected_template = "{% load static %}\n" + catalog_html.replace(
     'href="components.css"', 'href="{% static \'superharry/components.css\' %}"'
+).replace(
+    'href="../../superharry/static/superharry/file-history.css"',
+    'href="{% static \'superharry/file-history.css\' %}"',
 )
 assert template_html == expected_template, "docs and application catalog drifted"
 
@@ -54,11 +57,54 @@ with sync_playwright() as playwright:
         assert profile_box and password_box and password_box["x"] > profile_box["x"]
         assert page.locator("#settings-models").count() == 1
         assert page.get_by_text("Models · administrator only", exact=True).count() == 1
-        page.locator("#file-detail").click()
-        assert page.get_by_text("File access audit", exact=True).is_visible()
-        assert page.get_by_text("Jordan Lee downloaded inventory-summary.pdf", exact=False).is_visible()
-        page.locator("#deletion-review summary").click()
-        assert page.get_by_text("This file will be removed from this account.", exact=True).is_visible()
+        regular_history = page.locator("#file-history-regular")
+        assert regular_history.get_by_role("heading", name="File history · regular user").is_visible()
+        assert regular_history.get_by_role("group", name="Filter and audit").count() == 0
+        assert regular_history.get_by_role("heading", name="Period-based deletion").is_visible()
+        assert regular_history.get_by_role("table").is_visible()
+        assert regular_history.get_by_role("link", name="Details").first.is_visible()
+        assert regular_history.get_by_role("link", name="Download").first.is_visible()
+        assert regular_history.get_by_role("link", name="Delete").first.is_visible()
+        admin_history = page.locator("#file-history-admin")
+        assert admin_history.get_by_role("heading", name="File history · administrator").is_visible()
+        assert admin_history.get_by_role("group", name="Filter and audit").is_visible()
+        assert admin_history.get_by_label("Filter files by user").is_visible()
+        assert admin_history.get_by_role("link", name="Administrative access audit").is_visible()
+        assert admin_history.get_by_role("heading", name="Period-based deletion").is_visible()
+        assert admin_history.get_by_role("button", name="Review deletion").is_disabled()
+        assert regular_history.get_by_text("Date unavailable", exact=True).is_visible()
+        assert regular_history.get_by_text(
+            "Some older files have no recorded date and are included only when deleting all time.",
+            exact=False,
+        ).is_visible()
+        assert regular_history.get_by_text("Page 1 of 3", exact=True).is_visible()
+        assert regular_history.get_by_role("navigation", name="File history pages").get_by_role(
+            "button", name="Next"
+        ).is_visible()
+        empty_state = page.locator("#file-history-empty-state")
+        assert empty_state.get_by_role("cell", name="No files found.").is_visible()
+        assert empty_state.get_by_role("navigation", name="File history pages").count() == 0
+        detail_summary = page.locator("#file-history-detail summary")
+        detail_summary.focus()
+        page.keyboard.press("Enter")
+        assert page.get_by_role("heading", name="Generated PDF · 2 pages").is_visible()
+        audit_summary = page.locator("#file-history-audit summary")
+        audit_summary.focus()
+        page.keyboard.press("Enter")
+        assert page.get_by_role("heading", name="File access audit").is_visible()
+        assert page.get_by_text(
+            "Casey Admin downloaded inventory-summary-final-v7-for-quarterly-handoff.pdf",
+            exact=False,
+        ).is_visible()
+        page.locator("#file-history-delete-review summary").click()
+        assert page.get_by_role("heading", name="Review 3 files for deletion").is_visible()
+        assert page.get_by_text(
+            "inventory-summary-final-v7-for-quarterly-handoff_ver2.pdf (generated group)",
+            exact=True,
+        ).is_visible()
+        page.locator("#file-history-delete-confirmation summary").click()
+        assert page.get_by_role("heading", name="Delete 3 files?").is_visible()
+        assert page.get_by_role("button", name="Confirm deletion").is_visible()
         page.get_by_text("Existing conversation · memory", exact=True).click()
         assert page.get_by_text("Memory: On · This setting cannot be changed", exact=False).is_visible()
         assert page.get_by_text("Memory: Off", exact=True).count() == 0
@@ -76,6 +122,23 @@ with sync_playwright() as playwright:
                     assert profile_box and password_box and password_box["x"] > profile_box["x"]
                 else:
                     assert profile_box and password_box and password_box["y"] > profile_box["y"]
+                admin_filter_box = admin_history.locator(".file-history-toolbar-group").bounding_box()
+                admin_delete_box = admin_history.locator(".file-history-delete-group").bounding_box()
+                assert admin_filter_box and admin_delete_box
+                if viewport_name == "desktop":
+                    assert admin_delete_box["x"] > admin_filter_box["x"]
+                else:
+                    assert admin_delete_box["y"] > admin_filter_box["y"]
+                destructive_border = admin_history.locator(".file-history-delete-group").evaluate(
+                    "element => getComputedStyle(element).borderTopColor"
+                )
+                filter_border = admin_history.locator(".file-history-toolbar-group").evaluate(
+                    "element => getComputedStyle(element).borderTopColor"
+                )
+                assert destructive_border != filter_border
+                assert regular_history.get_by_text(
+                    "inventory-summary-final-v7-for-quarterly-handoff.pdf", exact=True
+                ).is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (theme, viewport_name, "overflow")
                 assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
                 for table in page.locator("table.sh-compact-records").all():
@@ -97,6 +160,10 @@ with sync_playwright() as playwright:
         assert page.locator(".catalog-brand").evaluate(
             "el => el === document.activeElement && el.matches(':focus-visible')"
         )
-        print("PASS: screen specimens, catalog parity, responsive compact records, themes, reduced motion, focus, overflow, and axe")
+        print(
+            "PASS: screen specimens, explicit File history states, catalog parity, "
+            "responsive compact records, themes, keyboard focus, reduced motion, "
+            "overflow, and axe"
+        )
     finally:
         browser.close()

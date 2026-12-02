@@ -148,6 +148,7 @@ def provision(directory, env_file, ollama_model=None):
     if env.get("SKILL_SPOOL_DIRECTORY"):
         compose(["docker", "build", "--target", "skill-worker", "-t", "superharry-skill-worker:local", "."], env)
         compose(["docker", "build", "--target", "skill-browser-worker", "-t", "superharry-skill-browser-worker:local", "."], env)
+        compose(["docker", "build", "--target", "skill-converter-worker", "-t", "superharry-skill-converter-worker:local", "."], env)
     local_secrets = {
         **GATEWAY_SECRETS,
         "django_secret_key": "DJANGO_SECRET_KEY_PATH",

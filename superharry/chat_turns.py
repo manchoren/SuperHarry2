@@ -420,10 +420,11 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     definition = parse_definition(definition_path)
                                     browser_task = definition["allowed_tools"] == ["isolated-browser"]
                                     python_task = definition["allowed_tools"] == ["isolated-python"]
+                                    converter_task = definition["allowed_tools"] == ["isolated-office-converter"]
                                     if (spool() is None
                                             or browser_task and (args["name"] != "playwright" or not (definition_path.parent / "main.mjs").is_file())
-                                            or python_task and not (definition_path.parent / "main.py").is_file()
-                                            or not browser_task and not python_task):
+                                            or (python_task or converter_task) and not (definition_path.parent / "main.py").is_file()
+                                            or not browser_task and not python_task and not converter_task):
                                         raise ValueError
                                     if max_response_characters - len(reply.content) < 180:
                                         raise ValueError("Insufficient response space to show the run link.")
@@ -463,10 +464,25 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         selected_files = select_skill_files(submission.owner, reply, scheduled, inputs, input_ids, artifact_ids)
                                         if len(args["input"].encode("utf-8")) > 256 * 1024 or sum(len(item.payload) for item in selected_files) > 4 * 1024 * 1024:
                                             raise ValueError
-                                        source = (definition_path.parent / "main.py").read_text(encoding="utf-8")
-                                        payload = {"operation": "run", "files": {"main.py": source}, "entrypoint": "main.py",
-                                                   "input": args["input"], "dependencies": [], "wheels": {}, "output_protocol": "structured",
-                                                   "output_max_count": settings.SKILL_OUTPUT_MAX_COUNT, "output_max_bytes": settings.SKILL_OUTPUT_MAX_BYTES}
+                                        if converter_task and len(selected_files) != 1:
+                                            raise ValueError("The converter requires exactly one selected office file.")
+                                        if converter_task:
+                                            payload = {
+                                                "runtime": "office-converter",
+                                                "operation": "run",
+                                                "input": args["input"],
+                                                "output_protocol": "structured",
+                                                "output_max_count": 1,
+                                                "output_max_bytes": min(
+                                                    settings.SKILL_OUTPUT_MAX_BYTES,
+                                                    2 * 1024 * 1024,
+                                                ),
+                                            }
+                                        else:
+                                            source = (definition_path.parent / "main.py").read_text(encoding="utf-8")
+                                            payload = {"operation": "run", "files": {"main.py": source}, "entrypoint": "main.py",
+                                                       "input": args["input"], "dependencies": [], "wheels": {}, "output_protocol": "structured",
+                                                       "output_max_count": settings.SKILL_OUTPUT_MAX_COUNT, "output_max_bytes": settings.SKILL_OUTPUT_MAX_BYTES}
                                         if selected_files:
                                             payload["input_files"] = [{"id": f"artifact-{item.pk}" if isinstance(item, SkillArtifact) else item.pk,
                                                                        "name": item.name, "data": base64.b64encode(bytes(item.payload)).decode("ascii")} for item in selected_files]

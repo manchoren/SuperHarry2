@@ -1,6 +1,6 @@
 # File conversion skill
 
-**Status:** Approved design; implementation not started.
+**Status:** Approved design; the #131 office-to-PDF subset is implemented. PDF-to-DOCX, password handling, and conversion diagnostics remain deferred.
 
 ## Problem statement
 

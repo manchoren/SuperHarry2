@@ -436,27 +436,14 @@ def page(request, conversation_id=None):
             "efforts": effort_options(settings.CHAT_MODEL),
         },
     ]
-    model_options.extend({"id": route, "label": route, "efforts": effort_options(route)} for route in routes if route not in {ChatRoute.active_id(), settings.CHAT_MODEL})
+    model_options.extend(
+        {"id": route, "label": route, "efforts": effort_options(route)}
+        for route in routes
+    )
     visibility = {row.model_id: row.enabled for row in ModelVisibility.objects.filter(model_id__in=routes)}
     favorites = set(ModelFavorite.objects.filter(user=request.user).values_list("model_id", flat=True))
     favorites.intersection_update(route for route in routes if visibility.get(route, True))
     model_options = [item for item in model_options if item["id"] in {"auto", "free"} or visibility.get(item["id"], True)]
-    represented_routes = {
-        ChatRoute.active_id(),
-        settings.CHAT_MODEL,
-    }
-    for route in represented_routes:
-        if (
-            route in favorites
-            and route in routes
-            and visibility.get(route, True)
-            and route not in {item["id"] for item in model_options}
-        ):
-            model_options.append({
-                "id": route,
-                "label": route,
-                "efforts": effort_options(route),
-            })
     model_options.sort(key=lambda item: (item["id"] not in favorites, item["id"]))
     if conversation and conversation.preferred_model not in {item["id"] for item in model_options}:
         if conversation.preferred_model in routes and ModelVisibility.objects.filter(model_id=conversation.preferred_model, enabled=False).exists():
@@ -468,6 +455,8 @@ def page(request, conversation_id=None):
             })
         else:
             model_options.append({"id": conversation.preferred_model, "label": f"{conversation.preferred_model} (unavailable)", "disabled": True, "efforts": []})
+    for option in model_options:
+        option["route"] = conversation_route_id(option["id"])
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
     limits = ChatLimits.objects.get(pk=1)
@@ -481,7 +470,7 @@ def page(request, conversation_id=None):
         "conversation": conversation,
         "history": history,
         "chat_attachments": chat_attachments,
-        "active_model": ChatRoute.active_id(),
+        "active_model": conversation_route_id(model_selection),
         "model_options": model_options,
         "model_favorites": favorites,
         "model_selection": model_selection,
