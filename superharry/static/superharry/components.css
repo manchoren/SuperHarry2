@@ -418,6 +418,7 @@
 .sh-model-picker-empty { padding: .75rem; }
 .sh-settings-model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, auto) auto; align-items: end; gap: .75rem; padding: .85rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); }
 .sh-settings-model-row > p { grid-column: 1 / -1; margin: 0; }
+.sh-settings-model-row > .sh-status { max-width: 100%; min-width: 0; text-wrap: wrap; white-space: normal; }
 .sh-settings-model-row code { display: block; overflow-wrap: anywhere; }
 .catalog-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
 .catalog-profile-section, .catalog-password-section { display: grid; gap: .75rem; min-width: 0; }
