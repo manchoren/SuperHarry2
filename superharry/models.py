@@ -194,6 +194,70 @@ class FileAccessAudit(models.Model):
     occurred_at = models.DateTimeField(default=timezone.now)
 
 
+class ChatProcessingAudit(models.Model):
+    class Stage(models.TextChoices):
+        ADMISSION = "admission", "Admission"
+        VALIDATION = "validation", "Validation"
+        MODEL_GATEWAY = "model_gateway", "Model gateway"
+        TOOL_DISPATCH = "tool_dispatch", "Tool dispatch"
+        SKILL_EXECUTION = "skill_execution", "Skill execution"
+        FINALIZATION = "finalization", "Finalization"
+
+    class Outcome(models.TextChoices):
+        SUCCESS = "success", "Success"
+        VALIDATION_REJECTED = "validation_rejected", "Validation rejected"
+        GATEWAY_FAILURE = "gateway_failure", "Gateway failure"
+        SKILL_FAILURE = "skill_failure", "Skill failure"
+        INTERRUPTED = "interrupted", "Interrupted"
+        CANCELLED = "cancelled", "Cancelled"
+        TIMEOUT = "timeout", "Timeout"
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="chat_processing_audits",
+    )
+    owner_id_snapshot = models.PositiveBigIntegerField(null=True, blank=True)
+    owner_username = models.CharField(max_length=150, blank=True, default="")
+    owner_is_privileged = models.BooleanField(default=False)
+    diagnostic_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    submission = models.ForeignKey(
+        "ChatSubmission", on_delete=models.SET_NULL, null=True, blank=True
+    )
+    prompt_message = models.ForeignKey(
+        "Message",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="chat_audit_prompts",
+    )
+    assistant_attempt = models.ForeignKey(
+        "Message",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="chat_audit_attempts",
+    )
+    selected_model = models.CharField(max_length=255, blank=True, default="")
+    selected_skill = models.CharField(max_length=48, blank=True, default="")
+    operation = models.CharField(max_length=64, blank=True, default="")
+    stage = models.CharField(max_length=24, choices=Stage)
+    selected_inputs = models.JSONField(default=list, blank=True)
+    selected_input_count = models.PositiveIntegerField(default=0)
+    outcome = models.CharField(max_length=24, choices=Outcome)
+    error_code = models.CharField(max_length=64, blank=True, default="")
+    exception_class = models.CharField(max_length=64, blank=True, default="")
+    explanation = models.CharField(max_length=240, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+    terminal_at = models.DateTimeField(null=True, blank=True)
+
+
 class AccountAudit(models.Model):
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
