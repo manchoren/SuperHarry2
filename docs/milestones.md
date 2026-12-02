@@ -25,10 +25,17 @@ The current working environment is Docker Desktop on Windows. Record controlled 
 
 ## 4. File conversion skill
 
-- The agent can invoke a fixed converter for DOCX, XLSX, PPTX, ODT, ODS, and ODP to PDF, and PDF to DOCX. Scanned PDFs produce a DOCX with an image of every page; this does not perform OCR. Video and general image conversion remain deferred.
-- Password-protected PDF conversion prompts through a private, one-use field. The password remains volatile and is absent from chat, model context, persisted jobs, logs, artifacts, and diagnostics. Retry requires entering it again.
-- Conversion errors provide a diagnostic ID. Sanitized diagnostics are visible only to administrators and expire after 30 days.
-- Synthetic-file checks cover conversion behavior, ownership, artifacts/downloads, password handling/redaction, diagnostics access/expiry, worker isolation, limits, and cleanup. Record Docker and deployment evidence separately.
+### 4A. Office to PDF
+
+- The agent can invoke the implemented fixed converter for DOCX, XLSX, PPTX, ODT, ODS, and ODP to PDF. Video and general image conversion remain deferred.
+- Synthetic-file checks cover conversion behavior, ownership, artifacts/downloads, worker isolation, limits, and cleanup. Record Docker and deployment evidence separately.
+
+### 4B. PDF to DOCX
+
+- Once implemented, the agent can invoke the same fixed converter for unprotected PDF to DOCX. Scanned PDFs produce a DOCX with an image of every page; this does not perform OCR.
+- Protected PDFs are rejected. The failure does not request or accept a password and tells authorized users to create an unprotected copy in a trusted local application before retrying; users without authorization are directed to the document owner.
+- Synthetic-file checks cover conversion behavior, mixed and all-scanned PDFs, protected-PDF rejection and guidance, ownership, artifacts/downloads, password absence, worker isolation, limits, and cleanup. Record local, Docker, deployment, and production evidence separately.
+- Conversion failures participate in the shared Chat processing audit: user-visible failures provide a diagnostic ID, and sanitized records are visible only to administrators and expire after 30 days.
 
 ## Validation evidence
 
