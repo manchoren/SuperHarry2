@@ -2,9 +2,23 @@
 
 SuperHarry2 is a Django chat application with a conversation sidebar, a message composer, and streaming replies. OmniRoute manages language models and providers. The current working environment is Docker Desktop on Windows. Users can request CSV summaries in chat through the isolated skill runtime.
 
-- [Architecture and agreed decisions](docs/architecture.md)
-- [Milestones and acceptance criteria](docs/milestones.md)
-- [Docker and deployment runbook](docs/vm-runbook.md)
+## Documentation map
+
+Keep each kind of project knowledge in one place:
+
+| Source | Authority |
+| --- | --- |
+| [GLOSSARY.md](GLOSSARY.md) | Domain terms and vocabulary |
+| [Architecture and agreed decisions](docs/architecture.md) | Current product, security, and system decisions |
+| [Milestones and acceptance criteria](docs/milestones.md) | Current acceptance scope, test evidence, and remaining gates |
+| [Docker and deployment runbook](docs/vm-runbook.md) | Operator procedures and validation commands |
+| [Runtime policy](docs/runtime-policy.md) | Supported Docker runtime baseline |
+| [UI contribution guide](docs/ui-contribution.md) and [screen catalog](docs/ui-components/index.html) | UI patterns and the canonical synthetic screen reference |
+| Active files ending in `-spec.md` | Approved behavior for work that is not yet complete |
+| GitHub Issues and commit history | Historical planning, implementation evidence, and closed-ticket discussion |
+| Files under `superharry/skills/` | Runtime skill instructions, compatibility contracts, provenance, and licenses |
+
+Do not copy a current decision into another document. Link to the canonical source. When a specification is implemented, move its durable rules to architecture, an operational document, or the UI catalog, then remove the specification. Do not check in issue-by-issue validation reports as long-term product documentation.
 
 The Django recovery service can be started with Docker Compose using the [Docker and deployment runbook](docs/vm-runbook.md#start-the-django-recovery-service). The milestone document distinguishes current Docker checks from historical VM evidence and tracks remaining acceptance checks.
 
@@ -31,3 +45,5 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python -m ruff check --select F821,F822,F823 .
 ```
+
+After editing the screen catalog, run `python scripts/sync_ui_catalog.py`. Use `python scripts/sync_ui_catalog.py --check` to reject catalog drift.

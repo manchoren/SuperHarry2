@@ -14,7 +14,8 @@ AXE = Path(os.environ["UI_AXE_PATH"])
 catalog_html = CATALOG.read_text(encoding="utf-8")
 template_html = TEMPLATE.read_text(encoding="utf-8")
 expected_template = "{% load static %}\n" + catalog_html.replace(
-    'href="components.css"', 'href="{% static \'superharry/components.css\' %}"'
+    'href="../../superharry/static/superharry/components.css"',
+    'href="{% static \'superharry/components.css\' %}"',
 ).replace(
     'href="../../superharry/static/superharry/file-history.css"',
     'href="{% static \'superharry/file-history.css\' %}"',

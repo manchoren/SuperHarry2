@@ -8,6 +8,6 @@ Use the outline icon symbols from the shared icon sprite and give icon-only cont
 
 ## Extending
 
-When a screen needs a reusable pattern, add it to the shared stylesheet and show it in `docs/ui-components/index.html` in the same change. Include a synthetic example and copyable markup. The application catalog uses the same first-party stylesheet and is disabled unless `UI_COMPONENT_CATALOG_ENABLED=1` is explicitly configured for development or tests.
+When a screen needs a reusable pattern, add it to the shared stylesheet and show it in `docs/ui-components/index.html` in the same change. That file is the canonical catalog source and links directly to the application styles. Include a synthetic example and copyable markup, then run `python scripts/sync_ui_catalog.py` to regenerate the application template. Do not edit `superharry/templates/ui_component_catalog.html` directly. The generated application catalog is disabled unless `UI_COMPONENT_CATALOG_ENABLED=1` is explicitly configured for development or tests.
 
-Feature-specific styles may support interactions unique to that screen. Keep them scoped to the feature and use the shared color, type, spacing, and focus tokens. Check keyboard focus, reduced motion, themes, narrow layouts, and representative accessibility on the browser-facing interface.
+Feature-specific styles may support interactions unique to that screen. Keep them scoped to the feature and use the shared color, type, spacing, and focus tokens. Run `python scripts/sync_ui_catalog.py --check`, then check keyboard focus, reduced motion, themes, narrow layouts, and representative accessibility on the browser-facing interface.

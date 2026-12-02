@@ -1,6 +1,6 @@
 # Docker and deployment runbook
 
-The current working environment is Docker Desktop on Windows. Do not request or start the old VM for this project. Earlier VM results are historical and do not prove the current deployment; see [milestones](milestones.md#3-skills-and-bundled-execution) for current acceptance criteria.
+The current working environment is Docker Desktop on Windows. Do not request or start the old VM for this project. Earlier VM results are historical and do not prove the current deployment; see [milestones](milestones.md#3-skills-and-isolated-execution) for current acceptance criteria.
 
 ## Start the Django recovery service
 
@@ -77,6 +77,6 @@ The host skill worker applies the same [runtime policy](runtime-policy.md): cons
 1. Run the Docker test suite with its controlled gateway fixture.
 2. Against the selected deployment, sign in as a regular user and an administrator. Verify conversation persistence after restarting Django and change the default through Django admin. Confirm that the inference credential cannot call management endpoints.
 3. Run `docker exec <django-container> python -m tests.live_chat_smoke` against the provisioned deployment, substituting the actual Django container name. It signs in over HTTP using the mounted recovery secret and sends a synthetic prompt only when the chat shows the seeded OpenRouter free route. Exit status `0` means the streamed text appeared as the assistant reply in the reopened conversation. Exit status `2` records an unavailable route and a saved incomplete reply. Keep live completion pending in that case.
-4. Rerun provisioning after an administrator changes the default and verify that the configured route and persistent state survive. Run sandbox checks with isolated test data on the current Docker host and record results against the [milestone criteria](milestones.md#3-skills-and-bundled-execution).
+4. Rerun provisioning after an administrator changes the default and verify that the configured route and persistent state survive. Run sandbox checks with isolated test data on the current Docker host and record results against the [milestone criteria](milestones.md#3-skills-and-isolated-execution).
 
 See [milestones and acceptance](milestones.md) for the complete checks and [architecture](architecture.md) for role and credential boundaries.

@@ -8,7 +8,7 @@ The bundled document skills can read and create limited PDF, DOCX, and XLSX cont
 
 ## User outcome
 
-Users can explicitly ask the agent to convert selected office files to PDF or unprotected PDF files to DOCX. The agent invokes one repository-managed conversion skill with the selected file and supported options. Conversion is deterministic, bounded, isolated, and returns an owner-scoped downloadable artifact. Unsupported files and conversion failures produce a clear actionable message and a diagnostic ID without exposing tracebacks or document content. Conversion failures participate in the shared [Chat processing audit](chat-audit-spec.md), while this specification owns converter-specific error mappings. A protected PDF is rejected with guidance to create an unprotected copy outside SuperHarry2 and try again; the application never requests or accepts its password.
+Users can explicitly ask the agent to convert selected office files to PDF or, once implemented, unprotected PDF files to DOCX. The agent invokes one repository-managed conversion skill with the selected file and supported options. Conversion is deterministic, bounded, isolated, and returns an owner-scoped downloadable artifact. Unsupported files and conversion failures produce a clear actionable message without exposing tracebacks or document content. The approved [Chat processing audit](chat-audit-spec.md) is not yet implemented; after it is integrated, conversion failures will receive diagnostic IDs and sanitized, retention-bounded audit records. This specification owns converter-specific error mappings. A protected PDF is rejected with guidance to create an unprotected copy outside SuperHarry2 and try again; the application never requests or accepts its password.
 
 ## User stories
 
