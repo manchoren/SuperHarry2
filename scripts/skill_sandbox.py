@@ -78,7 +78,8 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
         command.insert(-1, "--tmpfs=/tmp:rw,nosuid,nodev,size=64m,mode=1777")
     try:
         outcome = _execute(command, payload, timeout, network_handler, browser_handler, package_handler, cancelled, artifact_handler,
-                           browser_handoff=request.get("browser_handoff") is True)
+                           browser_handoff=request.get("browser_handoff") is True,
+                           converter_runtime=converter_runtime)
     finally:
         cleanup_verified = remove_container(job_id)
     if not cleanup_verified:
@@ -86,7 +87,7 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
     return outcome
 
 
-def _execute(command, payload, timeout, network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None, *, browser_handoff=False):
+def _execute(command, payload, timeout, network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None, *, browser_handoff=False, converter_runtime=False):
     process = None
     results = []
     captured_artifacts = []
@@ -286,6 +287,9 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
             if (result.get("reason") in ("skill_reported_error", "input_limit_exceeded")
                     and isinstance(result.get("message"), str)):
                 failure["message"] = result["message"][:1000]
+            if (converter_runtime
+                    and result.get("error_code") in {"protected_pdf", "unsupported_operation"}):
+                failure["error_code"] = result["error_code"]
             if captured_artifacts and artifact_handler is None:
                 failure["artifacts"] = captured_artifacts
             return failure

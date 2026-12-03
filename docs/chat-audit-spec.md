@@ -41,21 +41,11 @@ Every chat submission and assistant attempt has a bounded processing record. Fai
    - malformed request: a stable validation-specific code;
    - cancellation, timeout, and interruption: their corresponding outcome-specific codes.
 10. The [file conversion specification](file-conversion-spec.md) owns converter-specific error codes and user guidance. This audit adopts those values as normalized metadata and governs where the diagnostic record is stored, displayed, retained, and redacted.
-11. While PDF-to-DOCX remains unimplemented, reject the operation as unsupported before input-specific PDF validation. The failure must be auditable as:
-
-   ```text
-   diagnostic_id: <opaque ID>
-   skill: convert
-   operation: pdf-to-docx
-   input_extension: pdf
-   outcome: validation_rejected
-   error_code: unsupported_operation
-   explanation: PDF-to-DOCX conversion is not implemented.
-   ```
+11. Do not reject a supported conversion operation before it reaches the fixed converter. Normalize converter-specific errors using the mappings owned by the [file conversion specification](file-conversion-spec.md). A genuinely unsupported operation uses `unsupported_operation`; a protected PDF uses `protected_pdf`.
 
 12. Return a failed submission's diagnostic ID and the mapped actionable explanation to the submitting user. The diagnostic ID is a lookup token, not authorization to view the detail.
 13. Do not replace a useful validation response with an internal diagnostic-only response. The existing user workflow remains intact while the normalized diagnostic metadata is added.
-14. Once PDF-to-DOCX is implemented, a protected PDF must be recorded as a `validation_rejected` failure with `error_code: protected_pdf` and sanitized local-unprotecting guidance. Until then, the operation-level `unsupported_operation` mapping in requirement 11 takes precedence. In either phase, the record must not contain a password, and the application must never request or accept one.
+14. A protected PDF must be recorded as a `validation_rejected` failure with `error_code: protected_pdf` and the mapped guidance: `The PDF is protected. Create an unprotected copy in a trusted local application and try again.` The record must not contain a password or original filename, and the application must never request or accept a password.
 15. Finalization, restart recovery, cancellation, account deactivation, and cleanup paths must record an appropriate terminal outcome when they end an attempt. A completed audit write must not depend on later conversation content remaining present.
 
 ### Sanitized metadata
@@ -105,8 +95,8 @@ The audit storage and privacy boundary must remain separate from conversation di
 - Every admitted, rejected, repeated, retried, scheduled, interrupted, cancelled, timed-out, gateway-failed, skill-failed, and successful attempt produces a terminal audit record, with a unique diagnostic ID and the applicable identifiers.
 - Local validation can write an audit record without a conversation or message existing.
 - The seven terminal outcomes and explicit normalized error mappings are covered by focused tests.
-- Until PDF-to-DOCX is implemented, the unsupported case produces the requested `convert`, `pdf-to-docx`, `pdf`, `validation_rejected`, `unsupported_operation` metadata and a sanitized explanation; after implementation, this case is replaced by tests for a genuinely unsupported operation.
-- Before PDF-to-DOCX implementation, a protected PDF submitted to that operation follows the required `unsupported_operation` result because operation validation precedes input validation. After implementation, a protected PDF produces `protected_pdf`, retains no password or filename, and returns the same diagnostic ID with actionable local-unprotecting guidance.
+- Supported text and scanned PDF-to-DOCX requests reach the fixed converter and produce terminal success audits. A protected PDF produces `validation_rejected` with `protected_pdf`, retains no password or filename, and returns the same diagnostic ID with the mapped local-unprotecting guidance.
+- A genuinely unsupported conversion operation uses the normalized `unsupported_operation` mapping and does not expose worker payloads or raw exception text.
 - Audit records contain none of the excluded prompt, reply, filename, payload, argument, credential, path, SQL, traceback, header, or provider-body data, including through malicious or malformed exception text.
 - The selected-input list stores bounded IDs, kinds, count, and safe extensions only.
 - Regular users cannot access Chat audit, including direct list/detail URLs. Delegated Administrators cannot find or open privileged-owner records, while superusers can.

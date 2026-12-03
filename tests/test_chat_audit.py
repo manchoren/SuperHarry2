@@ -24,7 +24,7 @@ class ChatProcessingAuditRecordingTests(TestCase):
             outcome="validation_rejected",
             selected_skill="convert",
             operation="pdf-to-docx",
-            error_code="unsupported_operation",
+            error_code="protected_pdf",
             selected_inputs=[{"id": 7, "kind": "upload", "extension": "PDF"}],
         )
 
@@ -35,10 +35,10 @@ class ChatProcessingAuditRecordingTests(TestCase):
         self.assertEqual(persisted.outcome, "validation_rejected")
         self.assertEqual(persisted.selected_skill, "convert")
         self.assertEqual(persisted.operation, "pdf-to-docx")
-        self.assertEqual(persisted.error_code, "unsupported_operation")
+        self.assertEqual(persisted.error_code, "protected_pdf")
         self.assertEqual(
             persisted.explanation,
-            "PDF-to-DOCX conversion is not implemented.",
+            "The PDF is protected. Create an unprotected copy in a trusted local application and try again.",
         )
         self.assertEqual(
             persisted.selected_inputs,
@@ -113,6 +113,11 @@ class ChatProcessingAuditRecordingTests(TestCase):
                 "validation_rejected",
                 "malformed_request",
                 "The chat request is invalid.",
+            ),
+            (
+                "validation_rejected",
+                "protected_pdf",
+                "The PDF is protected. Create an unprotected copy in a trusted local application and try again.",
             ),
             (
                 "gateway_failure",

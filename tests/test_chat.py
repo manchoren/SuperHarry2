@@ -271,7 +271,7 @@ class ChatTests(TestCase):
             selected.refresh_from_db()
             self.assertEqual(bytes(selected.payload), original)
 
-    def test_unsupported_pdf_to_docx_fails_before_worker_with_safe_diagnostic(self):
+    def test_protected_pdf_to_docx_returns_mapped_diagnostic(self):
         from superharry.models import ChatInput, ChatProcessingAudit, Conversation, Message
 
         conversation = Conversation.objects.create(owner=self.user, title="PDF conversion")
@@ -281,7 +281,7 @@ class ChatTests(TestCase):
             message=prompt,
             name="private-source.pdf",
             media_type="application/pdf",
-            payload=b"synthetic PDF bytes",
+            payload=b"synthetic encrypted PDF fixture",
         )
         request = {
             "name": "convert",
@@ -293,8 +293,20 @@ class ChatTests(TestCase):
         }}]}}]}
         self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
 
-        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
-            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Convert this PDF to DOCX"})
+        protected_outcome = {
+            "status": "failed",
+            "stage": "execution",
+            "reason": "skill_reported_error",
+            "error_code": "protected_pdf",
+        }
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value=protected_outcome):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Convert this PDF to DOCX"},
+            )
             events = [json.loads(chunk) for chunk in response.streaming_content]
 
         audit = ChatProcessingAudit.objects.get()
@@ -303,13 +315,64 @@ class ChatTests(TestCase):
         self.assertEqual(audit.selected_inputs, [{"id": selected.pk, "kind": "input", "extension": "pdf"}])
         self.assertEqual(
             (audit.outcome, audit.error_code, events),
-            (ChatProcessingAudit.Outcome.VALIDATION_REJECTED, "unsupported_operation", events),
+            (ChatProcessingAudit.Outcome.VALIDATION_REJECTED, "protected_pdf", events),
         )
-        self.assertEqual(audit.error_code, "unsupported_operation")
-        self.assertEqual(audit.explanation, "PDF-to-DOCX conversion is not implemented.")
+        self.assertEqual(
+            audit.explanation,
+            "The PDF is protected. Create an unprotected copy in a trusted local application and try again.",
+        )
         self.assertEqual(events[-1]["diagnostic_id"], str(audit.diagnostic_id))
         self.assertFalse(audit.assistant_attempt.content.find("private-source.pdf") >= 0)
+        self.assertNotIn("synthetic encrypted PDF fixture", audit.assistant_attempt.content)
         self.assertIn(f"Diagnostic ID: {audit.diagnostic_id}", audit.assistant_attempt.content)
+
+    def test_pdf_to_docx_reaches_converter_and_audits_success(self):
+        from superharry.models import ChatInput, ChatProcessingAudit, Conversation, Message, SkillOutbox
+
+        conversation = Conversation.objects.create(owner=self.user, title="PDF conversion success")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Private PDF prompt")
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="private-source.pdf",
+            media_type="application/pdf",
+            payload=b"synthetic PDF fixture",
+        )
+        request = {
+            "name": "convert",
+            "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"filename": "converted.docx"}}),
+            "input_ids": [selected.pk],
+        }
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill", "arguments": json.dumps(request),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "The PDF was converted."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        success_outcome = {"status": "complete", "output": "Created converted.docx."}
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value=success_outcome):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Convert the PDF to DOCX"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        audit = ChatProcessingAudit.objects.get()
+        payload = SkillOutbox.objects.get().payload
+        self.assertEqual(payload["runtime"], "office-converter")
+        self.assertEqual(audit.selected_skill, "convert")
+        self.assertEqual(audit.operation, "pdf-to-docx")
+        self.assertEqual(audit.selected_inputs, [{"id": selected.pk, "kind": "input", "extension": "pdf"}])
+        self.assertEqual(audit.state, ChatProcessingAudit.State.TERMINAL)
+        self.assertEqual(audit.outcome, ChatProcessingAudit.Outcome.SUCCESS)
+        self.assertNotIn("private-source.pdf", audit.explanation)
+        self.assertEqual(events[-1], {"done": True})
     def test_skill_cannot_select_file_from_another_conversation(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
         skill = VmSkill.objects.create(owner=self.user, name='file-reader', purpose='Read files', instructions='Read', files={'main.py': 'print(input())'})

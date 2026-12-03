@@ -480,6 +480,10 @@ def main():
                 result = {"status": "complete", "output": structured["message"]}
             else:
                 result = {"status": "failed", "stage": "execution", "reason": "skill_reported_error", "message": structured["message"][:1000]}
+                if request.get("runtime") == "office-converter" and structured.get("error_code") in {
+                    "protected_pdf", "unsupported_operation",
+                }:
+                    result["error_code"] = structured["error_code"]
         elif request.get("output_protocol", "text") == "text":
             result = {"status": "complete", "output": output}
         else:

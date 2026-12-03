@@ -32,7 +32,7 @@ The current working environment is Docker Desktop on Windows. Record controlled 
 
 ### 4B. PDF to DOCX
 
-- Once implemented, the agent can invoke the same fixed converter for unprotected PDF to DOCX. Scanned PDFs produce a DOCX with an image of every page; this does not perform OCR.
+- The agent can invoke the same fixed converter for unprotected PDF to DOCX. Text PDFs use the pinned text converter; scanned or mixed PDFs produce a DOCX with an image of every page. This does not perform OCR.
 - Protected PDFs are rejected. The failure does not request or accept a password and tells authorized users to create an unprotected copy in a trusted local application before retrying; users without authorization are directed to the document owner.
 - Synthetic-file checks cover conversion behavior, mixed and all-scanned PDFs, protected-PDF rejection and guidance, ownership, artifacts/downloads, password absence, worker isolation, limits, and cleanup. Record local, Docker, deployment, and production evidence separately.
 - Conversion failures participate in the shared Chat processing audit: user-visible failures provide a diagnostic ID, and sanitized records are visible only to administrators and expire after 30 days.

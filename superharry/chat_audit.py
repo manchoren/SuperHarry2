@@ -11,14 +11,11 @@ from superharry.models import ChatAuditAccess, ChatProcessingAudit
 ERROR_MAPPINGS = {
     "unsupported_operation": (
         "validation_rejected",
-        "PDF-to-DOCX conversion is not implemented.",
+        "The requested conversion operation is not supported.",
     ),
     "protected_pdf": (
         "validation_rejected",
-        (
-            "Open the PDF in a trusted local application and export an unrestricted "
-            "copy if you are authorized; otherwise ask the document owner."
-        ),
+        "The PDF is protected. Create an unprotected copy in a trusted local application and try again.",
     ),
     "skill_unavailable": (
         "validation_rejected",

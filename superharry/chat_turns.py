@@ -507,26 +507,23 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                                 conversion_request = json.loads(args["input"])
                                             except (ValueError, TypeError):
                                                 conversion_request = {}
-                                            if (
-                                                isinstance(conversion_request, dict)
-                                                and conversion_request.get("operation") == "pdf-to-docx"
-                                                and selected_files[0].name.lower().endswith(".pdf")
-                                            ):
-                                                update_processing_metadata(
-                                                    submission,
-                                                    selected_skill="convert",
-                                                    operation="pdf-to-docx",
-                                                    selected_inputs=[{
-                                                        "id": selected_files[0].pk,
-                                                        "kind": "artifact" if isinstance(selected_files[0], SkillArtifact) else "input",
-                                                        "extension": selected_files[0].name,
-                                                    }],
-                                                )
-                                                forced_audit_error_code = "unsupported_operation"
-                                                failed = True
-                                                failure_kind = "skill"
-                                                error = ERROR_MAPPINGS[forced_audit_error_code][1]
-                                                break
+                                            operation = (
+                                                conversion_request.get("operation", "")
+                                                if isinstance(conversion_request, dict)
+                                                else ""
+                                            )
+                                            if operation not in {"office-to-pdf", "pdf-to-docx"}:
+                                                operation = ""
+                                            update_processing_metadata(
+                                                submission,
+                                                selected_skill="convert",
+                                                operation=operation,
+                                                selected_inputs=[{
+                                                    "id": item.pk,
+                                                    "kind": "artifact" if isinstance(item, SkillArtifact) else "input",
+                                                    "extension": item.name,
+                                                } for item in selected_files],
+                                            )
                                             payload = {
                                                 "runtime": "office-converter",
                                                 "operation": "run",
@@ -596,7 +593,11 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     if outcome is not None and outcome.get("status") != "complete":
                                         failed = True
                                         failure_kind = "skill"
-                                        if outcome.get("status") == "timeout":
+                                        normalized_error = outcome.get("error_code")
+                                        if normalized_error in {"protected_pdf", "unsupported_operation"}:
+                                            forced_audit_error_code = normalized_error
+                                            error = ERROR_MAPPINGS[normalized_error][1]
+                                        elif outcome.get("status") == "timeout":
                                             timed_out = True
                                             error = ERROR_MAPPINGS["timeout"][1]
                                         else:

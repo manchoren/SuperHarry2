@@ -17,7 +17,7 @@ from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
 from openpyxl import Workbook
 from pptx import Presentation
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Table
@@ -215,6 +215,28 @@ class OfficeConversionDockerTests(unittest.TestCase):
         self.assertEqual(outcome["reason"], "skill_reported_error")
         self.assertIn("malformed or unsupported", outcome["message"])
         self.assertEqual(outcome.get("artifacts", []), [])
+
+    def test_protected_pdf_error_code_survives_the_isolated_worker_boundary(self):
+        source = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=612, height=792)
+        writer.encrypt("synthetic-password")
+        writer.write(source)
+
+        outcome = self.invoke(
+            {"operation": "pdf-to-docx", "parameters": {"filename": "protected.docx"}},
+            name="private-source.pdf",
+            data=source.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "failed", outcome)
+        self.assertEqual(outcome.get("error_code"), "protected_pdf", outcome)
+        self.assertIn(
+            "Create an unprotected copy in a trusted local application",
+            outcome.get("message", ""),
+        )
+        self.assertNotIn("synthetic-password", json.dumps(outcome))
+        self.assertNotIn("private-source.pdf", json.dumps(outcome))
 
     def test_converts_an_all_scanned_pdf_to_page_images(self):
         source = BytesIO()
