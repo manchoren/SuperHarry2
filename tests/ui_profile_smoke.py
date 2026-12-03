@@ -53,6 +53,26 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             )
             assert profile_heading.is_visible()
             assert password_heading.is_visible()
+            username_field = page.get_by_label("Username")
+            assert username_field.get_attribute("readonly") is not None
+            assert username_field.input_value() == "profile-user"
+            page.get_by_label("First name").fill("Profile")
+            page.get_by_label("Last name").fill("User")
+            page.get_by_label("Email").fill("profile@example.com")
+            page.get_by_role("button", name="Save profile").click()
+            assert page.get_by_role("status").inner_text() == "Profile updated."
+            page.reload()
+            assert page.get_by_label("First name").input_value() == "Profile"
+            assert page.get_by_label("Last name").input_value() == "User"
+            assert page.get_by_label("Email").input_value() == "profile@example.com"
+            page.get_by_label("First name").fill("Submitted")
+            page.get_by_label("Last name").fill("Unpersisted")
+            page.get_by_label("Email").fill("invalid-email")
+            page.get_by_role("button", name="Save profile").click()
+            assert page.get_by_role("alert").inner_text().strip() == "Enter a valid email address."
+            assert page.get_by_label("First name").input_value() == "Submitted"
+            assert page.get_by_label("Last name").input_value() == "Unpersisted"
+            assert page.get_by_label("Email").input_value() == "invalid-email"
             page.emulate_media(reduced_motion="reduce", color_scheme="light")
             page.add_script_tag(path=str(AXE_PATH))
             assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
@@ -99,6 +119,11 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
                     )
                     assert not violations, (theme_name, width, "axe", violations)
             page.set_viewport_size({"width": 1440, "height": 900})
+            artifact_dir = os.environ.get("PW_ARTIFACT_DIR")
+            if artifact_dir:
+                screenshot_dir = Path(artifact_dir)
+                screenshot_dir.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(screenshot_dir / "issue-164-profile-desktop.png"), full_page=True)
             page.locator("#avatar").focus()
             page.keyboard.press("Tab")
             assert page.get_by_role("button", name="Update image").evaluate(
@@ -167,6 +192,8 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             password_box = password_heading.bounding_box()
             assert profile_box and password_box and password_box["y"] > profile_box["y"]
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            if artifact_dir:
+                page.screenshot(path=str(screenshot_dir / "issue-164-profile-mobile.png"), full_page=True)
             page.get_by_role("button", name="Remove image").click()
             assert page.locator(".sidebar-footer .avatar-initial").is_visible()
             password_fields[0].fill("wrong-password")
