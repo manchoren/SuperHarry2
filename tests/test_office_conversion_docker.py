@@ -216,6 +216,53 @@ class OfficeConversionDockerTests(unittest.TestCase):
         self.assertIn("malformed or unsupported", outcome["message"])
         self.assertEqual(outcome.get("artifacts", []), [])
 
+    def test_converts_an_all_scanned_pdf_to_page_images(self):
+        source = BytesIO()
+        pdf = canvas.Canvas(source)
+        pdf.drawString(72, 720, "")
+        pdf.showPage()
+        pdf.drawString(72, 720, "")
+        pdf.showPage()
+        pdf.save()
+        original = source.getvalue()
+
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"filename": "scanned.docx", "dpi": 72},
+            },
+            name="scanned.pdf",
+            data=original,
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        content = base64.b64decode(outcome["artifacts"][0]["data"])
+        document = Document(BytesIO(content))
+        self.assertEqual(len(document.inline_shapes), 2)
+        self.assertEqual(original, source.getvalue())
+
+    def test_mixed_pdf_renders_every_page_in_source_order(self):
+        source = BytesIO()
+        pdf = canvas.Canvas(source)
+        pdf.drawString(72, 720, "Selectable text page")
+        pdf.showPage()
+        pdf.showPage()
+        pdf.save()
+
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"filename": "mixed.docx", "dpi": 72},
+            },
+            name="mixed.pdf",
+            data=source.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        content = base64.b64decode(outcome["artifacts"][0]["data"])
+        document = Document(BytesIO(content))
+        self.assertEqual(len(document.inline_shapes), 2)
+
     def test_converts_every_supported_office_format_and_preserves_content(self):
         for suffix in (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"):
             with self.subTest(suffix=suffix):

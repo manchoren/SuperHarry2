@@ -55,6 +55,9 @@ not exposed.
 characters. `dpi` is an integer from 72 through 300 and defaults to 150.
 Unknown parameters, wrong types, and out-of-range values are rejected. Protected,
 malformed, unsupported, and over-limit PDFs use stable sanitized error codes.
+When a PDF contains any page without sufficient selectable text, every source
+page is rendered as an image in the DOCX at the bounded DPI. This path does not
+perform OCR and does not add editable text from scanned pages.
 
 ## Runtime boundary
 

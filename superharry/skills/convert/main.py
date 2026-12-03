@@ -138,6 +138,56 @@ def convert_text_pdf_to_docx(source, target):
         raise ValueError("The text PDF conversion produced a malformed DOCX.")
 
 
+def convert_scanned_pdf_to_docx(source, target, dpi):
+    try:
+        import fitz
+        from docx import Document
+        document = fitz.open(str(source))
+        page_count = len(document)
+        if page_count > MAX_OUTPUT_PAGES:
+            document.close()
+            raise ValueError("The PDF exceeds the 200-page limit.")
+        output = Document()
+        scale = dpi / 72
+        for index, page in enumerate(document):
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+            if pixmap.width > 3508 or pixmap.height > 4961:
+                pixmap = None
+                document.close()
+                output = None
+                raise ValueError("A rendered PDF page exceeds the image dimension limit.")
+            image_path = Path(os.environ["CONVERTER_TMPDIR"]) / f"page-{index + 1}.png"
+            pixmap.save(str(image_path), output="png")
+            if image_path.stat().st_size > 2 * 1024 * 1024:
+                pixmap = None
+                document.close()
+                image_path.unlink(missing_ok=True)
+                raise ValueError("A rendered PDF page exceeds the 2 MiB image limit.")
+            output.add_picture(str(image_path))
+            if index + 1 < len(document):
+                output.add_page_break()
+            image_path.unlink(missing_ok=True)
+        document.close()
+        output.save(str(target))
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("The PDF could not be converted to a page-image DOCX.")
+    if not target.is_file():
+        raise ValueError("The scanned PDF conversion produced no DOCX.")
+    if target.stat().st_size > 8 * 1024 * 1024:
+        target.unlink(missing_ok=True)
+        raise ValueError("The generated DOCX exceeds the 8 MiB output limit.")
+    try:
+        with zipfile.ZipFile(target) as archive:
+            names = archive.namelist()
+            if "word/document.xml" not in names:
+                raise ValueError("The scanned PDF conversion produced a malformed DOCX.")
+    except (zipfile.BadZipFile, KeyError):
+        target.unlink(missing_ok=True)
+        raise ValueError("The scanned PDF conversion produced a malformed DOCX.")
+
+
 def output_name(request, source_name):
     parameters = request.get("parameters", {})
     if not isinstance(parameters, dict) or set(parameters) - {"filename"}:
@@ -192,10 +242,12 @@ def main():
                 "_message": validation_error["message"],
             }
         classification = classify_pdf_file(source)
-        if classification["conversion"] != "text":
-            raise UnsupportedOperationError("The PDF requires scanned-page conversion.")
+        parameters = validate_pdf_parameters(request.get("parameters"))
         target = Path(os.environ["SKILL_OUTPUT_DIR"]) / pdf_output_name(request, name)
-        convert_text_pdf_to_docx(source, target)
+        if classification["conversion"] == "text":
+            convert_text_pdf_to_docx(source, target)
+        else:
+            convert_scanned_pdf_to_docx(source, target, parameters["dpi"])
         return f"Created {target.name}."
     if operation != "office-to-pdf":
         raise ValueError("Unsupported conversion operation. Use office-to-pdf.")
