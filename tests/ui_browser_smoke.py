@@ -53,11 +53,12 @@ class Gateway(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         self.wfile.write(
-            b'data: {"choices":[{"delta":{"content":"Browser streamed "}}]}\n\n'
+            b'data: {"choices":[{"delta":{"reasoning":"Synthetic reasoning fragment. "}}]}\n\n'
         )
         self.wfile.flush()
         time.sleep(3)
         self.wfile.write(
+            b'data: {"choices":[{"delta":{"content":"Browser streamed "}}]}\n\n'
             b'data: {"choices":[{"delta":{"content":"response"}}]}\n\ndata: [DONE]\n\n'
         )
         self.wfile.flush()
@@ -419,11 +420,32 @@ with sync_playwright() as p:
     page.locator("#chat-status").get_by_text("Waiting", exact=False).wait_for(
         timeout=10000
     )
-    page.locator("#messages").get_by_text("Browser streamed", exact=False).wait_for(
+    reasoning = page.locator("details.temporary-reasoning")
+    reasoning.wait_for(state="attached", timeout=10000)
+    assert reasoning.evaluate("element => element.open")
+    assert reasoning.locator("summary").inner_text() == "Reasoning"
+    reasoning_screenshot_dir = os.environ.get("UI_REASONING_SCREENSHOT_DIR")
+    if reasoning_screenshot_dir:
+        Path(reasoning_screenshot_dir).mkdir(parents=True, exist_ok=True)
+        for screenshot_mode in ("light", "dark"):
+            choose_theme(page, screenshot_mode)
+            page.screenshot(
+                path=str(Path(reasoning_screenshot_dir) / f"reasoning-{screenshot_mode}.png"),
+                full_page=True,
+            )
+    page.locator("#chat-status").get_by_text("Receiving", exact=False).wait_for(
         timeout=10000
     )
-    assert "Receiving" in page.locator("#chat-status").inner_text()
+    page.locator("#messages").get_by_text("Browser streamed", exact=False).wait_for(
+        timeout=30000
+    )
     page.get_by_text("Browser streamed response").wait_for(timeout=10000)
+    assert not reasoning.evaluate("element => element.open")
+    reasoning.locator("summary").click()
+    assert reasoning.evaluate("element => element.open")
+    reasoning.locator("summary").focus()
+    page.keyboard.press("Enter")
+    assert not reasoning.evaluate("element => element.open")
     page.wait_for_url("**/chat/%s/" % conversation.pk)
     assert page.get_by_text("Browser streamed response").is_visible()
     page.goto("http://127.0.0.1:18765/")
@@ -502,9 +524,8 @@ with sync_playwright() as p:
         timeout=10000
     )
     page.locator("#messages").get_by_text("Browser streamed", exact=False).wait_for(
-        timeout=10000
+        timeout=30000
     )
-    assert "Receiving" in page.locator("#chat-status").inner_text()
     page.get_by_text("Browser streamed response").wait_for(timeout=10000)
     page.wait_for_url("**/chat/*/")
     model_disclosure = page.locator("#composer details.model-controls")

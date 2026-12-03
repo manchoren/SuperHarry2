@@ -394,6 +394,12 @@ async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   let reasoningPanel;
+  let answerArrived = false;
+  let manualState = null;
+  const collapseReasoning = () => {
+    if (manualState === "open") return;
+    if (reasoningPanel) reasoningPanel.open = false;
+  };
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -406,17 +412,29 @@ async function readReply(body, output) {
           const diagnostic = event.diagnostic_id ? ` Diagnostic ID: ${event.diagnostic_id}.` : "";
           throw new Error(event.error + diagnostic);
         }
-        if (event.done) return;
+        if (event.done) {
+          if (!answerArrived) collapseReasoning();
+          return;
+        }
         if (event.reasoning) {
           if (!reasoningPanel) {
             reasoningPanel = document.createElement("details");
-            reasoningPanel.className = "temporary-reasoning";
+            reasoningPanel.className = "temporary-reasoning sh-reasoning-disclosure";
             reasoningPanel.open = true;
             const summary = document.createElement("summary");
-            summary.textContent = "Reasoning (temporary)";
+            summary.textContent = "Reasoning";
             const content = document.createElement("p");
             reasoningPanel.append(summary, content);
             output.parentElement?.before(reasoningPanel);
+            const toggleManualState = () => {
+              manualState = reasoningPanel.open ? "open" : "closed";
+            };
+            summary.addEventListener("click", toggleManualState);
+            summary.addEventListener("keydown", (keyboardEvent) => {
+              if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
+                manualState = reasoningPanel.open ? "closed" : "open";
+              }
+            });
           }
           reasoningPanel.lastElementChild.append(document.createTextNode(event.reasoning));
           continue;
@@ -435,17 +453,43 @@ async function readReply(body, output) {
           history.append(notice);
           continue;
         }
-        output.append(document.createTextNode(event.text));
+        if (typeof event.text === "string") {
+          if (event.text.trim()) {
+            answerArrived = true;
+            collapseReasoning();
+          }
+          output.append(document.createTextNode(event.text));
+        }
       }
     }
   } finally {
     await reader.cancel();
-    reasoningPanel?.remove();
+    if (!answerArrived) collapseReasoning();
   }
 }
 
 const chatForms = [composer, ...document.querySelectorAll(".chat-retry")];
 const chatButtons = chatForms.map((form) => form.querySelector("button"));
+
+function continueWithFirstConversation(location) {
+  if (!location) return;
+  window.history.replaceState({}, "", location);
+  composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
+  const memoryChoice = composer.querySelector('input[name="memory_enabled"][type="checkbox"]');
+  if (memoryChoice) {
+    const enabled = memoryChoice.checked;
+    const memoryWrap = memoryChoice.closest(".memory-toggle-wrap");
+    if (memoryWrap) {
+      const state = document.createElement("p");
+      state.className = "conversation-memory-state";
+      state.setAttribute("role", "status");
+      state.setAttribute("aria-label", `Saved memory is ${enabled ? "on" : "off"}`);
+      state.setAttribute("title", `Saved memory is ${enabled ? "on" : "off"}`);
+      state.innerHTML = `Saved memory <strong>${enabled ? "On" : "Off"}</strong>`;
+      memoryWrap.replaceWith(state);
+    }
+  }
+}
 
 async function submitChat(event) {
   event.preventDefault();
@@ -479,7 +523,7 @@ async function submitChat(event) {
     }
     const location = response.headers.get("Location");
     if (response.status === 204 && location) {
-      window.location.assign(location);
+      if (firstMessage) continueWithFirstConversation(location);
       return;
     }
     if (!response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
@@ -496,14 +540,15 @@ async function submitChat(event) {
       await readReply(response.body, output);
     } catch (error) {
       if (firstMessage && location) {
-        window.location.assign(location);
-        return;
+        continueWithFirstConversation(location);
+        throw error;
       }
       throw error;
     }
     if (location) {
-      window.location.assign(location);
-      return;
+      if (firstMessage) {
+        continueWithFirstConversation(location);
+      }
     }
     statusMessage.textContent = "Reply complete.";
     input.readOnly = false;
@@ -512,7 +557,9 @@ async function submitChat(event) {
     statusMessage.textContent = error.message;
     const recoveryLocation = response?.headers?.get("Location");
     if (firstMessage && recoveryLocation) {
-      window.location.assign(recoveryLocation);
+      continueWithFirstConversation(recoveryLocation);
+      input.readOnly = false;
+      chatButtons.forEach((button) => { button.disabled = false; });
       return;
     }
     if (!response?.ok || !recoveryLocation || !firstMessage) {

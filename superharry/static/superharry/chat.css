@@ -252,6 +252,10 @@ pre { overflow-x: auto; }
 .chat-attachment-image, .chat-attachment-video { display: block; max-width: min(100%, 48rem); max-height: 32rem; height: auto; border-radius: .5rem; }
 .chat-attachment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
 .chat-attachment-actions :focus-visible { outline: 3px solid var(--focus, #2563eb); outline-offset: 2px; }
+.chat-page .temporary-reasoning { margin: .25rem 0 .75rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); color: var(--text); }
+.chat-page .temporary-reasoning summary { color: var(--text); font-size: .875rem; font-weight: 650; cursor: pointer; }
+.chat-page .temporary-reasoning summary:focus-visible { outline: 3px solid var(--focus, #2563eb); outline-offset: 2px; border-radius: .35rem; }
+.chat-page .temporary-reasoning p { color: var(--text); font-size: .875rem; line-height: 1.55; }
 @media (max-width: 50rem) {
   .app-shell, .app-shell.sidebar-closed, .chat-page:has(.file-preview:not([hidden])), .chat-page.sidebar-closed:has(.file-preview:not([hidden])) { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); }
   .sidebar { display: flex; position: fixed; z-index: 4; left: 3.75rem; top: 0; width: min(17rem, calc(100vw - 3.75rem)); height: 100vh; max-height: none; border-right: 1px solid var(--line); box-shadow: var(--shadow); }
