@@ -207,3 +207,28 @@ class ChatProcessingAuditRecordingTests(TestCase):
         self.assertEqual(audit.owner_username, "chat-audit-removed-owner")
         self.assertTrue(audit.owner_is_privileged)
 
+    def test_conversation_deletion_preserves_unexpired_sanitized_metadata(self):
+        owner = get_user_model().objects.create_user(username="chat-audit-conversation-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Private title")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="PRIVATE PROMPT")
+        reply = conversation.messages.create(
+            role=Message.Role.ASSISTANT, prompt=prompt, content="PRIVATE REPLY"
+        )
+        audit = record(
+            owner=owner,
+            conversation=conversation,
+            prompt_message=prompt,
+            assistant_attempt=reply,
+            stage="finalization",
+            outcome="success",
+        )
+
+        conversation.delete()
+
+        audit.refresh_from_db()
+        self.assertIsNone(audit.conversation_id)
+        self.assertIsNone(audit.prompt_message_id)
+        self.assertIsNone(audit.assistant_attempt_id)
+        self.assertEqual(audit.owner_username, "chat-audit-conversation-owner")
+        self.assertNotIn("PRIVATE PROMPT", str(audit.selected_inputs))
+        self.assertNotIn("PRIVATE REPLY", str(audit.selected_inputs))

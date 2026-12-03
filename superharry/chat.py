@@ -28,7 +28,8 @@ from .gateway_worker import read_gateway_stream
 from .compaction import compact_conversation, context_messages, context_token_limit, estimate_tokens
 from .soul import guidance
 from .memories import relevant_memory_excerpts
-from .models import ChatInput, ChatLimits, ChatRoute, ChatSubmission, Conversation, ConversationEvent, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
+from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
+from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
 from .text_skills import text_skill
@@ -745,7 +746,14 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
             if event is None:
                 yield None
             elif isinstance(event, ChatTurnOutcome):
-                yield json.dumps({"error": event.error} if event.status in ("failed", "interrupted") or event.error else {"done": True}) + "\n"
+                audit = ChatProcessingAudit.objects.filter(submission=submission).order_by("-created_at", "-pk").first()
+                if event.status in ("failed", "interrupted", "cancelled", "timeout"):
+                    yield json.dumps({
+                        "error": audit.explanation if audit and audit.explanation else event.error,
+                        "diagnostic_id": str(audit.diagnostic_id) if audit else "",
+                    }) + "\n"
+                else:
+                    yield json.dumps({"done": True}) + "\n"
             else:
                 yield json.dumps(event) + "\n"
 
@@ -762,26 +770,97 @@ def reply_response(submission, route_id, max_response_characters, skill, selecte
 
 def start_submission(request, identity, create_reply, prompt_text, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none"):
     route_id = route_id or ChatRoute.active_id()
-    if not all((settings.OMNIROUTE_URL, settings.OMNIROUTE_API_KEY, route_id)):
-        return JsonResponse({"error": "The model gateway is not configured."}, status=503)
     provided_key = request.POST.get("submission_id") or request.headers.get("Idempotency-Key")
     try:
-        key = UUID(provided_key) if provided_key else uuid4()
+        request_key = UUID(provided_key) if provided_key else uuid4()
     except ValueError:
-        return JsonResponse({"error": "Invalid submission ID."}, status=400)
+        request_key = None
+    audit = record_chat_audit(
+        owner=request.user,
+        stage="admission",
+        outcome="success",
+        selected_model=route_id or "",
+        selected_skill=(selected_skill or {}).get("name", ""),
+        request_key=request_key,
+    )
+    if provided_key and request_key is None:
+        return _reject_chat_submission(audit, "validation", "malformed_request", status=400, message="Invalid submission ID.")
+    if not all((settings.OMNIROUTE_URL, settings.OMNIROUTE_API_KEY, route_id)):
+        return _reject_chat_submission(audit, "gateway_failure", "gateway_failure", status=503)
+    key = request_key or uuid4()
     try:
         skill = text_skill(prompt_text)
     except ValueError as failure:
-        return JsonResponse({"error": str(failure)}, status=400)
+        return _reject_chat_submission(audit, "validation", "malformed_request", status=400, message=str(failure))
     fingerprint = sha256(json.dumps(identity).encode()).hexdigest()
     try:
         submission, response_limit = admit(request.user, key, fingerprint, create_reply)
     except AdmissionDenied as failure:
-        return JsonResponse({"error": str(failure)}, status=failure.status)
-    if response_limit is None:
+        error_code = {
+            403: "account_inactive",
+            409: "submission_conflict",
+            429: "daily_limit",
+        }.get(failure.status, "malformed_request")
+        return _reject_chat_submission(audit, "admission", error_code, status=failure.status, message=str(failure))
+    audit.submission = submission
+    audit.conversation = submission.reply.conversation
+    audit.prompt_message = submission.reply.prompt
+    audit.assistant_attempt = submission.reply
+    if request_key and ChatProcessingAudit.objects.filter(
+        submission=submission,
+        request_key=request_key,
+        pk__lt=audit.pk,
+    ).exists():
+        audit.outcome = ChatProcessingAudit.Outcome.SUCCESS
+        audit.error_code = ""
+        audit.explanation = ""
+        audit.terminal_at = timezone.now()
+        audit.state = ChatProcessingAudit.State.TERMINAL
+        audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "outcome", "error_code", "explanation", "terminal_at", "state", "updated_at"))
         location = reverse("chat-history", args=(submission.reply.conversation_id,))
         return HttpResponse(status=204, headers={"Location": location})
+    if response_limit is None:
+        audit.stage = "finalization"
+        audit.outcome = "success"
+        audit.terminal_at = timezone.now()
+        audit.state = ChatProcessingAudit.State.TERMINAL
+        audit.save(update_fields=("submission", "stage", "outcome", "terminal_at", "state", "updated_at"))
+        location = reverse("chat-history", args=(submission.reply.conversation_id,))
+        return HttpResponse(status=204, headers={"Location": location})
+    audit.stage = "model_gateway"
+    audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "stage", "updated_at"))
     return reply_response(submission, route_id, response_limit, skill, selected_skill, skill_mentions, reasoning_effort)
+
+
+def _reject_chat_submission(audit, stage, error_code, *, status=400, message=None):
+    from .chat_audit import ERROR_MAPPINGS
+
+    outcome, explanation = ERROR_MAPPINGS[error_code]
+    audit.stage = stage
+    audit.outcome = outcome
+    audit.error_code = error_code
+    audit.explanation = explanation
+    audit.terminal_at = timezone.now()
+    audit.state = ChatProcessingAudit.State.TERMINAL
+    audit.save(update_fields=("stage", "outcome", "error_code", "explanation", "terminal_at", "state", "updated_at"))
+    return JsonResponse({"error": message or explanation, "diagnostic_id": str(audit.diagnostic_id)}, status=status)
+
+
+def _record_early_rejection(request, error_code, message, status=400):
+    audit = record_chat_audit(
+        owner=request.user,
+        stage="validation" if status < 500 else "model_gateway",
+        outcome="validation_rejected" if status < 500 else "gateway_failure",
+        error_code=error_code,
+    )
+    provided_key = request.POST.get("submission_id") or request.headers.get("Idempotency-Key")
+    try:
+        audit.request_key = UUID(provided_key) if provided_key else None
+    except ValueError:
+        audit.request_key = None
+    audit.state = ChatProcessingAudit.State.TERMINAL
+    audit.save(update_fields=("request_key", "state", "updated_at"))
+    return JsonResponse({"error": message, "diagnostic_id": str(audit.diagnostic_id)}, status=status)
 
 
 @never_cache
@@ -796,19 +875,19 @@ def send(request, conversation_id=None):
     )
     text = request.POST.get("message", "").strip()
     if not text:
-        return JsonResponse({"error": "Enter a message."}, status=400)
+        return _record_early_rejection(request, "malformed_request", "Enter a message.")
     try:
         text_skill(text)
     except ValueError as failure:
-        return JsonResponse({"error": str(failure)}, status=400)
+        return _record_early_rejection(request, "malformed_request", str(failure))
     model_selection = conversation.preferred_model if conversation else request.POST.get("model", "auto")
     try:
         route_catalog = available_route_catalog()
     except GatewayFailure:
-        return JsonResponse({"error": "The model catalog is unavailable."}, status=503)
+        return _record_early_rejection(request, "gateway_failure", "The model catalog is unavailable.", 503)
     routes = set(route_catalog)
     if model_selection == "free" and settings.CHAT_MODEL not in routes:
-        return JsonResponse({"error": "The Free model is unavailable."}, status=503)
+        return _record_early_rejection(request, "gateway_failure", "The Free model is unavailable.", 503)
     if (
         len(model_selection) > 255
         or not model_selection_is_enabled(
@@ -817,32 +896,32 @@ def send(request, conversation_id=None):
             conversation.preferred_model if conversation else None,
         )
     ):
-        return JsonResponse({"error": "Select a configured model."}, status=400)
+        return _record_early_rejection(request, "malformed_request", "Select a configured model.")
     if model_selection == "auto" and ChatRoute.active_id() not in routes:
-        return JsonResponse({"error": "The active model is unavailable."}, status=503)
+        return _record_early_rejection(request, "gateway_failure", "The active model is unavailable.", 503)
     route_id = conversation_route_id(model_selection)
     efforts = route_reasoning_options(route_catalog.get(route_id, {}))
     reasoning_effort = request.POST.get("reasoning_effort", conversation.reasoning_effort if conversation else "none")
     if reasoning_effort not in {"none", *efforts}:
-        return JsonResponse({"error": "This model does not support that reasoning level."}, status=400)
+        return _record_early_rejection(request, "malformed_request", "This model does not support that reasoning level.")
     selected_name = request.POST.get("selected_skill", "")
     selected_skill = next((item for item in available_chat_skills() if item["name"] == selected_name), None) if selected_name else None
     if selected_name and not selected_skill:
-        return JsonResponse({"error": "The selected skill is unavailable."}, status=400)
+        return _record_early_rejection(request, "skill_unavailable", "The selected skill is unavailable.")
     mention_names = skill_mentions_in_text(text)
     if selected_name and selected_name.casefold() not in {name.casefold() for name in mention_names}:
         mention_names.append(selected_name)
     skill_mentions = describe_skill_mentions(mention_names) if mention_names else None
     attachments = request.FILES.getlist("attachment")
     if len(attachments) > settings.CHAT_ATTACHMENT_MAX_COUNT:
-        return JsonResponse({"error": "Too many attachments."}, status=400)
+        return _record_early_rejection(request, "malformed_request", "Too many attachments.")
     attachment_data = []
     for attachment in attachments:
         if attachment.size > settings.CHAT_ATTACHMENT_MAX_BYTES:
-            return JsonResponse({"error": "An attachment exceeds the size limit."}, status=400)
+            return _record_early_rejection(request, "malformed_request", "An attachment exceeds the size limit.")
         payload = attachment.read(settings.CHAT_ATTACHMENT_MAX_BYTES + 1)
         if len(payload) > settings.CHAT_ATTACHMENT_MAX_BYTES:
-            return JsonResponse({"error": "An attachment exceeds the size limit."}, status=400)
+            return _record_early_rejection(request, "malformed_request", "An attachment exceeds the size limit.")
         media = "application/octet-stream"
         if attachment.name.lower().endswith(".csv"):
             try:

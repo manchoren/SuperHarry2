@@ -402,7 +402,10 @@ async function readReply(body, output) {
       pending = lines.pop();
       for (const line of lines) {
         const event = JSON.parse(line);
-        if (event.error) throw new Error(event.error);
+        if (event.error) {
+          const diagnostic = event.diagnostic_id ? ` Diagnostic ID: ${event.diagnostic_id}.` : "";
+          throw new Error(event.error + diagnostic);
+        }
         if (event.done) return;
         if (event.reasoning) {
           if (!reasoningPanel) {
@@ -471,7 +474,8 @@ async function submitChat(event) {
     response = await fetch(form.action, { method: "POST", body: data });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || "Your message could not be sent.");
+      const diagnostic = error.diagnostic_id ? ` Diagnostic ID: ${error.diagnostic_id}.` : "";
+      throw new Error((error.error || "Your message could not be sent.") + diagnostic);
     }
     const location = response.headers.get("Location");
     if (response.status === 204 && location) {

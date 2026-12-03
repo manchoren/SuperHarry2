@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import account_deletion, account_lifecycle, accounts, artifacts, chat, csv_views, file_history, inputs, memories, skill_views, soul, ui_components
+from . import account_deletion, account_lifecycle, accounts, artifacts, chat, chat_audit_views, csv_views, file_history, inputs, memories, skill_views, soul, ui_components
 
 urlpatterns = [
     path("dev/ui-components/", ui_components.catalog, name="ui-component-catalog"),
@@ -15,6 +15,8 @@ urlpatterns = [
     path("accounts/", accounts.account_list, name="account-list"),
     path("accounts/new/", accounts.account_create, name="account-create"),
     path("accounts/audit/", accounts.account_audit_log, name="account-audit"),
+    path("chat/audit/", chat_audit_views.index, name="chat-audit"),
+    path("chat/audit/<uuid:diagnostic_id>/", chat_audit_views.detail, name="chat-audit-detail"),
     path("accounts/<int:pk>/", accounts.account_detail, name="account-detail"),
     path("accounts/<int:pk>/edit/", accounts.account_edit, name="account-edit"),
     path("accounts/<int:pk>/deactivate/", account_lifecycle.deactivate_account, name="account-deactivate"),

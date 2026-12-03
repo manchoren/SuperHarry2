@@ -212,6 +212,10 @@ class ChatProcessingAudit(models.Model):
         CANCELLED = "cancelled", "Cancelled"
         TIMEOUT = "timeout", "Timeout"
 
+    class State(models.TextChoices):
+        PROCESSING = "processing", "Processing"
+        TERMINAL = "terminal", "Terminal"
+
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -227,7 +231,8 @@ class ChatProcessingAudit(models.Model):
         Conversation, on_delete=models.SET_NULL, null=True, blank=True
     )
     submission = models.ForeignKey(
-        "ChatSubmission", on_delete=models.SET_NULL, null=True, blank=True
+        "ChatSubmission", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="processing_audits",
     )
     prompt_message = models.ForeignKey(
         "Message",
@@ -256,6 +261,8 @@ class ChatProcessingAudit(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
     terminal_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(max_length=16, choices=State, default=State.PROCESSING, db_index=True)
+    request_key = models.UUIDField(null=True, blank=True, db_index=True)
 
 
 class AccountAudit(models.Model):
@@ -279,6 +286,17 @@ class AccountAudit(models.Model):
     target_is_privileged = models.BooleanField(default=False)
     action = models.CharField(max_length=24)
     occurred_at = models.DateTimeField(default=timezone.now)
+
+
+class ChatAuditAccess(models.Model):
+    viewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    viewer_id_snapshot = models.PositiveBigIntegerField(null=True, blank=True)
+    viewer_username = models.CharField(max_length=150, blank=True, default="")
+    viewer_is_superuser = models.BooleanField(default=False)
+    target_owner_id_snapshot = models.PositiveBigIntegerField(null=True, blank=True)
+    target_owner_username = models.CharField(max_length=150, blank=True, default="")
+    audit_record_id = models.PositiveBigIntegerField()
+    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
 
 
 class SkillOutbox(models.Model):

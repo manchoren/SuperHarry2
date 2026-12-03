@@ -16,7 +16,9 @@ from django.utils import timezone
 
 from .chat_turns import ChatTurnOutcome, execute_coordinated_message
 from .gateway import GatewayFailure, available_routes
-from .models import ChatInput, ChatLimits, ChatRoute, ChatSubmission, Message, Schedule, ScheduleOccurrence, UserChatLimits
+from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Message, Schedule, ScheduleOccurrence, UserChatLimits
+from .chat_audit import attach_diagnostic_to_attempt, record as record_chat_audit
+from .chat_audit import ERROR_MAPPINGS
 from .quota import AdmissionDenied, admit
 from .schedule_time import next_occurrence
 from .text_skills import text_skill
@@ -24,6 +26,55 @@ from .text_skills import text_skill
 
 def occurrence_key(occurrence):
     return uuid5(NAMESPACE_URL, f"superharry:schedule-occurrence:{occurrence.pk}")
+
+
+def update_occurrence_audit(occurrence, *, success=None, interrupted=False, cancelled=False):
+    audits = ChatProcessingAudit.objects.filter(
+        submission__key=occurrence_key(occurrence),
+        owner=occurrence.schedule.owner,
+        state=ChatProcessingAudit.State.PROCESSING,
+    ).order_by("-created_at", "-pk")
+    audit = audits.first()
+    if audit is None:
+        return
+    if success is None and not interrupted:
+        audit.stage = ChatProcessingAudit.Stage.SKILL_EXECUTION
+        audit.state = ChatProcessingAudit.State.PROCESSING
+        audit.terminal_at = None
+    else:
+        code = "cancelled" if cancelled else "interrupted" if interrupted else "" if success else "skill_failure"
+        audit.stage = ChatProcessingAudit.Stage.FINALIZATION
+        audit.outcome, audit.error_code, audit.explanation = (
+            ("success", "", "") if not code else (ERROR_MAPPINGS[code][0], code, ERROR_MAPPINGS[code][1])
+        )
+        audit.state = ChatProcessingAudit.State.TERMINAL
+        audit.terminal_at = timezone.now()
+    audit.save(update_fields=("stage", "outcome", "error_code", "explanation", "state", "terminal_at", "updated_at"))
+
+
+def record_scheduled_rejection(occurrence, error_code, *, selected_inputs=None):
+    schedule = occurrence.schedule
+    stage = (
+        ChatProcessingAudit.Stage.MODEL_GATEWAY
+        if error_code in {"gateway_unavailable", "quota_exhausted"}
+        else ChatProcessingAudit.Stage.VALIDATION
+    )
+    outcome, explanation = ERROR_MAPPINGS[error_code]
+    audit = record_chat_audit(
+        owner=schedule.owner,
+        conversation=schedule.conversation,
+        assistant_attempt=occurrence.reply,
+        selected_model=schedule.preferred_model or ChatRoute.active_id(),
+        selected_inputs=selected_inputs,
+        stage=stage,
+        outcome=outcome,
+        error_code=error_code,
+    )
+    audit.state = ChatProcessingAudit.State.TERMINAL
+    audit.save(update_fields=("state", "updated_at"))
+    if occurrence.reply:
+        attach_diagnostic_to_attempt(audit)
+    return audit
 
 
 def advance_schedule(occurrence):
@@ -102,6 +153,7 @@ def recover_occurrences():
             occurrence.status = "complete" if success else "failed"
             occurrence.failure_reason = "" if success else text
             occurrence.save(update_fields=("status", "failure_reason"))
+            update_occurrence_audit(occurrence, success=success)
     for occurrence in ScheduleOccurrence.objects.filter(
         status="awaiting_skill", schedule__paused_at__isnull=True, schedule__owner__is_active=True,
     ).select_related("skill_run", "reply"):
@@ -130,6 +182,7 @@ def recover_occurrences():
             occurrence.status = "complete" if success else "failed"
             occurrence.failure_reason = "" if success else text
             occurrence.save(update_fields=("status", "failure_reason"))
+            update_occurrence_audit(occurrence, success=success)
     for occurrence in ScheduleOccurrence.objects.filter(
         status__in=("claimed", "running"), schedule__paused_at__isnull=True, schedule__owner__is_active=True,
     ).select_related("schedule", "reply"):
@@ -157,6 +210,7 @@ def recover_occurrences():
                 occurrence.reply = reply
                 occurrence.status = "complete" if reply.complete else "interrupted"
                 occurrence.save(update_fields=("reply", "status"))
+                update_occurrence_audit(occurrence, success=reply.complete, interrupted=not reply.complete)
                 if not reply.complete:
                     reply.in_progress = False
                     reply.save(update_fields=("in_progress",))
@@ -166,6 +220,7 @@ def recover_occurrences():
                 advance_schedule(occurrence)
                 continue
             if submission:
+                update_occurrence_audit(occurrence, interrupted=True)
                 submission.delete()
             if reply:
                 prompt = reply.prompt
@@ -237,6 +292,7 @@ def _run_due():
             )
             occurrence.status = "failed"
             occurrence.save(update_fields=("reply", "status"))
+            record_scheduled_rejection(occurrence, "gateway_unavailable")
             advance_schedule(occurrence)
             continue
 
@@ -248,6 +304,7 @@ def _run_due():
             )
             occurrence.status = "failed"
             occurrence.save(update_fields=("reply", "status"))
+            record_scheduled_rejection(occurrence, "skill_unavailable")
             advance_schedule(occurrence)
             continue
 
@@ -259,6 +316,7 @@ def _run_due():
             )
             occurrence.status = "failed"
             occurrence.save(update_fields=("reply", "status"))
+            record_scheduled_rejection(occurrence, "skill_unavailable", selected_inputs=[{"id": missing, "kind": "input"}])
             advance_schedule(occurrence)
             continue
 
@@ -303,8 +361,25 @@ def _run_due():
                 else:
                     occurrence.failure_reason = "The owner account became inactive before this task started."
                     occurrence.save(update_fields=("failure_reason", "status"))
+                record_scheduled_rejection(
+                    occurrence,
+                    {403: "account_inactive", 429: "daily_limit", 410: "malformed_request"}.get(failure.status, "submission_conflict"),
+                )
                 advance_schedule(occurrence)
             continue
+        audit = record_chat_audit(
+            owner=schedule.owner,
+            conversation=schedule.conversation,
+            submission=submission,
+            prompt_message=submission.reply.prompt,
+            assistant_attempt=submission.reply,
+            selected_model=route,
+            selected_skill="",
+            stage=ChatProcessingAudit.Stage.MODEL_GATEWAY,
+            outcome=ChatProcessingAudit.Outcome.SUCCESS,
+            request_key=occurrence_key(occurrence),
+            selected_inputs=[{"id": item.pk, "kind": "input", "extension": item.name} for item in selected.values()],
+        )
         occurrence.reply = submission.reply
         occurrence.status = "running"
         occurrence.save(update_fields=("reply", "status"))
@@ -319,6 +394,16 @@ def _run_due():
         ):
             if isinstance(event, ChatTurnOutcome):
                 outcome = event
+        if outcome is not None:
+            if outcome.status in ("awaiting_skill", "awaiting_preparation"):
+                update_occurrence_audit(occurrence)
+            else:
+                update_occurrence_audit(
+                    occurrence,
+                    success=outcome.status in ("complete", "needs_user_input"),
+                    interrupted=outcome.status == "interrupted",
+                    cancelled=outcome.status == "cancelled",
+                )
         occurrence.status = outcome.status
         occurrence.failure_reason = outcome.error if outcome.status == "failed" else ""
         occurrence.save(update_fields=("status", "failure_reason"))

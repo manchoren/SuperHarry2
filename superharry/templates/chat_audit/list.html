@@ -1,0 +1,24 @@
+{% extends 'ui/base.html' %}
+{% load static %}
+{% block title %}Chat audit{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'superharry/chat-audit.css' %}">{% endblock %}
+{% block ui_content %}
+<header class="sh-heading"><div><h1>Chat audit</h1><p class="sh-muted">Sanitized processing metadata, retained for 30 days.</p></div></header>
+<form method="get" class="sh-card chat-audit-filters" aria-label="Filter Chat audit">
+  <div class="chat-audit-filter-fields">
+    <label class="sh-field">Owner<input name="owner" value="{{ filters.owner }}"></label>
+    <label class="sh-field">From<input type="date" name="from" value="{{ filters.from }}"></label>
+    <label class="sh-field">To<input type="date" name="to" value="{{ filters.to }}"></label>
+    <label class="sh-field">Outcome<select name="outcome"><option value="">All outcomes</option>{% for value,label in outcomes %}<option value="{{ value }}"{% if filters.outcome == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="sh-field">Model<input name="model" value="{{ filters.model }}"></label>
+    <label class="sh-field">Skill<input name="skill" value="{{ filters.skill }}"></label>
+    <label class="sh-field">Diagnostic ID<input name="diagnostic_id" value="{{ filters.diagnostic_id }}"></label>
+  </div>
+  <div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">Apply filters</button><a class="sh-button sh-button-secondary" href="{% url 'chat-audit' %}">Clear</a></div>
+</form>
+<div class="sh-table-region" role="region" aria-label="Chat audit records" tabindex="0"><table class="sh-table sh-compact-records">
+  <thead><tr><th>Diagnostic ID</th><th>Owner</th><th>Model</th><th>Skill</th><th>Outcome</th><th>Created</th></tr></thead>
+  <tbody>{% for record in records %}<tr><th scope="row"><a href="{% url 'chat-audit-detail' record.diagnostic_id %}">{{ record.diagnostic_id }}</a></th><td>{{ record.owner_username|default:"Removed account" }}</td><td>{{ record.selected_model|default:"—" }}</td><td>{{ record.selected_skill|default:"—" }}</td><td>{{ record.get_outcome_display }}</td><td><time datetime="{{ record.created_at|date:'c' }}">{{ record.created_at|date:"Y-m-d H:i" }}</time></td></tr>{% empty %}<tr><td class="sh-compact-empty-row" colspan="6"><div class="sh-empty"><strong>No Chat audit records match these filters.</strong><p>Adjust or clear the filters to see retained processing records.</p></div></td></tr>{% endfor %}</tbody>
+</table></div>
+{% if page.paginator.num_pages > 1 %}<nav class="sh-actions" aria-label="Chat audit pages">{% if page.has_previous %}<a class="sh-button sh-button-secondary" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="sh-button sh-button-secondary" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+{% endblock %}
