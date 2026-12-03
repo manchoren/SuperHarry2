@@ -599,6 +599,28 @@ document.querySelectorAll(".skill-artifacts").forEach((container) => {
         if (artifact.partial) row.append(document.createTextNode(" (partial result)"));
         container.append(row);
       });
+      if ((value.status === "failed" || value.status === "timeout") &&
+          !container.closest("article")?.querySelector(".skill-failure")) {
+        const notice = document.createElement("div");
+        notice.className = "sh-notice sh-notice-error skill-failure";
+        notice.setAttribute("role", "status");
+        notice.setAttribute("aria-live", "polite");
+        const label = document.createElement("strong");
+        label.textContent = value.status === "timeout" ? `Skill timed out: ${value.skill_name}` : `Skill failed: ${value.skill_name}`;
+        notice.append(label);
+        const reason = value.message || value.reason;
+        if (reason) {
+          notice.append(document.createTextNode(` ${reason}`));
+        }
+        if (value.result_url) {
+          notice.append(document.createTextNode(" "));
+          const link = document.createElement("a");
+          link.href = value.result_url;
+          link.textContent = "View recorded result";
+          notice.append(link);
+        }
+        container.before(notice);
+      }
       if (value.pending) window.setTimeout(refresh, 3000);
       else if (value.status !== "complete" && value.artifacts.length) container.append(document.createTextNode("Execution failed or timed out; these files are partial."));
     } catch {

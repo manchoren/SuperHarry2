@@ -25,12 +25,31 @@ from django.contrib.staticfiles.handlers import StaticFilesHandler
 from django.core.management import call_command
 from django.core.wsgi import get_wsgi_application
 from django.db import connections
+from superharry.models import Conversation, Message, SkillRun
 from playwright.sync_api import sync_playwright
 
 
 call_command("migrate", verbosity=0)
 user = get_user_model().objects.create_user(
     username="skill-mentions-user", password="synthetic-password-32"
+)
+failed_conversation = Conversation.objects.create(owner=user, title="Recorded Skill failure")
+failed_reply = Message.objects.create(
+    conversation=failed_conversation,
+    role="assistant",
+    content="The recorded Skill run is available.",
+)
+failed_run = SkillRun.objects.create(
+    owner=user,
+    reply=failed_reply,
+    skill_name="report",
+    repository_skill=True,
+)
+skill_spool = tempfile.TemporaryDirectory(prefix="superharry-failed-skill-spool-")
+settings.SKILL_SPOOL = skill_spool.name
+(Path(skill_spool.name) / f"{failed_run.job_id}.skill-result").write_text(
+    '{"status":"failed","reason":"worker_error","message":"The worker could not open the input."}',
+    encoding="utf-8",
 )
 settings.OMNIROUTE_URL = "http://synthetic-gateway.invalid"
 settings.OMNIROUTE_API_KEY = "synthetic-gateway-key"
@@ -51,6 +70,19 @@ try:
         page.get_by_label("Password:").fill("synthetic-password-32")
         page.get_by_role("button", name="Sign in").click()
         page.wait_for_url(base + "/")
+        page.goto(base + f"/chat/{failed_conversation.pk}/")
+        notice = page.locator(".skill-failure")
+        notice.wait_for(state="visible")
+        notice_text = notice.inner_text()
+        assert "Skill failed" in notice_text
+        assert "report" in notice_text
+        assert "The worker could not open the input." in notice.inner_text()
+        assert notice.get_by_role("link", name="View recorded result").is_visible()
+        page.evaluate("document.documentElement.dataset.theme='light'")
+        page.screenshot(path="docs/issue-162-recorded-skill-failure-light.png", full_page=True)
+        page.evaluate("document.documentElement.dataset.theme='dark'")
+        page.screenshot(path="docs/issue-162-recorded-skill-failure-dark.png", full_page=True)
+        page.goto(base + "/")
         chat_submissions = []
         page.on("request", lambda request: chat_submissions.append(request) if request.url.endswith("/chat/send/") else None)
 
@@ -144,4 +176,5 @@ finally:
     server.shutdown()
     server.server_close()
     connections.close_all()
+    skill_spool.cleanup()
     temporary_directory.cleanup()

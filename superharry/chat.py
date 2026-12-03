@@ -394,6 +394,22 @@ def page(request, conversation_id=None):
             turn_order=Coalesce("prompt_id", "pk"),
             has_later_attempt=Exists(later_attempts),
         ).order_by("turn_order", "pk")
+        from .skill_lifecycle import execution_outcome
+        for message in history:
+            failures = []
+            if message.role == "assistant":
+                for run in message.skill_runs.all():
+                    if run.owner_id != request.user.pk:
+                        continue
+                    outcome = execution_outcome(run)
+                    if outcome is not None and outcome.get("status") in {"failed", "timeout"}:
+                        failures.append({
+                            "label": "Skill timed out" if outcome.get("status") == "timeout" else "Skill failed",
+                            "skill_name": run.skill_name,
+                            "reason": outcome.get("message") or outcome.get("reason"),
+                            "result_url": reverse("skill-run-detail", args=(run.job_id,)),
+                        })
+            message.skill_failures = failures
         attachments = ChatInput.objects.filter(
             owner=request.user, message__conversation=conversation
         ).only("pk", "name", "media_type", "message_id").order_by("message_id", "pk")

@@ -22,6 +22,25 @@ from superharry.soul import guidance
 
 
 class ChatTests(TestCase):
+    def test_chat_renders_recorded_skill_failure_beside_reply(self):
+        from superharry.models import Conversation, Message, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title="Recorded failure")
+        reply = Message.objects.create(conversation=conversation, role="assistant", content="The skill did not finish.")
+        run = SkillRun.objects.create(owner=self.user, reply=reply, skill_name="report", repository_skill=True)
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            (Path(directory) / f"{run.job_id}.skill-result").write_text(json.dumps({
+                "status": "failed",
+                "reason": "worker_error",
+                "message": "The worker could not open the input.",
+            }))
+            page = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(page, "Skill failed")
+        self.assertContains(page, "report")
+        self.assertContains(page, "The worker could not open the input.")
+        self.assertContains(page, f"/skill-runs/{run.job_id}/")
+        self.assertContains(page, "sh-notice-error")
     def test_conversation_delete_requires_owner_and_cascades(self):
         from superharry.models import Conversation, ConversationEvent, Message
         conversation = Conversation.objects.create(owner=self.user, title="Delete me")
