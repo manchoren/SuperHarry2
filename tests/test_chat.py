@@ -867,6 +867,51 @@ class ChatTests(TestCase):
         list(retry.streaming_content)
         self.assertIn('"name": "summarize"', self.requests[-1][2]['messages'][1]['content'])
 
+    def test_assistant_attempt_streams_and_saves_generic_reasoning_activity(self):
+        from superharry.models import Message
+
+        self.gateway_responses.append((
+            200,
+            b'data: {"choices":[{"delta":{"reasoning":"private chain"}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n'
+            b'data: [DONE]\n\n',
+        ))
+        response = self.client.post("/chat/send/", {"message": "Think briefly"})
+        events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        reply = Message.objects.get(role=Message.Role.ASSISTANT)
+        self.assertTrue(any(event.get("activity", {}).get("kind") == "reasoning" for event in events))
+        self.assertIn("duration_ms", reply.activity[-1])
+        self.assertNotIn("private chain", json.dumps(reply.activity))
+        history = self.client.get(response["Location"])
+        self.assertContains(history, 'class="assistant-activity"')
+        self.assertContains(history, "Reasoning")
+
+    def test_retry_keeps_activity_isolated_from_the_prior_assistant_attempt(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Retry activity")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Retry me")
+        prior = conversation.messages.create(
+            prompt=prompt,
+            role=Message.Role.ASSISTANT,
+            activity=[
+                {"kind": "tool", "label": "Search skills", "state": "complete"},
+            ],
+        )
+        retry = conversation.messages.create(
+            prompt=prompt,
+            role=Message.Role.ASSISTANT,
+            complete=False,
+            in_progress=False,
+        )
+
+        history = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(history, "Search skills")
+        self.assertEqual(retry.activity, [])
+        self.assertEqual(prior.activity[0]["label"], "Search skills")
+
     def test_soul_guidance_is_sent_and_visible_read_only(self):
         response = self.client.post('/chat/send/', {'message': 'Hello'})
         list(response.streaming_content)

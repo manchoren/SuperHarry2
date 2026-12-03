@@ -350,6 +350,7 @@ class Message(models.Model):
     content = models.TextField()
     selected_skill = models.CharField(max_length=48, blank=True, default="")
     selected_skills = models.JSONField(default=list, blank=True)
+    activity = models.JSONField(default=list, blank=True)
     complete = models.BooleanField(default=True)
     in_progress = models.BooleanField(default=False)
     completed_at = models.DateTimeField(null=True, blank=True)
