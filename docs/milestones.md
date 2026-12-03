@@ -44,6 +44,7 @@ Controlled development coverage is checked in as executable tests and Docker/bro
 
 - Django tests cover chat, model routing, memory consent, ownership, account lifecycle, files, schedules, skill lifecycle, conversion, and the browser policy boundaries.
 - Docker Desktop smokes cover sandbox isolation, preparation, mediation, cleanup, interruption/recovery, CSV, document/image conversion, browser navigation, sign-in handoff, and owner-approved action review using synthetic data.
+- Issue #135 validated the real `skill-converter-worker` on Docker Desktop with synthetic DOCX, XLSX, PPTX, ODT, ODS, ODP, text PDF, mixed PDF, scanned PDF, image-only DOCX, protected PDF, malformed, corrupt, encrypted-office, over-limit, timeout, cancellation, and failure fixtures. The public Django chat/skill seam verified owned-file selection, source preservation, generated downloads, and cross-owner denial. Browser automation, deployment, and live/production acceptance remain pending.
 - Browser smokes cover representative user-facing screens, narrow layouts, light/dark themes, keyboard focus, reduced motion, overflow, and accessibility samples.
 - Controlled gateway tests do not establish live-provider availability. The isolated Ollama/OmniRoute Docker run observed a local reply and a successful Auto request. It did not inject a Free-route failure or identify the effective model for Auto. Directly observed failover and deployment acceptance remain separate.
 - Mwmbl's anonymous availability and contractual terms are not a deployment guarantee. Search remains disabled unless the operator configures the required shared host-side ledger.
@@ -52,7 +53,7 @@ Controlled development coverage is checked in as executable tests and Docker/bro
 
 - Complete deployment smoke tests for the current revision and preserve their revision and environment with the release evidence.
 - Verify the selected live hosted route separately from controlled and local model checks.
-- Validate conversion end to end through the real disposable worker under [#135](https://github.com/manchoren/SuperHarry2/issues/135). Complete audit capture, administrator access, retention, and integration under [#139](https://github.com/manchoren/SuperHarry2/issues/139). The ticket's PDF-to-DOCX example still describes the operation as unavailable and needs reconciliation before audit acceptance.
+- Complete browser automation, deployment, and production evidence for conversion under [#135](https://github.com/manchoren/SuperHarry2/issues/135). Complete audit capture, administrator access, retention, and integration under [#139](https://github.com/manchoren/SuperHarry2/issues/139). The ticket's PDF-to-DOCX example still describes the operation as unavailable and needs reconciliation before audit acceptance.
 - Revalidate the browser worker, mediator, and shared search ledger before enabling live web search in a deployment.
 
 ## Historical records

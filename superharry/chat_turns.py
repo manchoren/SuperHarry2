@@ -695,6 +695,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 context = [{"role": "system", "content": guidance()}, {"role": "system", "content": instructions}, {"role": "user", "content": selected_input}]
                                 kwargs.pop("tools", None)
                                 followup = call
+                                tool_result = "Repository skill instructions loaded."
                                 break
                         elif call.get("name") == "discover_skills":
                             followup = call
@@ -710,6 +711,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 question = "A decision is needed to continue."
                             if not guidance_sent:
                                 followup = call
+                                tool_result = "The user is unavailable right now."
                                 break
                             ScheduleOccurrence.objects.filter(reply=reply, schedule__owner=submission.owner).update(user_request=question)
                             text = "\nNeeds user input."
