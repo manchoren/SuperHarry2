@@ -8,7 +8,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Chat streams and persists through OmniRoute, retains interrupted partial replies, and supports explicit retry without automatic resubmission.
 - Administrators can list, test, maintain, and select gateway routes. Inference and management credentials remain separate.
 - Daily limits, response caps, per-user overrides, and one-active-response enforcement apply. Local rejection is free and idempotent redelivery counts once.
-- Current model selection, reasoning, context compaction, favorites, and per-user defaults follow [the chat specification](chat-models-and-conversation-management-spec.md).
+- Current model selection, reasoning, context compaction, favorites, and per-user defaults follow [the model gateway contract](architecture.md#model-gateway).
 
 ## 2. Saved memory and files
 
@@ -28,7 +28,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 - Office-to-PDF is implemented for DOCX, XLSX, PPTX, ODT, ODS, and ODP through the fixed isolated converter. PDF-to-DOCX remains pending under [the conversion specification](file-conversion-spec.md).
 - Protected PDF, password handling, OCR, image conversion, and video conversion remain outside the implemented office-to-PDF operation.
-- The approved [chat processing audit](chat-audit-spec.md) is not implemented. Current conversion failures do not yet receive diagnostic IDs or 30-day audit records.
+- The approved [chat processing audit](chat-audit-spec.md) has its storage boundary in place. Capture, administrator access, and retention remain pending. Current conversion failures do not yet receive diagnostic IDs or 30-day audit records.
 
 ## Current evidence
 
@@ -37,12 +37,50 @@ Controlled development coverage is checked in as executable tests and Docker/bro
 - Django tests cover chat, model routing, memory consent, ownership, account lifecycle, files, schedules, skill lifecycle, conversion, and the browser policy boundaries.
 - Docker Desktop smokes cover sandbox isolation, preparation, mediation, cleanup, interruption/recovery, CSV, document/image conversion, browser navigation, sign-in handoff, and owner-approved action review using synthetic data.
 - Browser smokes cover representative user-facing screens, narrow layouts, light/dark themes, keyboard focus, reduced motion, overflow, and accessibility samples.
-- Controlled gateway tests do not establish live-provider availability. Current Ollama/OmniRoute Docker checks establish local compatibility only; a production failover test and deployment acceptance remain separate.
+- Controlled gateway tests do not establish live-provider availability. The isolated Ollama/OmniRoute Docker run observed a local reply and a successful Auto request. It did not inject a Free-route failure or identify the effective model for Auto. Directly observed failover and deployment acceptance remain separate.
 - Mwmbl's anonymous availability and contractual terms are not a deployment guarantee. Search remains disabled unless the operator configures the required shared host-side ledger.
 
 ## Remaining acceptance gates
 
 - Complete deployment smoke tests for the current revision and preserve their revision and environment with the release evidence.
 - Verify the selected live hosted route separately from controlled and local model checks.
-- Implement PDF-to-DOCX and the chat processing audit against their active specifications.
+- Complete PDF-to-DOCX and the chat processing audit against the active specifications for this checkout. The end-to-end conversion check is tracked in [#135](https://github.com/manchoren/SuperHarry2/issues/135).
 - Revalidate the browser worker, mediator, and shared search ledger before enabling live web search in a deployment.
+
+## Historical records
+
+The following links pin the original records to a published revision. Each record describes its own tested snapshot and environment.
+
+### Validation records
+
+- [#26 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-26-validation.md)
+- [#27 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-27-validation.md)
+- [#28 docker evidence](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-28-docker-evidence.md)
+- [#31 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-31-validation.md)
+- [#33 integration validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-33-integration-validation.md)
+- [#58 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-58-validation.md)
+- [#61 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-61-validation.md)
+- [#62 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-62-validation.md)
+- [#63 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-63-validation.md)
+- [#64 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-64-validation.md)
+- [#65 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-65-validation.md)
+- [#66 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-66-validation.md)
+- [#67 mwmbl provider](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-67-mwmbl-provider.md)
+- [#68 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-68-validation.md)
+- [#69 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-69-validation.md)
+- [#70 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-70-validation.md)
+- [#71 72 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-71-72-validation.md)
+- [#73 validation](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/issue-73-validation.md)
+
+### Completed specifications and reviews
+
+- [SuperHarry2 product specification](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/spec.md)
+- [Chat, model selection, and conversation management](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/chat-models-and-conversation-management-spec.md)
+- [File history screen refresh](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/file-history-ui-spec.md)
+- [Input downloads and conversation attachments](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/input-attachments-spec.md)
+- [Local model routing and context management](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/local-model-routing-spec-draft.md)
+- [Proposed tickets for issue #73](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/local-model-ticket-breakdown.md)
+- [Application UI review against the component catalog](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/ui-components/review-2026-11.md)
+- [Complete screen catalog and reusable UI patterns](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/ui-components/screen-library-expansion-spec.md)
+- [Composer and table visual polish](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/ui-polish-spec.md)
+- [SuperHarry interface refresh](https://github.com/manchoren/SuperHarry2/blob/28fd18c42a86b9d69a5dd0d3b345ad0922e2e890/docs/ui-refresh.md)
