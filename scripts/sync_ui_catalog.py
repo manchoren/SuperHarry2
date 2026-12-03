@@ -22,6 +22,12 @@ def render_template() -> str:
         ).replace(
             'href="../../superharry/static/superharry/file-history.css"',
             'href="{% static \'superharry/file-history.css\' %}"',
+        ).replace(
+            'href="../../superharry/static/superharry/vendor/fontawesome-icons.svg#puzzle-piece"',
+            'href="{% static \'superharry/vendor/fontawesome-icons.svg\' %}#puzzle-piece"',
+        ).replace(
+            'href="../../superharry/static/superharry/vendor/fontawesome-icons.svg#brain"',
+            'href="{% static \'superharry/vendor/fontawesome-icons.svg\' %}#brain"',
         )
     )
 
