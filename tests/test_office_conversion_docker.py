@@ -159,6 +159,29 @@ class OfficeConversionDockerTests(unittest.TestCase):
             page.extract_text() or "" for page in PdfReader(BytesIO(content)).pages
         ))
 
+    def test_image_only_docx_round_trip_preserves_page_images(self):
+        source = Document()
+        first = BytesIO()
+        second = BytesIO()
+        from PIL import Image
+        Image.new("RGB", (120, 80), "white").save(first, "PNG")
+        Image.new("RGB", (120, 80), "black").save(second, "PNG")
+        source.add_picture(first)
+        source.add_page_break()
+        source.add_picture(second)
+        stream = BytesIO()
+        source.save(stream)
+
+        outcome = self.invoke(
+            {"operation": "office-to-pdf", "parameters": {"filename": "round-trip.pdf"}},
+            name="images.docx",
+            data=stream.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        pdf = PdfReader(BytesIO(base64.b64decode(outcome["artifacts"][0]["data"])))
+        self.assertEqual(len(pdf.pages), 2)
+
     def test_converts_a_synthetic_text_pdf_to_downloadable_docx(self):
         source = BytesIO()
         styles = getSampleStyleSheet()

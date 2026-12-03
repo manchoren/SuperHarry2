@@ -56,6 +56,9 @@ malformed, unsupported, and over-limit PDFs use stable sanitized error codes.
 When a PDF contains any page without sufficient selectable text, every source
 page is rendered as an image in the DOCX at the bounded DPI. This path does not
 perform OCR and does not add editable text from scanned pages.
+An image-only DOCX can be converted back to PDF through `office-to-pdf`;
+LibreOffice is given the fixed isolated worker and original page images are
+preserved in the resulting PDF.
 
 ## Runtime boundary
 

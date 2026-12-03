@@ -4,7 +4,7 @@ description: Convert one explicitly selected office file to PDF or PDF to DOCX i
 allowed-tools: [isolated-office-converter]
 ---
 
-Invoke with `input` as a JSON object and select exactly one supported file via `input_ids` or `artifact_ids`.
+Invoke with `input` as a JSON object and select exactly one owned file via `input_ids` or `artifact_ids`.
 
 Office-to-PDF is `{"operation":"office-to-pdf","parameters":{"filename":"output.pdf"}}`. `filename`, when present, must be a simple PDF filename at most 120 characters.
 

@@ -465,8 +465,24 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         if len(args["input"].encode("utf-8")) > 256 * 1024 or sum(len(item.payload) for item in selected_files) > 4 * 1024 * 1024:
                                             raise ValueError
                                         if converter_task and len(selected_files) != 1:
-                                            raise ValueError("The converter requires exactly one selected office file.")
+                                            raise ValueError("The converter requires exactly one selected file.")
                                         if converter_task:
+                                            try:
+                                                converter_request = json.loads(args["input"])
+                                            except json.JSONDecodeError:
+                                                raise ValueError("The converter requires a valid JSON operation.")
+                                            converter_operation = converter_request.get("operation") if isinstance(converter_request, dict) else None
+                                            selected_file = selected_files[0]
+                                            selected_name = selected_file.name.lower()
+                                            if converter_operation == "pdf-to-docx" and not selected_name.endswith(".pdf"):
+                                                raise ValueError("PDF-to-DOCX requires exactly one selected PDF.")
+                                            if converter_operation == "office-to-pdf" and selected_name.endswith(".pdf"):
+                                                raise ValueError("Office-to-PDF requires an office file, not a PDF.")
+                                            output_max_bytes = (
+                                                8 * 1024 * 1024
+                                                if converter_operation == "pdf-to-docx"
+                                                else 2 * 1024 * 1024
+                                            )
                                             payload = {
                                                 "runtime": "office-converter",
                                                 "operation": "run",
@@ -475,7 +491,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                                 "output_max_count": 1,
                                                 "output_max_bytes": min(
                                                     settings.SKILL_OUTPUT_MAX_BYTES,
-                                                    2 * 1024 * 1024,
+                                                    output_max_bytes,
                                                 ),
                                             }
                                         else:
