@@ -44,15 +44,17 @@ USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libreoffice-common=4:26.8.3.1-3 \
-        libreoffice-core=4:26.8.3.1-3+b1 \
-        libreoffice-writer=4:26.8.3.1-3+b1 \
-        libreoffice-calc=4:26.8.3.1-3+b1 \
-        libreoffice-impress=4:26.8.3.1-3+b1 \
+        libreoffice-core-nogui=4:26.8.3.1-3+b2 \
+        libreoffice-writer-nogui=4:26.8.3.1-3+b2 \
+        libreoffice-calc-nogui=4:26.8.3.1-3+b2 \
+        libreoffice-impress-nogui=4:26.8.3.1-3+b2 \
     && rm -rf /var/lib/apt/lists/*
 COPY superharry/skills/convert/main.py /opt/converter/main.py
 COPY superharry/skills/convert/LIBREOFFICE-COPYRIGHT \
      superharry/skills/convert/MPL-2.0.txt \
      superharry/skills/convert/Apache-2.0.txt \
+     superharry/skills/convert/PDF2DOCX-LICENSE.txt \
+     superharry/skills/convert/PYMUPDF-LICENSE.txt \
      superharry/skills/convert/NOTICE.txt \
      /opt/converter/notices/
 RUN chown -R root:root /opt/converter \
@@ -60,7 +62,9 @@ RUN chown -R root:root /opt/converter \
     && chmod 0444 /opt/converter/notices/*
 USER app
 LABEL org.superharry.runtime="office-converter" \
-      org.superharry.libreoffice="4:26.8.3.1-3+b1"
+      org.superharry.libreoffice="4:26.8.3.1-3+b2" \
+      org.superharry.pdf2docx="0.5.8" \
+      org.superharry.pymupdf="1.26.0"
 ENTRYPOINT ["/opt/venv/bin/python", "-EsB", "/skill_worker.py"]
 
 FROM python-base AS django
