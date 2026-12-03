@@ -390,6 +390,93 @@ function appendMessage(role, text) {
   return content;
 }
 
+function ensureAssistantActivity(output) {
+  const article = output.parentElement;
+  if (!article) return null;
+  let activity = article.querySelector(":scope > .assistant-activity");
+  if (!activity) {
+    activity = document.createElement("div");
+    activity.className = "assistant-activity";
+    activity.setAttribute("aria-label", "Assistant attempt activity");
+    article.insertBefore(activity, output);
+  }
+  return activity;
+}
+
+function renderLiveActivity(activity, rows) {
+  activity.replaceChildren();
+  let toolDetails = null;
+  let toolActions = null;
+  let toolActionRows = [];
+  for (const row of rows) {
+    if (row.kind === "tool") {
+      if (!toolDetails) {
+        toolActionRows = [];
+        toolDetails = document.createElement("details");
+        toolDetails.className = "assistant-activity-group";
+        const summary = document.createElement("summary");
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("class", "sh-icon");
+        icon.setAttribute("aria-hidden", "true");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        use.setAttribute("href", "/static/superharry/components-icons.svg#icon-skill");
+        icon.append(use);
+        const count = document.createElement("span");
+        count.className = "assistant-activity-count";
+        summary.append(icon, count);
+        toolDetails.append(summary);
+        toolActions = document.createElement("ul");
+        toolDetails.append(toolActions);
+        activity.append(toolDetails);
+      }
+      const existing = toolActionRows.findIndex(item => item.label === row.label && item.state === "running");
+      if (existing >= 0 && row.state !== "running") toolActionRows[existing] = row;
+      else if (!toolActionRows.some(item => item === row)) toolActionRows.push(row);
+      toolActions.replaceChildren();
+      toolDetails.querySelector("summary .assistant-activity-count").textContent =
+        `${toolActionRows.length} tool action${toolActionRows.length === 1 ? "" : "s"}${toolActionRows.filter(item => item.state === "failed").length ? ` · ${toolActionRows.filter(item => item.state === "failed").length} failed` : ""}`;
+      for (const action of toolActionRows) {
+        const item = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = action.label;
+        const state = document.createElement("span");
+        state.className = "assistant-activity-state";
+        if (action.url) {
+          const link = document.createElement("a");
+          link.href = action.url;
+          link.textContent = "Queued; view run";
+          state.append(link);
+        } else {
+          state.textContent = action.state === "interrupted" ? "Interrupted" : action.state[0].toUpperCase() + action.state.slice(1);
+        }
+        item.append(label, state);
+        toolActions.append(item);
+      }
+    } else if (row.kind === "reasoning") {
+      toolDetails = null;
+      toolActions = null;
+      const reasoning = document.createElement("div");
+      reasoning.className = "assistant-activity-reasoning";
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("class", "sh-icon");
+      icon.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", "/static/superharry/components-icons.svg#icon-brain");
+      icon.append(use);
+      const label = document.createElement("span");
+      label.textContent = "Reasoning";
+      const state = document.createElement("span");
+      state.textContent = row.duration_ms != null ? `${row.duration_ms} ms` : (row.state === "interrupted" ? "Interrupted" : "Running");
+      reasoning.append(icon, label, state);
+      activity.append(reasoning);
+    } else if (row.kind === "text") {
+      toolDetails = null;
+      toolActions = null;
+      toolActionRows = [];
+    }
+  }
+}
+
 async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
@@ -400,6 +487,8 @@ async function readReply(body, output) {
     if (manualState === "open") return;
     if (reasoningPanel) reasoningPanel.open = false;
   };
+  const liveActivityRows = [];
+  const liveActivity = ensureAssistantActivity(output);
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -416,6 +505,11 @@ async function readReply(body, output) {
           if (!answerArrived) collapseReasoning();
           return;
         }
+        if (event.activity) {
+          liveActivityRows.push(event.activity);
+          if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
+          continue;
+        }
         if (event.reasoning) {
           if (!reasoningPanel) {
             reasoningPanel = document.createElement("details");
@@ -426,13 +520,16 @@ async function readReply(body, output) {
             const content = document.createElement("p");
             reasoningPanel.append(summary, content);
             output.parentElement?.before(reasoningPanel);
-            const toggleManualState = () => {
-              manualState = reasoningPanel.open ? "open" : "closed";
-            };
-            summary.addEventListener("click", toggleManualState);
+            summary.addEventListener("click", () => {
+              setTimeout(() => {
+                manualState = reasoningPanel.open ? "open" : "closed";
+              }, 0);
+            });
             summary.addEventListener("keydown", (keyboardEvent) => {
               if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
-                manualState = reasoningPanel.open ? "closed" : "open";
+                setTimeout(() => {
+                  manualState = reasoningPanel.open ? "open" : "closed";
+                }, 0);
               }
             });
           }
@@ -458,6 +555,8 @@ async function readReply(body, output) {
             answerArrived = true;
             collapseReasoning();
           }
+          liveActivityRows.push({kind: "text"});
+          if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
           output.append(document.createTextNode(event.text));
         }
       }

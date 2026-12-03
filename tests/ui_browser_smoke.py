@@ -224,8 +224,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Search conversations (coming later)").click()
     assert page.url == original_url
     page.get_by_role("button", name="Hide conversations").click()
-    page.wait_for_function("document.body.classList.contains('sidebar-closed')")
-    assert not page.locator("#site-sidebar").is_visible()
+    page.locator("#site-sidebar").wait_for(state="hidden")
     page.get_by_role("button", name="Toggle conversations").click()
     assert page.locator("#site-sidebar").is_visible()
     for path in ["/inputs/", "/schedules/", "/memories/", "/skills/", "/csv/"]:

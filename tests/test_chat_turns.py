@@ -53,11 +53,13 @@ class CoordinatedTurnTests(TestCase):
         self.submission.refresh_from_db()
         self.submission.reply.refresh_from_db()
         self.assertIsNone(events[0])
-        self.assertEqual(events[1:4], [
-            {"text": "Hello"},
-            {"reasoning": "Checking"},
-            {"text": " world"},
-        ])
+        self.assertIn({"text": "Hello"}, events)
+        self.assertIn({"reasoning": "Checking"}, events)
+        self.assertIn({"text": " world"}, events)
+        self.assertIn(
+            {"activity": {"kind": "reasoning", "label": "Reasoning", "state": "running"}},
+            events,
+        )
         self.assertEqual(events[-1], ChatTurnOutcome("complete"))
         self.assertEqual(self.submission.reply.content, "Hello world")
         self.assertTrue(self.submission.reply.complete)

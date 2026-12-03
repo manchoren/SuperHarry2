@@ -40,6 +40,35 @@
         <strong class="sh-message-label">{% if message.role == "user" %}You{% else %}Assistant{% endif %}</strong>
         {% if message.role == "user" %}{% include 'includes/avatar.html' %}{% endif %}
       </header>
+      {% if message.role == "assistant" and message.activity_groups %}
+        <div class="assistant-activity" aria-label="Assistant attempt activity">
+          {% for group in message.activity_groups %}
+            {% if group.kind == "tools" %}
+              <details class="assistant-activity-group">
+                <summary>
+                  <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg>
+                  <span>{{ group.actions|length }} tool action{{ group.actions|length|pluralize }}</span>
+                  {% if group.failed %}<span class="assistant-activity-failed">{{ group.failed }} failed</span>{% endif %}
+                </summary>
+                <ul>
+                  {% for action in group.actions %}
+                    <li>
+                      <span>{{ action.label }}</span>
+                      {% if action.url %}<a href="{{ action.url }}">Queued; view run</a>{% else %}<span class="assistant-activity-state">{{ action.state|capfirst }}</span>{% endif %}
+                    </li>
+                  {% endfor %}
+                </ul>
+              </details>
+            {% elif group.kind == "reasoning" %}
+              <div class="assistant-activity-reasoning">
+                <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-brain"></use></svg>
+                <span>Reasoning</span>
+                {% if group.duration_ms != None %}<span>{{ group.duration_ms }} ms</span>{% else %}<span>{{ group.state|capfirst }}</span>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
       {% if message.selected_skills or message.selected_skill %}
         <p class="message-skill-mentions"><span>Skills:</span>
           {% for skill_name in message.selected_skills %}
