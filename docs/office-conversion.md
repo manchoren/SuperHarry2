@@ -33,8 +33,24 @@ Supported input formats:
 - ODS
 - ODP
 
-PDF-to-DOCX, scanned-page conversion, OCR, passwords, video conversion, and
-general image conversion are not exposed by this skill.
+PDF-to-DOCX accepts the bounded operation contract below. Scanned-page
+conversion and OCR behavior follow the file-conversion specification. Password
+handling, video conversion, and general image conversion are not exposed.
+
+```json
+{
+  "operation": "pdf-to-docx",
+  "parameters": {
+    "filename": "result.docx",
+    "dpi": 150
+  }
+}
+```
+
+`parameters` is optional. `filename` is a simple `.docx` basename of at most 120
+characters. `dpi` is an integer from 72 through 300 and defaults to 150.
+Unknown parameters, wrong types, and out-of-range values are rejected. Protected,
+malformed, unsupported, and over-limit PDFs use stable sanitized error codes.
 
 ## Runtime boundary
 
