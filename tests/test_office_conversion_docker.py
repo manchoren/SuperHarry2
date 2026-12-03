@@ -18,6 +18,10 @@ from django.test import TransactionTestCase, override_settings
 from openpyxl import Workbook
 from pptx import Presentation
 from pypdf import PdfReader
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table
+from reportlab.pdfgen import canvas
 
 from scripts.skill_sandbox import run_skill
 from scripts.skill_sandbox import container_name
@@ -155,6 +159,133 @@ class OfficeConversionDockerTests(unittest.TestCase):
             page.extract_text() or "" for page in PdfReader(BytesIO(content)).pages
         ))
 
+    def test_image_only_docx_round_trip_preserves_page_images(self):
+        source = Document()
+        first = BytesIO()
+        second = BytesIO()
+        from PIL import Image
+        Image.new("RGB", (120, 80), "white").save(first, "PNG")
+        Image.new("RGB", (120, 80), "black").save(second, "PNG")
+        source.add_picture(first)
+        source.add_page_break()
+        source.add_picture(second)
+        stream = BytesIO()
+        source.save(stream)
+
+        outcome = self.invoke(
+            {"operation": "office-to-pdf", "parameters": {"filename": "round-trip.pdf"}},
+            name="images.docx",
+            data=stream.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        pdf = PdfReader(BytesIO(base64.b64decode(outcome["artifacts"][0]["data"])))
+        self.assertEqual(len(pdf.pages), 2)
+
+    def test_converts_a_synthetic_text_pdf_to_downloadable_docx(self):
+        source = BytesIO()
+        styles = getSampleStyleSheet()
+        pdf = SimpleDocTemplate(source)
+        table = Table(
+            [["Synthetic heading", "Synthetic value"], ["Synthetic row", "Synthetic table data"]],
+            style=[
+                ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+            ],
+        )
+        pdf.build([
+            Paragraph("Synthetic first page heading", styles["Heading1"]),
+            Paragraph("Synthetic first page paragraph", styles["BodyText"]),
+            table,
+            Paragraph("Synthetic second page heading", styles["Heading1"]),
+            Paragraph("Synthetic second page paragraph", styles["BodyText"]),
+        ])
+
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"filename": "converted.docx", "dpi": 150},
+            },
+            name="selected.pdf",
+            data=source.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        self.assertEqual([item["name"] for item in outcome["artifacts"]], ["converted.docx"])
+        content = base64.b64decode(outcome["artifacts"][0]["data"])
+        document = Document(BytesIO(content))
+        text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        table_text = "\n".join(
+            cell.text
+            for table in document.tables
+            for row in table.rows
+            for cell in row.cells
+        )
+        self.assertIn("Synthetic first page", text)
+        self.assertIn("Synthetic second page", text)
+        self.assertIn("Synthetic table data", table_text)
+
+    def test_rejects_corrupt_pdf_with_sanitized_error(self):
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"dpi": 150},
+            },
+            name="corrupt.pdf",
+            data=b"not a PDF",
+        )
+        self.assertEqual(outcome["status"], "failed", outcome)
+        self.assertEqual(outcome["reason"], "skill_reported_error")
+        self.assertIn("malformed or unsupported", outcome["message"])
+        self.assertEqual(outcome.get("artifacts", []), [])
+
+    def test_converts_an_all_scanned_pdf_to_page_images(self):
+        source = BytesIO()
+        pdf = canvas.Canvas(source)
+        pdf.drawString(72, 720, "")
+        pdf.showPage()
+        pdf.drawString(72, 720, "")
+        pdf.showPage()
+        pdf.save()
+        original = source.getvalue()
+
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"filename": "scanned.docx", "dpi": 72},
+            },
+            name="scanned.pdf",
+            data=original,
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        content = base64.b64decode(outcome["artifacts"][0]["data"])
+        document = Document(BytesIO(content))
+        self.assertEqual(len(document.inline_shapes), 2)
+        self.assertEqual(original, source.getvalue())
+
+    def test_mixed_pdf_renders_every_page_in_source_order(self):
+        source = BytesIO()
+        pdf = canvas.Canvas(source)
+        pdf.drawString(72, 720, "Selectable text page")
+        pdf.showPage()
+        pdf.showPage()
+        pdf.save()
+
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"filename": "mixed.docx", "dpi": 72},
+            },
+            name="mixed.pdf",
+            data=source.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        content = base64.b64decode(outcome["artifacts"][0]["data"])
+        document = Document(BytesIO(content))
+        self.assertEqual(len(document.inline_shapes), 2)
+
     def test_converts_every_supported_office_format_and_preserves_content(self):
         for suffix in (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"):
             with self.subTest(suffix=suffix):
@@ -268,23 +399,29 @@ class OfficeConversionDockerTests(unittest.TestCase):
                 "docker", "run", "--rm", "--network=none",
                 "--entrypoint", "/bin/sh", self.image, "-ec",
                 "dpkg-query -W -f='${Package} ${Version}\\n' "
-                "libreoffice-common libreoffice-core libreoffice-writer "
-                "libreoffice-calc libreoffice-impress; "
+                "libreoffice-common libreoffice-core-nogui libreoffice-writer-nogui "
+                "libreoffice-calc-nogui libreoffice-impress-nogui; "
                 "/opt/venv/bin/python -c 'import pypdf; print(\"pypdf \" + pypdf.__version__)'; "
+                "/opt/venv/bin/python -c 'from importlib.metadata import version; print(\"pdf2docx \" + version(\"pdf2docx\"))'; "
+                "/opt/venv/bin/python -c 'import fitz; print(\"PyMuPDF \" + fitz.VersionBind)'; "
                 "test -s /opt/converter/notices/LIBREOFFICE-COPYRIGHT; "
                 "test -s /opt/converter/notices/MPL-2.0.txt; "
                 "test -s /opt/converter/notices/Apache-2.0.txt; "
+                "test -s /opt/converter/notices/PDF2DOCX-LICENSE.txt; "
+                "test -s /opt/converter/notices/PYMUPDF-LICENSE.txt; "
                 "test -s /opt/converter/notices/NOTICE.txt",
             ],
             text=True,
             timeout=30,
         )
         self.assertIn("libreoffice-common 4:26.8.3.1-3", packages)
-        self.assertIn("libreoffice-core 4:26.8.3.1-3+b1", packages)
-        self.assertIn("libreoffice-writer 4:26.8.3.1-3+b1", packages)
-        self.assertIn("libreoffice-calc 4:26.8.3.1-3+b1", packages)
-        self.assertIn("libreoffice-impress 4:26.8.3.1-3+b1", packages)
+        self.assertIn("libreoffice-core-nogui 4:26.8.3.1-3+b2", packages)
+        self.assertIn("libreoffice-writer-nogui 4:26.8.3.1-3+b2", packages)
+        self.assertIn("libreoffice-calc-nogui 4:26.8.3.1-3+b2", packages)
+        self.assertIn("libreoffice-impress-nogui 4:26.8.3.1-3+b2", packages)
         self.assertIn("pypdf 7.2.0", packages)
+        self.assertIn("pdf2docx 0.5.8", packages)
+        self.assertIn("PyMuPDF 1.26.0", packages)
 
     def test_real_container_denies_network_and_secrets_with_bounded_resources(self):
         identifier = uuid4()

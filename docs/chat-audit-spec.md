@@ -6,7 +6,7 @@
 
 Chat submissions and assistant attempts currently fail through several independent validation, gateway, tool, and skill paths. Those paths can collapse different causes into a generic response such as "The selected skill is unavailable or its input is invalid." Users cannot identify a failed attempt, and administrators cannot inspect a sanitized processing history without private conversation content.
 
-The approved `convert` skill contract also needs a stable way to explain failures such as the currently unimplemented PDF-to-DOCX operation.
+The approved `convert` skill contract also needs a stable way to explain failures such as a protected PDF submitted for PDF-to-DOCX.
 
 ## User outcome
 
@@ -41,7 +41,7 @@ Every chat submission and assistant attempt has a bounded processing record. Fai
    - malformed request: a stable validation-specific code;
    - cancellation, timeout, and interruption: their corresponding outcome-specific codes.
 10. The [file conversion specification](file-conversion-spec.md) owns converter-specific error codes and user guidance. This audit adopts those values as normalized metadata and governs where the diagnostic record is stored, displayed, retained, and redacted.
-11. While PDF-to-DOCX remains unimplemented, reject the operation as unsupported before input-specific PDF validation. The failure must be auditable as:
+11. Preserve the distinction between an unsupported operation and rejected input for a supported operation. A protected PDF submitted for PDF-to-DOCX must be auditable as:
 
    ```text
    diagnostic_id: <opaque ID>
@@ -49,13 +49,13 @@ Every chat submission and assistant attempt has a bounded processing record. Fai
    operation: pdf-to-docx
    input_extension: pdf
    outcome: validation_rejected
-   error_code: unsupported_operation
-   explanation: PDF-to-DOCX conversion is not implemented.
+   error_code: protected_pdf
+   explanation: <sanitized guidance from the converter contract>
    ```
 
 12. Return a failed submission's diagnostic ID and the mapped actionable explanation to the submitting user. The diagnostic ID is a lookup token, not authorization to view the detail.
 13. Do not replace a useful validation response with an internal diagnostic-only response. The existing user workflow remains intact while the normalized diagnostic metadata is added.
-14. Once PDF-to-DOCX is implemented, a protected PDF must be recorded as a `validation_rejected` failure with `error_code: protected_pdf` and sanitized local-unprotecting guidance. Until then, the operation-level `unsupported_operation` mapping in requirement 11 takes precedence. In either phase, the record must not contain a password, and the application must never request or accept one.
+14. A protected PDF audit record excludes passwords. The application must never request or accept a PDF password.
 15. Finalization, restart recovery, cancellation, account deactivation, and cleanup paths must record an appropriate terminal outcome when they end an attempt. A completed audit write must not depend on later conversation content remaining present.
 
 ### Sanitized metadata

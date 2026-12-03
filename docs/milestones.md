@@ -26,8 +26,8 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## 4. File conversion
 
-- Office-to-PDF is implemented for DOCX, XLSX, PPTX, ODT, ODS, and ODP through the fixed isolated converter. PDF-to-DOCX remains pending under [the conversion specification](file-conversion-spec.md).
-- Protected PDF, password handling, OCR, image conversion, and video conversion remain outside the implemented office-to-PDF operation.
+- Office-to-PDF is implemented for DOCX, XLSX, PPTX, ODT, ODS, and ODP through the fixed isolated converter. PDF-to-DOCX is implemented for unprotected text, mixed, and scanned PDFs. See [the conversion specification](file-conversion-spec.md) for output behavior.
+- Protected PDFs are rejected without a password prompt. OCR, general image conversion, and video conversion remain outside the supported operations.
 - The approved [chat processing audit](chat-audit-spec.md) has its storage boundary in place. Capture, administrator access, and retention remain pending. Current conversion failures do not yet receive diagnostic IDs or 30-day audit records.
 
 ## Current evidence
@@ -44,7 +44,7 @@ Controlled development coverage is checked in as executable tests and Docker/bro
 
 - Complete deployment smoke tests for the current revision and preserve their revision and environment with the release evidence.
 - Verify the selected live hosted route separately from controlled and local model checks.
-- Complete PDF-to-DOCX and the chat processing audit against the active specifications for this checkout. The end-to-end conversion check is tracked in [#135](https://github.com/manchoren/SuperHarry2/issues/135).
+- Validate conversion end to end through the real disposable worker under [#135](https://github.com/manchoren/SuperHarry2/issues/135). Complete audit capture, administrator access, retention, and integration under [#139](https://github.com/manchoren/SuperHarry2/issues/139). The ticket's PDF-to-DOCX example still describes the operation as unavailable and needs reconciliation before audit acceptance.
 - Revalidate the browser worker, mediator, and shared search ledger before enabling live web search in a deployment.
 
 ## Historical records

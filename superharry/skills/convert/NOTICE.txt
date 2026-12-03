@@ -9,3 +9,9 @@ converter image at /opt/converter/notices/.
 
 LibreOffice project: https://www.libreoffice.org/
 LibreOffice source: https://download.documentfoundation.org/libreoffice/src/
+
+PDF-to-DOCX runtime:
+pdf2docx 0.5.8 is distributed under GPL-3.0.
+PyMuPDF 1.26.0 is dual-licensed under GNU AGPL-3.0 or an Artifex commercial
+license. This project uses PyMuPDF under GNU AGPL-3.0 and distributes the
+converter source and applicable network-use obligations with the project.

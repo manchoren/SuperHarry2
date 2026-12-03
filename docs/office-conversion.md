@@ -35,8 +35,32 @@ Supported input formats:
 - ODS
 - ODP
 
-PDF-to-DOCX, scanned-page conversion, OCR, passwords, video conversion, and
-general image conversion are not exposed by this skill.
+PDF-to-DOCX accepts the bounded operation contract below. Scanned-page
+conversion and OCR behavior follow the file-conversion specification. All-text
+PDFs use the pinned `pdf2docx` adapter and do not promise pixel-perfect layout
+fidelity. Password handling, video conversion, and general image conversion are
+not exposed.
+
+```json
+{
+  "operation": "pdf-to-docx",
+  "parameters": {
+    "filename": "result.docx",
+    "dpi": 150
+  }
+}
+```
+
+`parameters` is optional. `filename` is a simple `.docx` basename of at most 120
+characters. `dpi` is an integer from 72 through 300 and defaults to 150.
+Unknown parameters, wrong types, and out-of-range values are rejected. Protected,
+malformed, unsupported, and over-limit PDFs use stable sanitized error codes.
+When a PDF contains any page without sufficient selectable text, every source
+page is rendered as an image in the DOCX at the bounded DPI. This path does not
+perform OCR and does not add editable text from scanned pages.
+An image-only DOCX can be converted back to PDF through `office-to-pdf`;
+LibreOffice is given the fixed isolated worker and original page images are
+preserved in the resulting PDF.
 
 ## Runtime boundary
 
@@ -67,6 +91,8 @@ imports successful PDFs and keeps downloads owner-scoped.
 
 The worker pins LibreOffice `4:26.8.3.1` Debian packages in the
 `skill-converter-worker` Docker stage and the Python packages in
-`requirements-skill.txt`, including `pypdf`. The LibreOffice Debian copyright
-record, MPL-2.0 text, Apache-2.0 text, and a short notice are preserved beside
-the skill and copied into the image under `/opt/converter/notices/`.
+`requirements-skill.txt`, including `pypdf`, `pdf2docx==0.5.8`, and
+`PyMuPDF==1.26.0` with their resolved transitive dependencies. The LibreOffice
+Debian copyright record, MPL-2.0 text, Apache-2.0 text, pdf2docx GPL-3.0 text,
+PyMuPDF AGPL-3.0 notice, and a short runtime notice are preserved beside the
+skill and copied into the image under `/opt/converter/notices/`.
