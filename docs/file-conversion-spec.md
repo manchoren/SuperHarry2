@@ -19,8 +19,15 @@ Users can explicitly ask the agent to convert selected office files to PDF or un
 5. As a user, I want a protected PDF to be rejected with safe guidance for producing an unprotected copy, without entering its password into SuperHarry2.
 6. As an operator, I want the converter to run in the existing isolated, resource-bounded skill environment so that documents cannot access application credentials, the Docker socket, or the network.
 7. As an operator, I want bounded parameters exposed for individual conversions so that the user can ask the agent to adjust output quality when a result needs improvement, without allowing generated code changes.
+8. As a user, I want the agent to recover from choosing the wrong skill or sending invalid arguments so that I can get the requested file in the same chat turn.
+9. As a user with saved skill references, I want those references to keep working after a rename so that existing workflows still run.
 
 ## Implementation decisions
+
+- Advertise `read-docx`, `create-docx`, `read-pdf`, `create-pdf`, `read-xlsx`, and `create-xlsx` as separate capabilities. Resolve legacy `docx`, `pdf`, and `xlsx` references according to their existing read or create operation. Keep those aliases out of agent discovery.
+- Include `convert` in discovery with the explicit `office-to-pdf` and `pdf-to-docx` operations and their bounded options. Configure the queue and converter worker in the supported Docker Desktop runtime. Discovery reports when a required worker is unavailable.
+- Return skill invocation rejections to the agent as structured tool results with a stable error code, retryability, and safe corrective guidance. For example, a DOCX conversion requested through `read-docx` identifies `convert` and `office-to-pdf`, while an invalid conversion option identifies the field to correct. An unavailable worker is a runtime blocker. Ask the user only when required input is missing or ambiguous.
+- Allow bounded recovery in the same Chat submission using the same authorized attachment. Reject identical retries within the turn. Once a job is accepted, track it by its job ID and avoid duplicate dispatch or output. Apply existing file authorization, limits, and worker isolation to every attempt.
 
 - Create a repository-managed `convert` skill with a fixed Python entrypoint and a narrow documented operation and parameter schema. The agent may select a supported operation and parameters, but cannot provide or modify executable code.
 - Support office-to-PDF for DOCX, XLSX, PPTX, ODT, ODS, and ODP using LibreOffice in a dedicated isolated converter worker. Support PDF-to-DOCX using pinned `pdf2docx` and PyMuPDF dependencies. Preserve their upstream license notices. `pdf2docx` is no longer actively maintained by Artifex, so pin its version and dependency set and own compatibility maintenance.
@@ -33,6 +40,8 @@ Users can explicitly ask the agent to convert selected office files to PDF or un
 - Adapt the existing document-skill conventions and inspect relevant public skill implementations as references, but keep the local executable fixed and tailored to the worker. Do not import a broad arbitrary-code conversion workflow.
 
 ## Testing decisions
+
+- Through authenticated Chat in Docker Desktop, use a scripted model and a synthetic DOCX to force a wrong-skill call. Verify that the model receives the structured rejection, switches to `convert`, and delivers one downloadable PDF from one queued job on the isolated worker. Exercise parameter correction, unavailable workers, exhausted retries, and legacy references through the same entry point. Verify tool activity and the final Chat processing audit outcome.
 
 - Test external behavior through the public chat/skill path using synthetic files: explicit selection and ownership, supported format matrix, generated artifact contents and download, original preservation, unsupported and malformed input errors, limits, timeouts, and cleanup.
 - Test PDF conversion with synthetic text, mixed text/scanned pages, all-scanned pages, and image-only DOCX fixtures. Verify that a mixed PDF produces page images for every page, while text PDFs use the editable conversion path; do not assert pixel-perfect layout for `pdf2docx` output.

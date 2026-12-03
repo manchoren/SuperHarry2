@@ -31,6 +31,9 @@ Every chat submission and assistant attempt has a bounded processing record. Fai
 
 ### Outcomes and errors
 
+- For interactive skill recovery, use structured tool outcomes for activity and terminal Chat processing audit classification. A returned discovery catalog is a successful discovery even if a description contains words such as “cannot.” Record each tool attempt's actual state in Chat activity.
+- A rejected skill call followed by successful recovery ends with a successful Chat processing audit outcome. If the turn ends in skill failure, record the normalized terminal error and show the diagnostic ID. An assistant reply containing failure guidance can still be persisted and displayed.
+
 7. Normalize every terminal attempt into one stable outcome: `success`, `validation_rejected`, `gateway_failure`, `skill_failure`, `interrupted`, `cancelled`, or `timeout`.
 8. Store a stable normalized error code, a safe exception class, and a bounded explanation for rejected or failed attempts. Error codes and explanations must come from explicit application mappings rather than raw exception text.
 9. The minimum expected mapping includes:
@@ -112,6 +115,8 @@ The audit storage and privacy boundary must remain separate from conversation di
 - The operator command is idempotent, bounded, and reports explicit counts or failures.
 
 ## Test seams
+
+- Use the authenticated Chat flow with a scripted model to verify that wrong-skill and invalid-parameter rejections reach the model. Assert that the activity shows the actual tool outcomes and that the Chat processing audit reflects the terminal result after successful recovery, unavailable workers, or exhausted retries. See the [file conversion specification](file-conversion-spec.md) for the Docker recovery scenario.
 
 - **Model and recording tests:** unique records for every delivery/attempt, nullable pre-admission identifiers, owner/role snapshots, stable outcomes/codes, bounded metadata, safe extension extraction, malformed exception redaction, retry/repeat behavior, and deletion survival.
 - **Chat-flow tests:** validation rejection, gateway failure, success, interruption, cancellation, timeout, skill validation failure, skill execution failure, unsupported conversion operation, restart recovery, and scheduled attempts through public or controlled chat seams.
