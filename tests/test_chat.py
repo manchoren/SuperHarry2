@@ -925,6 +925,34 @@ class ChatTests(TestCase):
             ], "failed": 0},
         ])
 
+    def test_informational_activity_is_grouped_beside_attempt_in_notice_order_and_closed(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Grouped notices")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Use the alternate route")
+        conversation.messages.create(
+            prompt=prompt,
+            role=Message.Role.ASSISTANT,
+            content="Done",
+            activity=[
+                {"kind": "notice", "label": ""},
+                {"kind": "notice", "label": "Conversation context compacted automatically."},
+                {"kind": "tool", "label": "Search skills", "state": "complete"},
+                {"kind": "notice", "label": "Auto used test/alternate"},
+            ],
+        )
+
+        response = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(response, 'class="assistant-activity-notices sh-assistant-activity-notices"', count=1)
+        self.assertNotContains(response, 'class="assistant-activity-notices sh-assistant-activity-notices" open')
+        notice_markup = response.content.decode()
+        compacted_index = notice_markup.index("Conversation context compacted automatically.")
+        fallback_index = notice_markup.index("Auto used test/alternate")
+        tool_index = notice_markup.index("Search skills")
+        self.assertLess(compacted_index, tool_index)
+        self.assertLess(compacted_index, fallback_index)
+
     def test_retry_keeps_activity_isolated_from_the_prior_assistant_attempt(self):
         from superharry.models import Conversation, Message
 
@@ -1876,7 +1904,7 @@ class ChatTests(TestCase):
         self.assertEqual(self.requests[-1][2]["model"], "superharry-auto")
 
     def test_auto_records_the_effective_model_reported_by_omniroute(self):
-        from superharry.models import ChatRoute, ConversationEvent
+        from superharry.models import ChatRoute, ConversationEvent, Message
 
         ChatRoute.select("superharry-auto")
         with self.settings(AUTO_CHAT_MODEL="superharry-auto"), patch(
@@ -1887,6 +1915,11 @@ class ChatTests(TestCase):
             response = self.client.post("/chat/send/", {"message": "Identify the routed model", "model": "auto"})
             list(response.streaming_content)
         self.assertTrue(ConversationEvent.objects.filter(content="Auto used test/alternate").exists())
+        reply = Message.objects.filter(role=Message.Role.ASSISTANT).latest("pk")
+        self.assertIn(
+            {"kind": "notice", "label": "Auto used test/alternate", "state": "complete"},
+            reply.activity,
+        )
 
     def test_auto_reports_an_unknown_effective_model_without_gateway_metadata(self):
         from superharry.models import ChatRoute, ConversationEvent
@@ -2212,6 +2245,11 @@ class ChatTests(TestCase):
         self.assertTrue(ConversationEvent.objects.filter(
             conversation=conversation, content="Conversation context compacted automatically.",
         ).exists())
+        reply = Message.objects.filter(conversation=conversation, role=Message.Role.ASSISTANT).latest("pk")
+        self.assertIn(
+            {"kind": "notice", "label": "Conversation context compacted automatically."},
+            reply.activity,
+        )
         outbound = json.dumps(self.requests[-1][2]["messages"])
         self.assertIn("Keep this first request", outbound)
         self.assertIn("Summary of earlier conversation messages", outbound)

@@ -121,6 +121,10 @@ Message.objects.create(
     content="Partial reply",
     complete=False,
     prompt=prompt,
+    activity=[
+        {"kind": "notice", "label": "Conversation context compacted automatically."},
+        {"kind": "notice", "label": "Auto used test/alternate"},
+    ],
 )
 Schedule.objects.create(
     owner=user,
@@ -415,6 +419,19 @@ with sync_playwright() as p:
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.set_viewport_size({"width": 1440, "height": 900})
+    notice_disclosure = page.locator("details.assistant-activity-notices")
+    assert notice_disclosure.count() == 1
+    assert not notice_disclosure.evaluate("element => element.open")
+    notice_summary = notice_disclosure.locator("summary")
+    notice_summary.click()
+    assert notice_disclosure.evaluate("element => element.open")
+    assert notice_disclosure.locator("li").nth(0).inner_text() == "Conversation context compacted automatically."
+    assert notice_disclosure.locator("li").nth(1).inner_text() == "Auto used test/alternate"
+    notice_summary.focus()
+    page.keyboard.press("Enter")
+    assert not notice_disclosure.evaluate("element => element.open")
+    page.keyboard.press("Enter")
+    assert notice_disclosure.evaluate("element => element.open")
     retry_box = page.get_by_role("button", name="Retry reply").bounding_box()
     assert retry_box["height"] >= 44
     page.get_by_role("button", name="Retry reply").click()
@@ -463,6 +480,7 @@ with sync_playwright() as p:
     reasoning.locator("summary").focus()
     page.keyboard.press("Enter")
     assert not reasoning.evaluate("element => element.open")
+    assert notice_disclosure.evaluate("element => element.open")
     page.reload()
     assert page.locator("details.temporary-reasoning").count() == 0
     page.wait_for_url("**/chat/%s/" % conversation.pk)

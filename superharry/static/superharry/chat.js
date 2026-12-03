@@ -404,6 +404,9 @@ function ensureAssistantActivity(output) {
 }
 
 function renderLiveActivity(activity, rows) {
+  const openStates = new Map(
+    Array.from(activity.querySelectorAll(":scope > details")).map(details => [details.dataset.activityKind, details.open])
+  );
   activity.replaceChildren();
   let toolDetails = null;
   let toolActions = null;
@@ -417,6 +420,8 @@ function renderLiveActivity(activity, rows) {
         toolActionRows = [];
         toolDetails = document.createElement("details");
         toolDetails.className = "assistant-activity-group";
+        toolDetails.dataset.activityKind = `tools:${row.label}`;
+        toolDetails.open = openStates.get(toolDetails.dataset.activityKind) || false;
         const summary = document.createElement("summary");
         const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         icon.setAttribute("class", "sh-icon");
