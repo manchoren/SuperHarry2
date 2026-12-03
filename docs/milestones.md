@@ -26,9 +26,17 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## 4. File conversion
 
-- Office-to-PDF is implemented for DOCX, XLSX, PPTX, ODT, ODS, and ODP through the fixed isolated converter. PDF-to-DOCX is implemented for unprotected text, mixed, and scanned PDFs. See [the conversion specification](file-conversion-spec.md) for output behavior.
-- Protected PDFs are rejected without a password prompt. OCR, general image conversion, and video conversion remain outside the supported operations.
-- The approved [chat processing audit](chat-audit-spec.md) has its storage boundary in place. Capture, administrator access, and retention remain pending. Current conversion failures do not yet receive diagnostic IDs or 30-day audit records.
+### 4A. Office to PDF
+
+- The agent can invoke the implemented fixed converter for DOCX, XLSX, PPTX, ODT, ODS, and ODP to PDF. Video and general image conversion remain deferred.
+- Synthetic-file checks cover conversion behavior, ownership, artifacts/downloads, worker isolation, limits, and cleanup. Record Docker and deployment evidence separately.
+
+### 4B. PDF to DOCX
+
+- The agent can invoke the same fixed converter for unprotected PDF to DOCX. Text PDFs use the pinned text converter; scanned or mixed PDFs produce a DOCX with an image of every page. This does not perform OCR.
+- Protected PDFs are rejected. The failure does not request or accept a password and tells authorized users to create an unprotected copy in a trusted local application before retrying; users without authorization are directed to the document owner.
+- Synthetic-file checks cover conversion behavior, mixed and all-scanned PDFs, protected-PDF rejection and guidance, ownership, artifacts/downloads, password absence, worker isolation, limits, and cleanup. Record local, Docker, deployment, and production evidence separately.
+- Conversion failures participate in the shared Chat processing audit: user-visible failures provide a diagnostic ID, and sanitized records are visible only to administrators and expire after 30 days.
 
 ## Current evidence
 

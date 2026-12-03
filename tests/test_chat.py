@@ -325,6 +325,108 @@ class ChatTests(TestCase):
             selected.refresh_from_db()
             self.assertEqual(bytes(selected.payload), original)
 
+    def test_protected_pdf_to_docx_returns_mapped_diagnostic(self):
+        from superharry.models import ChatInput, ChatProcessingAudit, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="PDF conversion")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Private prompt")
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="private-source.pdf",
+            media_type="application/pdf",
+            payload=b"synthetic encrypted PDF fixture",
+        )
+        request = {
+            "name": "convert",
+            "input": json.dumps({"operation": "pdf-to-docx"}),
+            "input_ids": [selected.pk],
+        }
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill", "arguments": json.dumps(request),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+
+        protected_outcome = {
+            "status": "failed",
+            "stage": "execution",
+            "reason": "skill_reported_error",
+            "error_code": "protected_pdf",
+        }
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value=protected_outcome):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Convert this PDF to DOCX"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        audit = ChatProcessingAudit.objects.get()
+        self.assertEqual(audit.selected_skill, "convert")
+        self.assertEqual(audit.operation, "pdf-to-docx")
+        self.assertEqual(audit.selected_inputs, [{"id": selected.pk, "kind": "input", "extension": "pdf"}])
+        self.assertEqual(
+            (audit.outcome, audit.error_code, events),
+            (ChatProcessingAudit.Outcome.VALIDATION_REJECTED, "protected_pdf", events),
+        )
+        self.assertEqual(
+            audit.explanation,
+            "The PDF is protected. Create an unprotected copy in a trusted local application and try again.",
+        )
+        self.assertEqual(events[-1]["diagnostic_id"], str(audit.diagnostic_id))
+        self.assertFalse(audit.assistant_attempt.content.find("private-source.pdf") >= 0)
+        self.assertNotIn("synthetic encrypted PDF fixture", audit.assistant_attempt.content)
+        self.assertIn(f"Diagnostic ID: {audit.diagnostic_id}", audit.assistant_attempt.content)
+
+    def test_pdf_to_docx_reaches_converter_and_audits_success(self):
+        from superharry.models import ChatInput, ChatProcessingAudit, Conversation, Message, SkillOutbox
+
+        conversation = Conversation.objects.create(owner=self.user, title="PDF conversion success")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Private PDF prompt")
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="private-source.pdf",
+            media_type="application/pdf",
+            payload=b"synthetic PDF fixture",
+        )
+        request = {
+            "name": "convert",
+            "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"filename": "converted.docx"}}),
+            "input_ids": [selected.pk],
+        }
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill", "arguments": json.dumps(request),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "The PDF was converted."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        success_outcome = {"status": "complete", "output": "Created converted.docx."}
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value=success_outcome):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Convert the PDF to DOCX"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        audit = ChatProcessingAudit.objects.get()
+        payload = SkillOutbox.objects.get().payload
+        self.assertEqual(payload["runtime"], "office-converter")
+        self.assertEqual(audit.selected_skill, "convert")
+        self.assertEqual(audit.operation, "pdf-to-docx")
+        self.assertEqual(audit.selected_inputs, [{"id": selected.pk, "kind": "input", "extension": "pdf"}])
+        self.assertEqual(audit.state, ChatProcessingAudit.State.TERMINAL)
+        self.assertEqual(audit.outcome, ChatProcessingAudit.Outcome.SUCCESS)
+        self.assertNotIn("private-source.pdf", audit.explanation)
+        self.assertEqual(events[-1], {"done": True})
     def test_skill_cannot_select_file_from_another_conversation(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
         skill = VmSkill.objects.create(owner=self.user, name='file-reader', purpose='Read files', instructions='Read', files={'main.py': 'print(input())'})
@@ -1157,7 +1259,8 @@ class ChatTests(TestCase):
         occurrence = schedule.occurrences.get()
         self.assertEqual(occurrence.status, "interrupted")
         self.assertEqual(occurrence.failure_reason, "")
-        self.assertEqual(occurrence.reply.content, "Partial reply")
+        self.assertTrue(occurrence.reply.content.startswith("Partial reply"))
+        self.assertIn("Diagnostic ID:", occurrence.reply.content)
         self.assertFalse(occurrence.reply.complete)
 
     def test_empty_gateway_error_remains_an_error_event(self):
@@ -1165,7 +1268,9 @@ class ChatTests(TestCase):
 
         with patch("superharry.chat.stream_reply", side_effect=GatewayFailure("")):
             response = self.client.post("/chat/send/", {"message": "Hello"})
-            self.assertEqual([json.loads(chunk) for chunk in response.streaming_content], [{"error": ""}])
+            event = [json.loads(chunk) for chunk in response.streaming_content][-1]
+            self.assertEqual(event["error"], "The selected model could not complete the request.")
+            self.assertTrue(event["diagnostic_id"])
 
     def test_initial_recurring_time_in_dst_gap_uses_first_valid_instant(self):
         arguments = json.dumps({"prompt": "Review", "due_at": "2026-03-08T02:30:00-05:00", "timezone": "America/New_York", "repetition": "daily"})
@@ -1775,7 +1880,8 @@ class ChatTests(TestCase):
             "message": "Use unsupported reasoning", "model": "test/free-model", "reasoning_effort": "high",
         })
         self.assertEqual(response.status_code, 400)
-        self.assertJSONEqual(response.content, {"error": "This model does not support that reasoning level."})
+        self.assertEqual(response.json()["error"], "This model does not support that reasoning level.")
+        self.assertTrue(response.json()["diagnostic_id"])
 
     def test_existing_conversation_reasoning_preference_is_owned_and_persisted(self):
         from superharry.models import Conversation
@@ -1938,10 +2044,61 @@ class ChatTests(TestCase):
         response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Continue"})
         events = [json.loads(chunk) for chunk in response.streaming_content]
 
-        self.assertEqual(events[-1], {"error": "This request exceeds the context limit and there are no older messages to compact."})
+        self.assertEqual(events[-1]["error"], "This request exceeds the context limit and there are no older messages to compact.")
+        self.assertTrue(events[-1]["diagnostic_id"])
         self.assertEqual(self.requests, [])
         self.assertIsNone(ChatSubmission.objects.get(owner=self.user).submitted_day)
         self.assertContains(self.client.get(f"/chat/{conversation.pk}/"), "First")
+
+    def test_successful_chat_submission_has_a_distinct_audit_record_and_diagnostic_id(self):
+        from superharry.models import ChatProcessingAudit
+
+        response = self.client.post("/chat/send/", {"message": "Synthetic audit request"})
+        list(response.streaming_content)
+
+        audit = ChatProcessingAudit.objects.get()
+        self.assertEqual(audit.owner, self.user)
+        self.assertEqual(audit.outcome, ChatProcessingAudit.Outcome.SUCCESS)
+        self.assertEqual(audit.stage, ChatProcessingAudit.Stage.FINALIZATION)
+        self.assertIsNotNone(audit.submission_id)
+        self.assertIsNotNone(audit.prompt_message_id)
+        self.assertIsNotNone(audit.assistant_attempt_id)
+        self.assertNotIn("Synthetic audit request", str(audit.selected_inputs))
+
+    def test_rejected_chat_submission_has_diagnostic_id(self):
+        from superharry.models import ChatProcessingAudit
+
+        response = self.client.post("/chat/send/", {"message": ""})
+
+        self.assertEqual(response.status_code, 400)
+        audit = ChatProcessingAudit.objects.get()
+        self.assertEqual(audit.outcome, ChatProcessingAudit.Outcome.VALIDATION_REJECTED)
+        self.assertEqual(audit.error_code, "malformed_request")
+        self.assertEqual(response.json()["diagnostic_id"], str(audit.diagnostic_id))
+
+    def test_repeated_submission_delivery_creates_a_separate_audit_record(self):
+        from uuid import uuid4
+
+        from superharry.models import ChatProcessingAudit
+
+        submission_id = str(uuid4())
+        first = self.client.post("/chat/send/", {
+            "message": "Repeated delivery fixture",
+            "submission_id": submission_id,
+        })
+        list(first.streaming_content)
+        repeated = self.client.post("/chat/send/", {
+            "message": "Repeated delivery fixture",
+            "submission_id": submission_id,
+        })
+
+        self.assertEqual(repeated.status_code, 204)
+        audits = list(ChatProcessingAudit.objects.order_by("pk"))
+        self.assertEqual(len(audits), 2)
+        self.assertNotEqual(audits[0].diagnostic_id, audits[1].diagnostic_id)
+        self.assertEqual(audits[1].outcome, ChatProcessingAudit.Outcome.SUCCESS)
+        self.assertEqual(audits[1].error_code, "")
+        self.assertEqual(audits[1].submission_id, audits[0].submission_id)
 
     def test_auto_compaction_summarizes_older_turns_before_context_overflow(self):
         from superharry.models import ChatLimits, Conversation, ConversationEvent, ConversationSummary, Message
@@ -1994,7 +2151,8 @@ class ChatTests(TestCase):
         with patch("superharry.chat.available_route_catalog", return_value={"test/alternate": {"id": "test/alternate"}}):
             response = self.client.post("/chat/send/", {"message": "Use Free", "model": "free"})
         self.assertEqual(response.status_code, 503)
-        self.assertJSONEqual(response.content, {"error": "The Free model is unavailable."})
+        self.assertEqual(response.json()["error"], "The Free model is unavailable.")
+        self.assertTrue(response.json()["diagnostic_id"])
         self.assertFalse(Conversation.objects.filter(owner=self.user).exists())
 
     def test_reopened_chat_shows_history_and_sends_it_with_the_next_message(self):
@@ -2225,7 +2383,8 @@ class ChatTests(TestCase):
         self.assertEqual(json.loads(next(response.streaming_content)), {"text": "Partial reply"})
         response.close()
         reply = Message.objects.get(role="assistant")
-        self.assertEqual(reply.content, "Partial reply")
+        self.assertTrue(reply.content.startswith("Partial reply"))
+        self.assertIn("Diagnostic ID:", reply.content)
         self.assertFalse(reply.complete)
         self.assertFalse(reply.in_progress)
         self.assertFalse(ChatSubmission.objects.get(reply=reply).active)
@@ -2235,10 +2394,10 @@ class ChatTests(TestCase):
             (200, b'data: {"choices":[{"delta":{"content":"Partial reply"}}]}\n\n')
         )
         interrupted = self.client.post("/chat/send/", {"message": "Original question"})
-        self.assertEqual(
-            [json.loads(chunk) for chunk in interrupted.streaming_content],
-            [{"text": "Partial reply"}, {"error": "The model reply was interrupted."}],
-        )
+        events = [json.loads(chunk) for chunk in interrupted.streaming_content]
+        self.assertEqual(events[0], {"text": "Partial reply"})
+        self.assertEqual(events[1]["error"], "The chat attempt was interrupted. Retry when ready.")
+        self.assertTrue(events[1]["diagnostic_id"])
         history = interrupted["Location"]
         page = self.client.get(history)
         self.assertContains(page, "Partial reply")
@@ -2284,10 +2443,9 @@ class ChatTests(TestCase):
                 self.gateway_responses.append((status, body))
                 previous = len(self.requests)
                 response = self.client.post("/chat/send/", {"message": "Hello"})
-                self.assertEqual(
-                    [json.loads(chunk) for chunk in response.streaming_content],
-                    [{"error": expected}],
-                )
+                events = [json.loads(chunk) for chunk in response.streaming_content]
+                self.assertEqual(events[-1]["error"], expected)
+                self.assertTrue(events[-1]["diagnostic_id"])
                 self.assertContains(self.client.get(response["Location"]), "Incomplete reply")
                 self.assertEqual(len(self.requests), previous + 1)
                 self.assertEqual(self.requests[-1][2]["model"], "test/free-model")

@@ -1,8 +1,10 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from superharry.models import ChatSubmission, Message, ScheduleOccurrence
+from superharry.chat_audit import ERROR_MAPPINGS, attach_diagnostic_to_attempt
+from superharry.models import ChatProcessingAudit, ChatSubmission, Message, ScheduleOccurrence
 from superharry.scheduler import occurrence_key
 
 
@@ -23,3 +25,34 @@ class Command(BaseCommand):
                 cancel_requested_at__isnull=False,
                 cancellation_confirmed_at__isnull=True,
             ).update(active=False, cancellation_confirmed_at=timezone.now())
+            cutoff = timezone.now()
+            interrupted = ChatProcessingAudit.objects.filter(
+                state=ChatProcessingAudit.State.PROCESSING,
+            ).filter(Q(submission__isnull=True) | Q(submission__active=False)).exclude(
+                submission__cancel_requested_at__isnull=False
+            )
+            interrupted_records = list(interrupted.select_related("assistant_attempt"))
+            interrupted.update(
+                stage=ChatProcessingAudit.Stage.FINALIZATION,
+                outcome=ChatProcessingAudit.Outcome.INTERRUPTED,
+                error_code="interrupted",
+                explanation=ERROR_MAPPINGS["interrupted"][1],
+                terminal_at=cutoff,
+                state=ChatProcessingAudit.State.TERMINAL,
+            )
+            cancelled = ChatProcessingAudit.objects.filter(
+                state=ChatProcessingAudit.State.PROCESSING,
+                submission__cancel_requested_at__isnull=False,
+            )
+            cancelled_records = list(cancelled.select_related("assistant_attempt"))
+            cancelled.update(
+                stage=ChatProcessingAudit.Stage.FINALIZATION,
+                outcome=ChatProcessingAudit.Outcome.CANCELLED,
+                error_code="cancelled",
+                explanation=ERROR_MAPPINGS["cancelled"][1],
+                terminal_at=cutoff,
+                state=ChatProcessingAudit.State.TERMINAL,
+            )
+            for audit in (*interrupted_records, *cancelled_records):
+                audit.refresh_from_db(fields=("error_code", "explanation"))
+                attach_diagnostic_to_attempt(audit)

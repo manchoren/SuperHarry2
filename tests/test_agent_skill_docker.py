@@ -545,6 +545,10 @@ class AgentSkillDockerTests(TransactionTestCase):
             self.assertIn(str(run.job_id), output)
             process_queue(Path(directory), runtime_check=validate_runtime, image="superharry-skill-network-test:local")
             self.assertContains(self.client.get(f"/skill-runs/{run.job_id}/"), "SELECTED ONLY")
+            from superharry.models import ChatProcessingAudit
+            audit = ChatProcessingAudit.objects.get(assistant_attempt=run.reply)
+            self.assertEqual(audit.state, ChatProcessingAudit.State.TERMINAL)
+            self.assertEqual(audit.outcome, ChatProcessingAudit.Outcome.SUCCESS)
             from django.core.management import call_command
             from django.utils import timezone
             from superharry.models import Conversation, Schedule

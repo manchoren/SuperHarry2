@@ -46,6 +46,10 @@ _Avoid_: Provider health, route configuration
 The preparation and execution lifecycle of a locally managed skill, including its readiness, eligibility to run, cancellation, and final outcome.
 _Avoid_: Skill job, worker state
 
+**Chat processing audit**:
+Retention-bounded, sanitized metadata for one chat submission or assistant attempt, including a diagnostic ID and terminal outcome, without conversation content.
+_Avoid_: Chat log, conversation audit
+
 **Skill run**:
 One invocation of a skill under a specific owner, with its authorized inputs and execution outcome.
 _Avoid_: Skill definition, skill preparation

@@ -1,0 +1,14 @@
+{% extends 'ui/base.html' %}
+{% load static %}
+{% block title %}Chat audit detail{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'superharry/chat-audit.css' %}">{% endblock %}
+{% block ui_content %}
+{% include 'includes/contextual_navigation.html' with back_url='/chat/audit/' breadcrumbs=breadcrumbs %}
+<header class="sh-heading"><div><h1>Chat audit detail</h1><p class="sh-muted">Sanitized processing metadata only.</p></div></header>
+<dl class="sh-card chat-audit-detail">
+  <dt>Diagnostic ID</dt><dd>{{ audit.diagnostic_id }}</dd><dt>Owner</dt><dd>{{ audit.owner_username|default:"Removed account" }} ({{ audit.owner_id_snapshot|default:"unknown" }})</dd><dt>Owner role</dt><dd>{% if audit.owner_is_privileged %}Administrator{% else %}Regular{% endif %}</dd><dt>Conversation ID</dt><dd>{{ audit.conversation_id|default:"—" }}</dd><dt>Submission ID</dt><dd>{{ audit.submission_id|default:"—" }}</dd><dt>Prompt message ID</dt><dd>{{ audit.prompt_message_id|default:"—" }}</dd><dt>Assistant attempt ID</dt><dd>{{ audit.assistant_attempt_id|default:"—" }}</dd><dt>Model</dt><dd>{{ audit.selected_model|default:"—" }}</dd><dt>Skill</dt><dd>{{ audit.selected_skill|default:"—" }}</dd><dt>Operation</dt><dd>{{ audit.operation|default:"—" }}</dd><dt>Stage</dt><dd>{{ audit.get_stage_display }}</dd><dt>Outcome</dt><dd>{{ audit.get_outcome_display }}</dd><dt>Error code</dt><dd>{{ audit.error_code|default:"—" }}</dd><dt>Explanation</dt><dd>{{ audit.explanation|default:"—" }}</dd><dt>Selected input count</dt><dd>{{ audit.selected_input_count }}</dd><dt>Created</dt><dd><time datetime="{{ audit.created_at|date:'c' }}">{{ audit.created_at|date:"Y-m-d H:i:s" }}</time></dd><dt>Finished</dt><dd>{{ audit.terminal_at|date:"Y-m-d H:i:s"|default:"—" }}</dd>
+  <dt>Exception class</dt><dd>{{ audit.exception_class|default:"Unknown" }}</dd>
+  <dt>Selected input metadata</dt><dd>{% for item in audit.selected_inputs %}{{ item.id|default:"unknown" }} · {{ item.kind }} · {{ item.extension|default:"unknown" }}{% if not forloop.last %}<br>{% endif %}{% empty %}None selected{% endfor %}</dd>
+</dl>
+{% if request.user.is_superuser %}<section class="sh-section"><h2>Administrator detail views</h2><div class="sh-table-region" role="region" aria-label="Administrator detail views" tabindex="0"><table class="sh-table"><thead><tr><th>Viewer</th><th>Role</th><th>Target owner</th><th>Time</th></tr></thead><tbody>{% for event in access_events %}<tr><td>{{ event.viewer_username|default:"Removed account" }}</td><td>{% if event.viewer_is_superuser %}Superuser{% else %}Administrator{% endif %}</td><td>{{ event.target_owner_username|default:"Removed account" }}</td><td><time datetime="{{ event.occurred_at|date:'c' }}">{{ event.occurred_at|date:"Y-m-d H:i:s" }}</time></td></tr>{% empty %}<tr><td colspan="4">No administrator detail views are recorded.</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endblock %}
