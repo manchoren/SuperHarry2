@@ -249,6 +249,60 @@ class ChatTests(TestCase):
             self.assertNotIn('source', queued)
             self.assertNotIn('files', queued)
 
+    def test_convert_routes_owned_pdf_to_docx_and_bounds_docx_output(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title='PDF conversion')
+        prompt = Message.objects.create(conversation=conversation, role='user', content='Earlier PDF')
+        original = b'%PDF- synthetic text PDF'
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name='selected.pdf',
+            media_type='application/pdf',
+            payload=original,
+        )
+        request = {
+            'name': 'convert',
+            'input': json.dumps({
+                'operation': 'pdf-to-docx',
+                'parameters': {'filename': 'selected.docx', 'dpi': 150},
+            }),
+            'input_ids': [selected.pk],
+        }
+        event = {
+            'choices': [{
+                'delta': {
+                    'tool_calls': [{
+                        'index': 0,
+                        'id': 'convert',
+                        'function': {
+                            'name': 'invoke_skill',
+                            'arguments': json.dumps(request),
+                        },
+                    }],
+                },
+            }],
+        }
+        self.gateway_responses.append((200, b'data: ' + json.dumps(event).encode() + b'\n\ndata: [DONE]\n\n'))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory, SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f'/chat/{conversation.pk}/send/',
+                {'message': 'Convert selected.pdf to DOCX'},
+            )
+            list(response.streaming_content)
+            run = SkillRun.objects.get(owner=self.user, skill_name='convert')
+            queued = SkillOutbox.objects.get(execution=run).payload
+            self.assertEqual(queued['runtime'], 'office-converter')
+            self.assertEqual(queued['output_max_bytes'], 8 * 1024 * 1024)
+            self.assertEqual(
+                [(item['id'], item['name']) for item in queued['input_files']],
+                [(selected.pk, selected.name)],
+            )
+
             pdf = b'%PDF-1.7\nsynthetic conversion output\n%%EOF\n'
             (Path(directory) / f'{run.job_id}.skill-result').write_text(
                 json.dumps({'status': 'complete', 'output': 'Created selected.pdf.'}),
