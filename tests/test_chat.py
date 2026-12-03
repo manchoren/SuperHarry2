@@ -916,6 +916,7 @@ class ChatTests(TestCase):
             role=Message.Role.ASSISTANT,
             activity=[
                 {"kind": "tool", "label": "Search skills", "state": "complete"},
+                {"kind": "tool", "label": "Run skill", "state": "failed"},
             ],
         )
         retry = conversation.messages.create(
@@ -928,6 +929,9 @@ class ChatTests(TestCase):
         history = self.client.get(f"/chat/{conversation.pk}/")
 
         self.assertContains(history, "Search skills")
+        self.assertContains(history, "2 tool actions")
+        self.assertContains(history, "1 failed")
+        self.assertContains(history, "Run skill")
         self.assertEqual(retry.activity, [])
         self.assertEqual(prior.activity[0]["label"], "Search skills")
 

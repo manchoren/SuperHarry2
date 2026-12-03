@@ -118,6 +118,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
     failure_kind = "gateway"
     forced_audit_error_code = ""
     exception_class = ""
+    tool_result = ""
 
     def submission_can_continue():
         return ChatSubmission.objects.filter(

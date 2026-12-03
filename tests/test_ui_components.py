@@ -33,6 +33,8 @@ class ComponentCatalogTests(TestCase):
         self.assertContains(response, "Repository skill · read-only detail")
         self.assertContains(response, "Owned skill · draft")
         self.assertContains(response, "Browser control · consent required")
+        self.assertContains(response, "2 tool actions")
+        self.assertContains(response, "1 failed")
         self.assertContains(response, "Pending / running")
         self.assertContains(response, "Success summary")
         self.assertContains(response, "Failure summary")

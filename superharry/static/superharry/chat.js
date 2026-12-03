@@ -419,7 +419,7 @@ function renderLiveActivity(activity, rows) {
         icon.setAttribute("class", "sh-icon");
         icon.setAttribute("aria-hidden", "true");
         const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-        use.setAttribute("href", "/static/superharry/components-icons.svg#icon-skill");
+        use.setAttribute("href", "/static/superharry/vendor/fontawesome-icons.svg#puzzle-piece");
         icon.append(use);
         const count = document.createElement("span");
         count.className = "assistant-activity-count";
@@ -449,6 +449,7 @@ function renderLiveActivity(activity, rows) {
         } else {
           state.textContent = action.state === "interrupted" ? "Interrupted" : action.state[0].toUpperCase() + action.state.slice(1);
         }
+        state.dataset.state = action.state;
         item.append(label, state);
         toolActions.append(item);
       }
@@ -461,7 +462,7 @@ function renderLiveActivity(activity, rows) {
       icon.setAttribute("class", "sh-icon");
       icon.setAttribute("aria-hidden", "true");
       const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-      use.setAttribute("href", "/static/superharry/components-icons.svg#icon-brain");
+      use.setAttribute("href", "/static/superharry/vendor/fontawesome-icons.svg#brain");
       icon.append(use);
       const label = document.createElement("span");
       label.textContent = "Reasoning";

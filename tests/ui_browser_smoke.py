@@ -53,6 +53,7 @@ class Gateway(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         self.wfile.write(
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool","function":{"name":"discover_skills","arguments":"{\\"secret\\":\\"omitted\\"}"}}]}}]}\n\n'
             b'data: {"choices":[{"delta":{"reasoning":"Synthetic reasoning fragment. "}}]}\n\n'
         )
         self.wfile.flush()
@@ -423,6 +424,13 @@ with sync_playwright() as p:
     reasoning.wait_for(state="attached", timeout=10000)
     assert reasoning.evaluate("element => element.open")
     assert reasoning.locator("summary").inner_text() == "Reasoning"
+    tool_activity = page.locator(".assistant-activity details.assistant-activity-group")
+    tool_activity.wait_for(state="attached", timeout=10000)
+    assert "tool action" in tool_activity.locator("summary").inner_text()
+    tool_activity.locator("summary").focus()
+    page.keyboard.press("Enter")
+    assert tool_activity.evaluate("element => element.open")
+    assert tool_activity.locator("li").count() >= 1
     reasoning_screenshot_dir = os.environ.get("UI_REASONING_SCREENSHOT_DIR")
     if reasoning_screenshot_dir:
         Path(reasoning_screenshot_dir).mkdir(parents=True, exist_ok=True)

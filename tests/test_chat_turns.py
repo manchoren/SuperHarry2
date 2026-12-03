@@ -192,6 +192,61 @@ class CoordinatedTurnTests(TestCase):
         self.submission.reply.refresh_from_db()
         self.assertFalse(self.submission.reply.complete)
 
+    def test_consecutive_tool_outcomes_are_sanitized_and_persisted_in_order(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "discover_skills",
+                    "arguments": '{"secret":"raw arguments"}',
+                }
+            }
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": '{"input":"raw input","private":"raw output"}',
+                }
+            }
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult(
+                "failed" if call["name"] == "invoke_skill" else "continue",
+                "raw exception text" if call["name"] == "invoke_skill" else "raw output",
+            ),
+        ))
+
+        activity_events = [event["activity"] for event in events if isinstance(event, dict) and "activity" in event]
+        self.assertEqual(
+            [(row["label"], row["state"]) for row in activity_events],
+            [
+                ("Discover skills", "running"),
+                ("Discover skills", "complete"),
+                ("Run skill", "running"),
+                ("Run skill", "failed"),
+            ],
+        )
+        self.submission.reply.refresh_from_db()
+        self.assertEqual(
+            [(row["kind"], row["label"], row["state"]) for row in self.submission.reply.activity],
+            [
+                ("tool", "Discover skills", "complete"),
+                ("tool", "Run skill", "failed"),
+            ],
+        )
+        serialized = str(self.submission.reply.activity)
+        self.assertNotIn("raw arguments", serialized)
+        self.assertNotIn("raw input", serialized)
+        self.assertNotIn("raw output", serialized)
+        self.assertNotIn("raw exception", serialized)
+        self.assertEqual(events[-1], ChatTurnOutcome("failed"))
+        self.submission.reply.refresh_from_db()
+        self.assertFalse(self.submission.reply.complete)
+
     def test_unprepared_local_skill_never_reaches_the_gateway(self):
         skill = VmSkill.objects.create(
             owner=self.submission.owner,
