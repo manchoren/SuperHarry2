@@ -38,6 +38,24 @@ from .text_skills import text_skill
 _STREAM_CANCELLATION_CHECK = ContextVar("stream_cancellation_check", default=None)
 
 
+def saved_activity_groups(activity):
+    groups = []
+    tool_group = None
+    for row in activity or []:
+        if row.get("kind") == "tool":
+            if tool_group is None:
+                tool_group = {"kind": "tools", "actions": [], "failed": 0}
+                groups.append(tool_group)
+            tool_group["actions"].append(row)
+            if row.get("state") == "failed":
+                tool_group["failed"] += 1
+        else:
+            tool_group = None
+            if row.get("kind") == "reasoning":
+                groups.append(dict(row))
+    return groups
+
+
 def stream_reply(messages, *, route_id, reasoning_effort="none", on_submit=None, tools=None):
     """Read the provider stream in a child process so cancellation can close its socket."""
     cancellation_check = _STREAM_CANCELLATION_CHECK.get()
@@ -396,6 +414,7 @@ def page(request, conversation_id=None):
         ).order_by("turn_order", "pk")
         from .skill_lifecycle import execution_outcome
         for message in history:
+            message.activity_groups = saved_activity_groups(message.activity)
             failures = []
             if message.role == "assistant":
                 for run in message.skill_runs.all():
