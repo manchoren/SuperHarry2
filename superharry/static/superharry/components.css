@@ -135,6 +135,14 @@
 .sh-field small { color: var(--sh-muted); font-weight: 400; }
 .sh-check { display: flex; align-items: flex-start; gap: .5rem; font-size: .9rem; }
 .sh-check input { flex: none; width: 1.05rem; height: 1.05rem; margin: .17em 0 0; accent-color: var(--sh-accent); }
+.sh-model-picker-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .75rem; }
+.sh-memory-toggle { position: relative; display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: .6rem; color: var(--sh-muted); cursor: pointer; }
+.sh-memory-toggle:hover, .sh-memory-toggle:focus-within { color: var(--sh-text); background: var(--sh-selected); }
+.sh-memory-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sh-memory-toggle input:focus-visible + svg { outline: 2px solid var(--sh-focus); outline-offset: 3px; border-radius: .2rem; }
+.sh-memory-toggle input:checked + svg { color: var(--sh-accent); }
+.sh-memory-toggle-tooltip { position: absolute; z-index: 9; top: calc(100% + .35rem); right: 0; width: max-content; max-width: min(18rem, calc(100vw - 5rem)); padding: .4rem .55rem; border: 1px solid var(--sh-line); border-radius: .45rem; color: var(--sh-text); background: var(--sh-surface); box-shadow: 0 .75rem 2rem rgb(0 0 0 / .18); font-size: .75rem; font-weight: 400; opacity: 0; pointer-events: none; transform: translateY(-.2rem); transition: opacity .12s ease, transform .12s ease; }
+.sh-memory-toggle:hover .sh-memory-toggle-tooltip, .sh-memory-toggle:focus-within .sh-memory-toggle-tooltip { opacity: 1; transform: translateY(0); }
 
 .sh-status {
   display: inline-block;
@@ -410,6 +418,7 @@
 .sh-model-picker-empty { padding: .75rem; }
 .sh-settings-model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, auto) auto; align-items: end; gap: .75rem; padding: .85rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); }
 .sh-settings-model-row > p { grid-column: 1 / -1; margin: 0; }
+.sh-settings-model-row > .sh-status { max-width: 100%; min-width: 0; text-wrap: wrap; white-space: normal; }
 .sh-settings-model-row code { display: block; overflow-wrap: anywhere; }
 .catalog-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
 .catalog-profile-section, .catalog-password-section { display: grid; gap: .75rem; min-width: 0; }

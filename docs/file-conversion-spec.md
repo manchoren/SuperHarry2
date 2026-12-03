@@ -1,6 +1,6 @@
 # File conversion skill
 
-**Status:** Office-to-PDF and PDF-to-DOCX are implemented locally; Docker runtime validation is tracked with the relevant issue evidence.
+**Status:** Office-to-PDF and PDF-to-DOCX are implemented locally; end-to-end Docker runtime acceptance remains open where noted by issue evidence.
 
 ## Problem statement
 
