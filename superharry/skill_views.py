@@ -991,6 +991,10 @@ def artifact_status(request, job_id):
     return JsonResponse({
         "pending": outcome is None or not job.artifacts_imported,
         "status": outcome.get("status") if outcome else None,
+        "reason": outcome.get("reason") if outcome else None,
+        "message": outcome.get("message") if outcome else None,
+        "skill_name": job.skill_name,
+        "result_url": reverse("skill-run-detail", args=(job.job_id,)),
         "artifacts": [{"name": delivery.name, "partial": delivery.partial, "removed": delivery.artifact_id is None,
                        "url": reverse("skill-artifact-download", args=(delivery.artifact_id,)) if delivery.artifact_id else None}
                       for delivery in job.artifact_deliveries.all()],

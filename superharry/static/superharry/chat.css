@@ -241,6 +241,19 @@ pre { overflow-x: auto; }
 .chat-page #messages > article { border: 0; padding: .15rem .65rem; background: transparent; }
 .chat-page #messages > .sh-message-user { border: 0; padding: .65rem .8rem; border-radius: var(--sh-radius); background: var(--sh-panel); }
 .chat-page #messages .message-header { justify-content: flex-start; }
+.chat-page #messages .skill-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .5rem;
+  max-width: 65ch;
+  margin-top: .35rem;
+  padding-block: .35rem;
+  font-size: .82rem;
+  line-height: 1.35;
+}
+.chat-page #messages .skill-failure-reason { color: inherit; }
+.chat-page #messages .skill-failure a { font-weight: 650; }
 .chat-page #composer { border-color: var(--sh-control-line); border-radius: .85rem; box-shadow: none; }
 .chat-page #composer .sh-composer-toolbar { align-items: center; }
 .chat-page #composer .sh-send { margin-inline-start: auto; }

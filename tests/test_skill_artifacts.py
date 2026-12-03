@@ -56,6 +56,22 @@ class SkillArtifactTests(TestCase):
                 self.assertEqual(payload["status"], status)
                 self.assertTrue(payload["artifacts"][0]["partial"])
 
+    def test_failed_result_status_exposes_owner_scoped_notice_fields(self):
+        root = Path(self.folder.name)
+        (root / f"{self.run.job_id}.skill-result").write_text(json.dumps({
+            "status": "failed",
+            "reason": "worker_error",
+            "message": "The worker could not open the input.",
+        }))
+
+        payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
+
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["reason"], "worker_error")
+        self.assertEqual(payload["message"], "The worker could not open the input.")
+        self.assertEqual(payload["skill_name"], "demo")
+        self.assertEqual(payload["result_url"], f"/skill-runs/{self.run.job_id}/")
+
     def test_invalid_spool_is_not_imported(self):
         self.write_result("complete")
         path = Path(self.folder.name) / f"{self.run.job_id}.skill-artifacts"

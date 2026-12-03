@@ -87,6 +87,13 @@
       {% endfor %}
       <p>{{ message.content }}</p>
       {% for attachment in message.removed_attachments.all %}<p>{{ attachment.name }} is no longer available</p>{% endfor %}
+      {% for failure in message.skill_failures %}
+        <div class="sh-notice sh-notice-error skill-failure" role="status" aria-live="polite">
+          <strong>{{ failure.label }}:</strong> {{ failure.skill_name }}
+          {% if failure.reason %}<span class="skill-failure-reason">{{ failure.reason }}</span>{% endif %}
+          <a href="{{ failure.result_url }}">View recorded result</a>
+        </div>
+      {% endfor %}
       {% for run in message.skill_runs.all %}
         <p><a href="{% url 'skill-run-detail' run.job_id %}">View {{ run.skill_name }} result</a></p>
         <div class="skill-artifacts" data-status-url="{% url 'skill-artifact-status' run.job_id %}" aria-live="polite"></div>
