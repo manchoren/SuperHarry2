@@ -34,8 +34,10 @@ Supported input formats:
 - ODP
 
 PDF-to-DOCX accepts the bounded operation contract below. Scanned-page
-conversion and OCR behavior follow the file-conversion specification. Password
-handling, video conversion, and general image conversion are not exposed.
+conversion and OCR behavior follow the file-conversion specification. All-text
+PDFs use the pinned `pdf2docx` adapter and do not promise pixel-perfect layout
+fidelity. Password handling, video conversion, and general image conversion are
+not exposed.
 
 ```json
 {
