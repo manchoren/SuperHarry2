@@ -114,6 +114,30 @@ def validate_pdf_input(path, source_name):
         }
 
 
+def convert_text_pdf_to_docx(source, target):
+    try:
+        from pdf2docx import Converter
+        converter = Converter(str(source))
+        try:
+            converter.convert(str(target), start=0, end=None)
+        finally:
+            converter.close()
+    except Exception:
+        raise ValueError("The text PDF could not be converted.")
+    if not target.is_file():
+        raise ValueError("The text PDF conversion produced no DOCX.")
+    if target.stat().st_size > 8 * 1024 * 1024:
+        target.unlink(missing_ok=True)
+        raise ValueError("The generated DOCX exceeds the 8 MiB output limit.")
+    try:
+        with zipfile.ZipFile(target) as archive:
+            if "word/document.xml" not in archive.namelist():
+                raise ValueError("The text PDF conversion produced a malformed DOCX.")
+    except (zipfile.BadZipFile, KeyError):
+        target.unlink(missing_ok=True)
+        raise ValueError("The text PDF conversion produced a malformed DOCX.")
+
+
 def output_name(request, source_name):
     parameters = request.get("parameters", {})
     if not isinstance(parameters, dict) or set(parameters) - {"filename"}:
@@ -167,7 +191,12 @@ def main():
                 "_error": validation_error["code"],
                 "_message": validation_error["message"],
             }
-        raise UnsupportedOperationError("PDF-to-DOCX conversion is not implemented.")
+        classification = classify_pdf_file(source)
+        if classification["conversion"] != "text":
+            raise UnsupportedOperationError("The PDF requires scanned-page conversion.")
+        target = Path(os.environ["SKILL_OUTPUT_DIR"]) / pdf_output_name(request, name)
+        convert_text_pdf_to_docx(source, target)
+        return f"Created {target.name}."
     if operation != "office-to-pdf":
         raise ValueError("Unsupported conversion operation. Use office-to-pdf.")
     files = json.loads(os.environ.get("SKILL_INPUT_MANIFEST", "[]"))

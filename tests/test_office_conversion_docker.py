@@ -18,6 +18,10 @@ from django.test import TransactionTestCase, override_settings
 from openpyxl import Workbook
 from pptx import Presentation
 from pypdf import PdfReader
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table
+from reportlab.pdfgen import canvas
 
 from scripts.skill_sandbox import run_skill
 from scripts.skill_sandbox import container_name
@@ -154,6 +158,63 @@ class OfficeConversionDockerTests(unittest.TestCase):
         self.assertIn("Text that LibreOffice converts.", "".join(
             page.extract_text() or "" for page in PdfReader(BytesIO(content)).pages
         ))
+
+    def test_converts_a_synthetic_text_pdf_to_downloadable_docx(self):
+        source = BytesIO()
+        styles = getSampleStyleSheet()
+        pdf = SimpleDocTemplate(source)
+        table = Table(
+            [["Synthetic heading", "Synthetic value"], ["Synthetic row", "Synthetic table data"]],
+            style=[
+                ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+            ],
+        )
+        pdf.build([
+            Paragraph("Synthetic first page heading", styles["Heading1"]),
+            Paragraph("Synthetic first page paragraph", styles["BodyText"]),
+            table,
+            Paragraph("Synthetic second page heading", styles["Heading1"]),
+            Paragraph("Synthetic second page paragraph", styles["BodyText"]),
+        ])
+
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"filename": "converted.docx", "dpi": 150},
+            },
+            name="selected.pdf",
+            data=source.getvalue(),
+        )
+
+        self.assertEqual(outcome["status"], "complete", outcome)
+        self.assertEqual([item["name"] for item in outcome["artifacts"]], ["converted.docx"])
+        content = base64.b64decode(outcome["artifacts"][0]["data"])
+        document = Document(BytesIO(content))
+        text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        table_text = "\n".join(
+            cell.text
+            for table in document.tables
+            for row in table.rows
+            for cell in row.cells
+        )
+        self.assertIn("Synthetic first page", text)
+        self.assertIn("Synthetic second page", text)
+        self.assertIn("Synthetic table data", table_text)
+
+    def test_rejects_corrupt_pdf_with_sanitized_error(self):
+        outcome = self.invoke(
+            {
+                "operation": "pdf-to-docx",
+                "parameters": {"dpi": 150},
+            },
+            name="corrupt.pdf",
+            data=b"not a PDF",
+        )
+        self.assertEqual(outcome["status"], "failed", outcome)
+        self.assertEqual(outcome["reason"], "skill_reported_error")
+        self.assertIn("malformed or unsupported", outcome["message"])
+        self.assertEqual(outcome.get("artifacts", []), [])
 
     def test_converts_every_supported_office_format_and_preserves_content(self):
         for suffix in (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"):
