@@ -41,16 +41,25 @@ _STREAM_CANCELLATION_CHECK = ContextVar("stream_cancellation_check", default=Non
 def saved_activity_groups(activity):
     groups = []
     tool_group = None
+    notice_group = None
     for row in activity or []:
         if row.get("kind") == "tool":
+            notice_group = None
             if tool_group is None:
                 tool_group = {"kind": "tools", "actions": [], "failed": 0}
                 groups.append(tool_group)
             tool_group["actions"].append(row)
             if row.get("state") == "failed":
                 tool_group["failed"] += 1
+        elif row.get("kind") == "notice":
+            tool_group = None
+            if notice_group is None:
+                notice_group = {"kind": "notices", "actions": []}
+                groups.append(notice_group)
+            notice_group["actions"].append(row)
         else:
             tool_group = None
+            notice_group = None
             if row.get("kind") == "reasoning":
                 groups.append(dict(row))
     return groups

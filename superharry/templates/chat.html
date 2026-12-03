@@ -41,7 +41,7 @@
         {% if message.role == "user" %}{% include 'includes/avatar.html' %}{% endif %}
       </header>
       {% if message.role == "assistant" and message.activity_groups %}
-        <div class="assistant-activity" aria-label="Assistant attempt activity">
+        <div class="assistant-activity sh-assistant-activity" aria-label="Assistant attempt activity">
           {% for group in message.activity_groups %}
             {% if group.kind == "tools" %}
               <details class="assistant-activity-group">
@@ -56,6 +56,18 @@
                       <span>{{ action.label }}</span>
                       {% if action.url %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">Queued; view run</a>{% elif action.state == "failed" %}<span class="assistant-activity-state" data-state="failed">Failed</span>{% else %}<span class="assistant-activity-state" data-state="{{ action.state }}">{{ action.state|capfirst }}</span>{% endif %}
                     </li>
+                  {% endfor %}
+                </ul>
+              </details>
+            {% elif group.kind == "notices" %}
+              <details class="assistant-activity-notices sh-assistant-activity-notices">
+                <summary>
+                  <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-audit"></use></svg>
+                  <span>Agent activity</span>
+                </summary>
+                <ul>
+                  {% for action in group.actions %}
+                    <li>{{ action.label }}</li>
                   {% endfor %}
                 </ul>
               </details>

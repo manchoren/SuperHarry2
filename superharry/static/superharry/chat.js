@@ -396,7 +396,7 @@ function ensureAssistantActivity(output) {
   let activity = article.querySelector(":scope > .assistant-activity");
   if (!activity) {
     activity = document.createElement("div");
-    activity.className = "assistant-activity";
+    activity.className = "assistant-activity sh-assistant-activity";
     activity.setAttribute("aria-label", "Assistant attempt activity");
     article.insertBefore(activity, output);
   }
@@ -408,6 +408,9 @@ function renderLiveActivity(activity, rows) {
   let toolDetails = null;
   let toolActions = null;
   let toolActionRows = [];
+  let noticeDetails = null;
+  let noticeActions = null;
+  let noticeRows = [];
   for (const row of rows) {
     if (row.kind === "tool") {
       if (!toolDetails) {
@@ -441,6 +444,7 @@ function renderLiveActivity(activity, rows) {
         label.textContent = action.label;
         const state = document.createElement("span");
         state.className = "assistant-activity-state";
+        state.dataset.state = action.state;
         if (action.url) {
           const link = document.createElement("a");
           link.href = action.url;
@@ -452,6 +456,33 @@ function renderLiveActivity(activity, rows) {
         state.dataset.state = action.state;
         item.append(label, state);
         toolActions.append(item);
+      }
+    } else if (row.kind === "notice") {
+      toolDetails = null;
+      toolActions = null;
+      toolActionRows = [];
+      if (!noticeDetails) {
+        noticeDetails = document.createElement("details");
+        noticeDetails.className = "assistant-activity-notices sh-assistant-activity-notices";
+        const summary = document.createElement("summary");
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("class", "sh-icon");
+        icon.setAttribute("aria-hidden", "true");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        use.setAttribute("href", "/static/superharry/components-icons.svg#icon-audit");
+        icon.append(use);
+        summary.append(icon, document.createTextNode("Agent activity"));
+        noticeDetails.append(summary);
+        noticeActions = document.createElement("ul");
+        noticeDetails.append(noticeActions);
+        activity.append(noticeDetails);
+      }
+      if (!noticeRows.some(item => item.label === row.label)) noticeRows.push(row);
+      noticeActions.replaceChildren();
+      for (const notice of noticeRows) {
+        const item = document.createElement("li");
+        item.textContent = notice.label;
+        noticeActions.append(item);
       }
     } else if (row.kind === "reasoning") {
       toolDetails = null;
@@ -511,6 +542,31 @@ async function readReply(body, output) {
           if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
           continue;
         }
+        if (event.skill_failure) {
+          const failure = event.skill_failure;
+          const article = output.parentElement;
+          if (article && !article.querySelector(".skill-failure")) {
+            const notice = document.createElement("div");
+            notice.className = "sh-notice sh-notice-error skill-failure";
+            notice.setAttribute("role", "status");
+            notice.setAttribute("aria-live", "polite");
+            const label = document.createElement("strong");
+            label.textContent = failure.status === "timeout"
+              ? `Skill timed out: ${failure.skill_name}`
+              : `Skill failed: ${failure.skill_name}`;
+            notice.append(label);
+            if (failure.reason) notice.append(document.createTextNode(` ${failure.reason}`));
+            if (failure.result_url) {
+              notice.append(document.createTextNode(" "));
+              const link = document.createElement("a");
+              link.href = failure.result_url;
+              link.textContent = "View recorded result";
+              notice.append(link);
+            }
+            article.insertBefore(notice, output);
+          }
+          continue;
+        }
         if (event.reasoning) {
           if (!reasoningPanel) {
             reasoningPanel = document.createElement("details");
@@ -520,7 +576,7 @@ async function readReply(body, output) {
             summary.textContent = "Reasoning";
             const content = document.createElement("p");
             reasoningPanel.append(summary, content);
-            output.parentElement?.before(reasoningPanel);
+            output.parentElement?.insertBefore(reasoningPanel, output);
             summary.addEventListener("click", () => {
               setTimeout(() => {
                 manualState = reasoningPanel.open ? "open" : "closed";
@@ -539,16 +595,10 @@ async function readReply(body, output) {
         }
         if (event.model_event) {
           if (event.model_event === "Auto model is unknown") continue;
-          const history = document.querySelector("#conversation-events") || (() => {
-            const section = document.createElement("section");
-            section.id = "conversation-events";
-            section.setAttribute("aria-label", "Conversation events");
-            document.querySelector("#composer")?.after(section);
-            return section;
-          })();
-          const notice = document.createElement("p");
-          notice.textContent = event.model_event;
-          history.append(notice);
+          if (!liveActivityRows.some(row => row.kind === "notice" && row.label === event.model_event)) {
+            liveActivityRows.push({kind: "notice", label: event.model_event, state: "complete"});
+            if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
+          }
           continue;
         }
         if (typeof event.text === "string") {

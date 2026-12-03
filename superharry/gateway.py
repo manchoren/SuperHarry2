@@ -179,6 +179,9 @@ def stream_reply(messages, *, route_id, max_tokens=None, reasoning_effort="none"
                     raise GatewayFailure("The free route has exhausted its quota or rate limit.")
                 if error:
                     break
+                effective_model = event.get("effective_model")
+                if isinstance(effective_model, str) and effective_model:
+                    yield {"effective_model": effective_model}
                 choices = event.get("choices")
                 if choices:
                     if choices[0].get("finish_reason") is not None:
