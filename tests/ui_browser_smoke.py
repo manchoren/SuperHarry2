@@ -55,6 +55,7 @@ class Gateway(BaseHTTPRequestHandler):
         self.wfile.write(
             b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool","function":{"name":"discover_skills","arguments":"{\\"secret\\":\\"omitted\\"}"}}]}}]}\n\n'
             b'data: {"choices":[{"delta":{"reasoning":"Synthetic reasoning fragment. "}}]}\n\n'
+            b'data: {"effective_model":"test/alternate"}\n\n'
         )
         self.wfile.flush()
         time.sleep(3)
@@ -235,8 +236,8 @@ with sync_playwright() as p:
         assert page.locator("#site-sidebar").count() == 0, path
         assert page.get_by_role("button", name="Toggle conversations").count() == 0, path
     page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
-    assert page.get_by_text("Incomplete reply").is_visible()
-    assert page.get_by_role("button", name="Retry reply").is_visible()
+    assert page.locator("#messages .sh-status-warning").filter(has_text="Incomplete reply").first.is_visible()
+    assert page.get_by_role("button", name="Retry reply").first.is_visible()
     assert page.locator('[aria-label="Saved memory is off"]').count() == 1
     assert page.locator('[aria-label="Saved memory is off"]').get_attribute("title") == "Saved memory is off"
     assert page.get_by_label("Use saved memories in this conversation").count() == 0
@@ -431,6 +432,15 @@ with sync_playwright() as p:
     page.keyboard.press("Enter")
     assert tool_activity.evaluate("element => element.open")
     assert tool_activity.locator("li").count() >= 1
+    agent_activity = page.locator("details.assistant-activity-notices")
+    agent_activity.wait_for(state="attached", timeout=10000)
+    assert not agent_activity.evaluate("element => element.open")
+    agent_activity.locator("summary").focus()
+    page.keyboard.press("Enter")
+    assert agent_activity.evaluate("element => element.open")
+    assert "test/alternate" in agent_activity.inner_text()
+    page.keyboard.press("Enter")
+    assert not agent_activity.evaluate("element => element.open")
     reasoning_screenshot_dir = os.environ.get("UI_REASONING_SCREENSHOT_DIR")
     if reasoning_screenshot_dir:
         Path(reasoning_screenshot_dir).mkdir(parents=True, exist_ok=True)
@@ -453,6 +463,8 @@ with sync_playwright() as p:
     reasoning.locator("summary").focus()
     page.keyboard.press("Enter")
     assert not reasoning.evaluate("element => element.open")
+    page.reload()
+    assert page.locator("details.temporary-reasoning").count() == 0
     page.wait_for_url("**/chat/%s/" % conversation.pk)
     assert page.get_by_text("Browser streamed response").is_visible()
     page.goto("http://127.0.0.1:18765/")

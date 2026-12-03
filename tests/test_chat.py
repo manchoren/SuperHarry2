@@ -900,11 +900,30 @@ class ChatTests(TestCase):
 
         reply = Message.objects.get(role=Message.Role.ASSISTANT)
         self.assertTrue(any(event.get("activity", {}).get("kind") == "reasoning" for event in events))
-        self.assertIn("duration_ms", reply.activity[-1])
+        self.assertNotIn("reasoning", [row.get("kind") for row in reply.activity])
         self.assertNotIn("private chain", json.dumps(reply.activity))
         history = self.client.get(response["Location"])
-        self.assertContains(history, 'class="assistant-activity"')
-        self.assertContains(history, "Reasoning")
+        self.assertNotContains(history, "private chain")
+        self.assertNotContains(history, 'class="temporary-reasoning')
+
+    def test_saved_activity_groups_keep_informational_notices_in_arrival_order(self):
+        from superharry.chat import saved_activity_groups
+
+        groups = saved_activity_groups([
+            {"kind": "notice", "label": "Conversation context compacted automatically.", "state": "complete"},
+            {"kind": "notice", "label": "Auto used test/free-model", "state": "complete"},
+            {"kind": "tool", "label": "Discover skills", "state": "complete"},
+        ])
+
+        self.assertEqual(groups, [
+            {"kind": "notices", "actions": [
+                {"kind": "notice", "label": "Conversation context compacted automatically.", "state": "complete"},
+                {"kind": "notice", "label": "Auto used test/free-model", "state": "complete"},
+            ]},
+            {"kind": "tools", "actions": [
+                {"kind": "tool", "label": "Discover skills", "state": "complete"},
+            ], "failed": 0},
+        ])
 
     def test_retry_keeps_activity_isolated_from_the_prior_assistant_attempt(self):
         from superharry.models import Conversation, Message
@@ -2187,6 +2206,8 @@ class ChatTests(TestCase):
         events = [json.loads(chunk) for chunk in response.streaming_content]
 
         self.assertIn({"model_event": "Conversation context compacted automatically."}, events)
+        reply = conversation.messages.filter(role="assistant").order_by("-pk").first()
+        self.assertNotIn("notice", [row.get("kind") for row in reply.activity])
         self.assertTrue(ConversationSummary.objects.filter(conversation=conversation).exists())
         self.assertTrue(ConversationEvent.objects.filter(
             conversation=conversation, content="Conversation context compacted automatically.",
