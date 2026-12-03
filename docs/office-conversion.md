@@ -65,6 +65,8 @@ imports successful PDFs and keeps downloads owner-scoped.
 
 The worker pins LibreOffice `4:26.8.3.1` Debian packages in the
 `skill-converter-worker` Docker stage and the Python packages in
-`requirements-skill.txt`, including `pypdf`. The LibreOffice Debian copyright
-record, MPL-2.0 text, Apache-2.0 text, and a short notice are preserved beside
-the skill and copied into the image under `/opt/converter/notices/`.
+`requirements-skill.txt`, including `pypdf`, `pdf2docx==0.5.8`, and
+`PyMuPDF==1.26.0` with their resolved transitive dependencies. The LibreOffice
+Debian copyright record, MPL-2.0 text, Apache-2.0 text, pdf2docx GPL-3.0 text,
+PyMuPDF AGPL-3.0 notice, and a short runtime notice are preserved beside the
+skill and copied into the image under `/opt/converter/notices/`.

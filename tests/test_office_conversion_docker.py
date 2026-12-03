@@ -268,23 +268,29 @@ class OfficeConversionDockerTests(unittest.TestCase):
                 "docker", "run", "--rm", "--network=none",
                 "--entrypoint", "/bin/sh", self.image, "-ec",
                 "dpkg-query -W -f='${Package} ${Version}\\n' "
-                "libreoffice-common libreoffice-core libreoffice-writer "
-                "libreoffice-calc libreoffice-impress; "
+                "libreoffice-common libreoffice-core-nogui libreoffice-writer-nogui "
+                "libreoffice-calc-nogui libreoffice-impress-nogui; "
                 "/opt/venv/bin/python -c 'import pypdf; print(\"pypdf \" + pypdf.__version__)'; "
+                "/opt/venv/bin/python -c 'from importlib.metadata import version; print(\"pdf2docx \" + version(\"pdf2docx\"))'; "
+                "/opt/venv/bin/python -c 'import fitz; print(\"PyMuPDF \" + fitz.VersionBind)'; "
                 "test -s /opt/converter/notices/LIBREOFFICE-COPYRIGHT; "
                 "test -s /opt/converter/notices/MPL-2.0.txt; "
                 "test -s /opt/converter/notices/Apache-2.0.txt; "
+                "test -s /opt/converter/notices/PDF2DOCX-LICENSE.txt; "
+                "test -s /opt/converter/notices/PYMUPDF-LICENSE.txt; "
                 "test -s /opt/converter/notices/NOTICE.txt",
             ],
             text=True,
             timeout=30,
         )
         self.assertIn("libreoffice-common 4:26.8.3.1-3", packages)
-        self.assertIn("libreoffice-core 4:26.8.3.1-3+b1", packages)
-        self.assertIn("libreoffice-writer 4:26.8.3.1-3+b1", packages)
-        self.assertIn("libreoffice-calc 4:26.8.3.1-3+b1", packages)
-        self.assertIn("libreoffice-impress 4:26.8.3.1-3+b1", packages)
+        self.assertIn("libreoffice-core-nogui 4:26.8.3.1-3+b2", packages)
+        self.assertIn("libreoffice-writer-nogui 4:26.8.3.1-3+b2", packages)
+        self.assertIn("libreoffice-calc-nogui 4:26.8.3.1-3+b2", packages)
+        self.assertIn("libreoffice-impress-nogui 4:26.8.3.1-3+b2", packages)
         self.assertIn("pypdf 7.2.0", packages)
+        self.assertIn("pdf2docx 0.5.8", packages)
+        self.assertIn("PyMuPDF 1.26.0", packages)
 
     def test_real_container_denies_network_and_secrets_with_bounded_resources(self):
         identifier = uuid4()
