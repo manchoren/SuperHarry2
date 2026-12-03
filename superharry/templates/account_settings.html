@@ -7,12 +7,25 @@
 
 <nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a>{% if can_manage_models %}<a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">Models</a>{% endif %}</nav>
 <div class="settings-grid">
-  <section class="settings-card sh-card profile-settings-card{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
+  <section class="profile-settings-panel{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <div class="profile-settings-columns">
-      <div class="profile-settings-column">
+      <section class="settings-card sh-card profile-settings-card profile-details-card" aria-labelledby="profile-heading">
         <h2 id="profile-heading">Profile</h2>
         {% if profile_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ profile_error }}</p>{% endif %}
         {% if profile_notice %}<p class="sh-status settings-feedback" role="status">{{ profile_notice }}</p>{% endif %}
+        <form method="post" class="profile-form sh-stack" novalidate data-warn-unsaved>
+          {% csrf_token %}<input type="hidden" name="action" value="profile">
+          <label class="sh-field" for="profile-username">Username
+            <input id="profile-username" type="text" value="{{ request.user.username }}" readonly aria-readonly="true">
+          </label>
+          {% for field in profile_form %}
+            <div class="profile-field"><label class="sh-field" for="{{ field.id_for_label }}">{{ field.label }}
+              <input type="{{ field.field.widget.input_type }}" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default_if_none:'' }}"{% if field.field.required %} required{% endif %}{% if field.errors %} aria-invalid="true" aria-describedby="{{ field.id_for_label }}-errors"{% endif %}>
+            </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
+          {% endfor %}
+          <button class="sh-button sh-button-primary" type="submit">Save profile</button>
+        </form>
+        <hr class="profile-card-divider">
         <div class="profile-preview">
           {% if has_avatar %}<img id="saved-avatar" class="user-avatar" src="{% url 'account-avatar' %}" alt="Current profile image">{% endif %}
           <span id="avatar-initial" class="user-avatar avatar-initial" aria-label="Initials {{ avatar_initial|first|upper }}" {% if has_avatar %}hidden{% endif %}>{{ avatar_initial|first|upper }}</span>
@@ -29,9 +42,9 @@
           {% if has_avatar %}<button class="sh-button sh-button-secondary subtle-button profile-remove-button" name="action" value="remove-avatar" type="submit" form="remove-avatar-form">Remove image</button>{% endif %}</div>
         </form>
         {% if has_avatar %}<form id="remove-avatar-form" method="post" class="visually-hidden">{% csrf_token %}</form>{% endif %}
-      </div>
-      <section class="profile-password-section" aria-labelledby="password-heading">
-        <h3 id="password-heading">Password</h3>
+      </section>
+      <section class="settings-card sh-card profile-password-card" aria-labelledby="password-heading">
+        <h2 id="password-heading">Password</h2>
         {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
         <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
           {% csrf_token %}<input type="hidden" name="action" value="password">

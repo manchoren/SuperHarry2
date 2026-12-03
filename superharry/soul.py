@@ -1,8 +1,9 @@
 from pathlib import Path
 from io import BytesIO
 
+from django import forms
 from django.conf import settings as django_settings
-from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth import get_user_model, update_session_auth_hash
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -13,6 +14,17 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .gateway import GatewayFailure, available_route_catalog
 from .models import ModelFavorite, ModelVisibility, UserProfile
+
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = get_user_model()
+        fields = ("first_name", "last_name", "email")
+        labels = {
+            "first_name": "First name",
+            "last_name": "Last name",
+            "email": "Email",
+        }
 
 
 def guidance():
@@ -33,11 +45,22 @@ def settings(request):
     profile_notice = ""
     password_notice = ""
     active_settings_section = "profile"
+    profile_form = ProfileForm(
+        request.POST if request.method == "POST" and request.POST.get("action") == "profile" else None,
+        instance=request.user,
+    )
     password_form = PasswordChangeForm(request.user, request.POST if request.method == "POST" and request.POST.get("action") == "password" else None)
     has_avatar = bool(UserProfile.objects.filter(user=request.user).exclude(avatar__isnull=True).exclude(avatar=b"").exists())
     if request.method == "POST":
         action = request.POST.get("action")
-        if action == "password":
+        if action == "profile":
+            active_settings_section = "profile"
+            if profile_form.is_valid():
+                with transaction.atomic():
+                    profile_form.save()
+                profile_notice = "Profile updated."
+                profile_form = ProfileForm(instance=request.user)
+        elif action == "password":
             active_settings_section = "profile"
             if password_form.is_valid():
                 user = password_form.save()
@@ -108,6 +131,7 @@ def settings(request):
             ]
     return render(request, "account_settings.html", {
         "soul": guidance(),
+        "profile_form": profile_form,
         "password_form": password_form,
         "profile_error": profile_error,
         "profile_notice": profile_notice,

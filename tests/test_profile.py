@@ -12,6 +12,91 @@ class ProfileTests(TestCase):
         self.user = get_user_model().objects.create_user(username="alex", password="old-password-123")
         self.client.force_login(self.user)
 
+    def test_save_profile_updates_only_editable_fields_and_can_clear_them(self):
+        response = self.client.post('/settings/', {
+            'action': 'profile',
+            'first_name': 'Alex',
+            'last_name': 'Example',
+            'email': 'alex@example.com',
+        })
+        self.assertContains(response, 'Profile updated.')
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Alex')
+        self.assertEqual(self.user.last_name, 'Example')
+        self.assertEqual(self.user.email, 'alex@example.com')
+
+        response = self.client.post('/settings/', {
+            'action': 'profile',
+            'first_name': '',
+            'last_name': '',
+            'email': '',
+        })
+        self.assertContains(response, 'Profile updated.')
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, '')
+        self.assertEqual(self.user.last_name, '')
+        self.assertEqual(self.user.email, '')
+
+    def test_invalid_email_preserves_submitted_values_without_partial_persistence(self):
+        self.user.first_name = 'Before'
+        self.user.last_name = 'Persisted'
+        self.user.email = 'before@example.com'
+        self.user.save(update_fields=['first_name', 'last_name', 'email'])
+
+        response = self.client.post('/settings/', {
+            'action': 'profile',
+            'first_name': 'Submitted',
+            'last_name': 'Also submitted',
+            'email': 'not-an-email',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Enter a valid email address.')
+        self.assertContains(response, 'value="Submitted"')
+        self.assertContains(response, 'value="Also submitted"')
+        self.assertContains(response, 'value="not-an-email"')
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Before')
+        self.assertEqual(self.user.last_name, 'Persisted')
+        self.assertEqual(self.user.email, 'before@example.com')
+
+    def test_profile_request_cannot_change_username_administration_or_another_account(self):
+        other = get_user_model().objects.create_user(
+            username='other',
+            password='other-password',
+            first_name='Other',
+            last_name='Account',
+            email='other@example.com',
+        )
+        response = self.client.post('/settings/', {
+            'action': 'profile',
+            'username': 'forged-username',
+            'id': str(other.pk),
+            'pk': str(other.pk),
+            'first_name': 'Self',
+            'last_name': 'Edited',
+            'email': 'self@example.com',
+            'is_staff': 'true',
+            'is_superuser': 'true',
+            'groups': '1',
+            'user_permissions': '1',
+        })
+        self.assertContains(response, 'Profile updated.')
+
+        self.user.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(self.user.username, 'alex')
+        self.assertEqual(self.user.first_name, 'Self')
+        self.assertEqual(self.user.last_name, 'Edited')
+        self.assertEqual(self.user.email, 'self@example.com')
+        self.assertFalse(self.user.is_staff)
+        self.assertFalse(self.user.is_superuser)
+        self.assertFalse(self.user.groups.exists())
+        self.assertFalse(self.user.user_permissions.exists())
+        self.assertEqual(other.username, 'other')
+        self.assertEqual(other.first_name, 'Other')
+        self.assertEqual(other.last_name, 'Account')
+
     def image(self):
         output = BytesIO()
         Image.new("RGB", (500, 300), "blue").save(output, "JPEG")

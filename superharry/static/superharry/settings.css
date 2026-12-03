@@ -5,9 +5,9 @@
 .settings-grid > section[id].is-active, .settings-grid > section[id]:target { display: block; }
 .settings-grid:has(> section[id]:target) > section[id].is-active:not(:target) { display: none; }
 .settings-grid > section[id]:target { outline: 2px solid var(--sh-focus); outline-offset: 3px; }
-.profile-settings-card { grid-column: 1 / -1; }
+.profile-settings-panel { grid-column: 1 / -1; }
 .profile-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
-.profile-settings-column { min-width: 0; }
+.profile-details-card, .profile-password-card { min-width: 0; }
 .settings-card { min-width: 0; padding: clamp(1rem, 2.5vw, 1.5rem); border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); box-shadow: var(--shadow); }
 .settings-card h2 { margin: 0 0 1rem; }
 .settings-card label { display: block; margin-bottom: .35rem; }
@@ -15,12 +15,15 @@
 .profile-preview { display: flex; align-items: center; min-height: 4rem; margin-bottom: .6rem; }
 .profile-preview .user-avatar { width: 3.5rem; height: 3.5rem; font-size: 1.25rem; }
 .profile-form, .password-form { display: grid; gap: .75rem; min-width: 0; }
+.profile-field { display: grid; gap: .35rem; min-width: 0; }
+.profile-field > label { margin: 0; }
+.profile-field input, .profile-details-card > .profile-form > label input { width: 100%; }
+.profile-card-divider { height: 1px; margin: 1.25rem 0; border: 0; background: var(--line); }
 .profile-form input[type=file] { width: 100%; min-width: 0; }
 .profile-actions, .profile-primary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .profile-actions { justify-content: space-between; }
 .profile-remove-button { margin-left: auto; }
-.profile-password-section { min-width: 0; padding-left: clamp(1rem, 3vw, 2rem); border-left: 1px solid var(--line); }
-.profile-password-section h3 { margin: 0 0 1rem; font-size: 1.1rem; }
+.profile-password-card h2 { margin: 0 0 1rem; }
 .password-field { display: grid; gap: .35rem; min-width: 0; }
 .password-field > label { margin: 0; }
 .password-field > input { width: 100%; }
@@ -50,7 +53,7 @@
 @media (max-width: 48rem) {
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .profile-settings-columns { grid-template-columns: minmax(0, 1fr); }
-  .profile-password-section { margin-top: .5rem; padding-top: 1.5rem; padding-left: 0; border-top: 1px solid var(--line); border-left: 0; }
+  .profile-password-card { margin-top: .5rem; }
   .agent-card { grid-column: auto; }
   .profile-actions { align-items: stretch; flex-direction: column; }
   .profile-primary-actions { align-items: stretch; flex-direction: column; }
