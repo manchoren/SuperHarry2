@@ -71,6 +71,38 @@ class CoordinatedToolResult:
     error: str = ""
 
 
+def _activity_tool_label(name):
+    labels = {
+        "discover_skills": "Discover skills",
+        "create_skill": "Create skill",
+        "update_skill": "Update skill",
+        "prepare_skill": "Prepare skill",
+        "invoke_skill": "Run skill",
+        "current_schedule": "Check schedule",
+        "create_schedule": "Create schedule",
+        "schedule": "Schedule task",
+        "request_user_input": "Request input",
+        "playwright": "Browse page",
+    }
+    return labels.get(name, name.replace("_", " ").capitalize())
+
+
+def _update_activity(reply, row):
+    activity = list(reply.activity or [])
+    state = row.get("state")
+    if state in ("complete", "failed", "queued", "interrupted"):
+        for index in range(len(activity) - 1, -1, -1):
+            if activity[index].get("kind") == row["kind"] and activity[index].get("label") == row["label"] and activity[index].get("state") == "running":
+                activity[index] = row
+                break
+        else:
+            activity.append(row)
+    else:
+        activity.append(row)
+    reply.activity = activity[-50:]
+    reply.save(update_fields=("activity",))
+
+
 def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None):
     from .chat import stream_reply
 
@@ -197,6 +229,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             kwargs["tools"] = [USER_INPUT_TOOL, current_schedule_tool(), DISCOVER_SKILLS_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
         guidance_sent = False
         tool_rounds = 0
+        reasoning_started = None
         while True:
             if break_execution or not submission_can_continue():
                 cancelled = True
@@ -233,11 +266,37 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         continue
                     if isinstance(text, dict) and "reasoning" in text:
                         if text["reasoning"]:
+                            if reasoning_started is None:
+                                reasoning_started = time.monotonic()
+                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running"}
+                                _update_activity(reply, reasoning_row)
+                                yield {"activity": reasoning_row}
                             yield {"reasoning": text["reasoning"]}
+                        continue
+                    if isinstance(text, str):
+                        if reasoning_started is not None:
+                            duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                            reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                            _update_activity(reply, reasoning_row)
+                            yield {"activity": reasoning_row}
+                            reasoning_started = None
+                        remaining = max_response_characters - len(reply.content)
+                        text = text[:remaining]
+                        if text:
+                            reply.content += text
+                            reply.save(update_fields=("content",))
+                            yield {"text": text}
+                        if len(reply.content) >= max_response_characters:
+                            complete = True
+                            break
                         continue
                     needs_user_input = False
                     if isinstance(text, dict) and "tool_call" in text:
                         call = text["tool_call"]
+                        tool_label = _activity_tool_label(call.get("name") or "")
+                        tool_row = {"kind": "tool", "label": tool_label, "state": "running"}
+                        _update_activity(reply, tool_row)
+                        yield {"activity": tool_row}
                         ChatProcessingAudit.objects.filter(submission=submission, state=ChatProcessingAudit.State.PROCESSING).update(stage=ChatProcessingAudit.Stage.TOOL_DISPATCH)
                         allowed = {tool["function"]["name"] for tool in kwargs.get("tools", [])}
                         if tool_rounds >= 8:
@@ -685,6 +744,26 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             tool_rounds += 1
             if tool_rounds > 8:
                 raise ValueError("Too many tool calls.")
+            tool_label = _activity_tool_label(followup["name"])
+            lowered_result = tool_result.casefold()
+            if "queued" in lowered_result or "waiting" in lowered_result:
+                tool_state = "queued"
+            elif any(marker in lowered_result for marker in ("could not", "cannot", "unavailable", "invalid", "failed")):
+                tool_state = "failed"
+            else:
+                tool_state = "complete"
+            tool_outcome = {"kind": "tool", "label": tool_label, "state": tool_state}
+            url_match = re.search(r"/skills/runs/[0-9a-f-]+(?:/)?", tool_result)
+            if tool_state == "queued" and url_match:
+                tool_outcome["url"] = url_match.group(0)
+            _update_activity(reply, tool_outcome)
+            yield {"activity": tool_outcome}
+            if reasoning_started is not None:
+                duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                _update_activity(reply, reasoning_row)
+                yield {"activity": reasoning_row}
+                reasoning_started = None
             if followup["name"] == "invoke_skill" and "tools" not in kwargs:
                 continue
             if followup["name"] in ("create_skill", "update_skill", "prepare_skill"):
@@ -724,6 +803,15 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         exception_class = type(failure).__name__
         pass
     finally:
+        if not complete:
+            for row in list(reply.activity or []):
+                if row.get("state") == "running":
+                    interrupted = dict(row)
+                    interrupted["state"] = "interrupted"
+                    if interrupted["kind"] == "reasoning" and reasoning_started is not None:
+                        interrupted["duration_ms"] = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                    _update_activity(reply, interrupted)
+                    yield {"activity": interrupted}
         with transaction.atomic():
             if not submission_can_continue():
                 cancelled = True
@@ -849,6 +937,7 @@ def execute_coordinated_turn(
     outcome = ChatTurnOutcome("incomplete", "The model reply was interrupted.")
     cancelled = False
     upstream = None
+    reasoning_started = None
 
     try:
         yield
@@ -894,6 +983,12 @@ def execute_coordinated_turn(
                         outcome = ChatTurnOutcome("cancelled")
                         break
                     if isinstance(event, str):
+                        if reasoning_started is not None:
+                            duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                            reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                            _update_activity(reply, reasoning_row)
+                            yield {"activity": reasoning_row}
+                            reasoning_started = None
                         remaining = max_response_characters - len(reply.content)
                         text = event[:remaining]
                         if text:
@@ -924,14 +1019,28 @@ def execute_coordinated_turn(
                                 "The model stream returned invalid reasoning."
                             )
                         if reasoning:
+                            if reasoning_started is None:
+                                reasoning_started = time.monotonic()
+                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running"}
+                                _update_activity(reply, reasoning_row)
+                                yield {"activity": reasoning_row}
                             yield {"reasoning": reasoning}
                         continue
                     if "tool_call" in event:
                         if tool_handler is None:
                             raise ValueError("The requested tool is unavailable.")
-                        tool_result = tool_handler(event["tool_call"])
+                        call = event["tool_call"]
+                        tool_label = _activity_tool_label(call.get("name") or "")
+                        tool_row = {"kind": "tool", "label": tool_label, "state": "running"}
+                        _update_activity(reply, tool_row)
+                        yield {"activity": tool_row}
+                        tool_result = tool_handler(call)
                         if not isinstance(tool_result, CoordinatedToolResult):
                             raise ValueError("The tool returned an invalid outcome.")
+                        tool_state = "failed" if tool_result.status in ("failed", "timeout", "cancelled", "interrupted") else ("queued" if "queued" in tool_result.text.casefold() else "complete")
+                        tool_outcome = {"kind": "tool", "label": tool_label, "state": tool_state}
+                        _update_activity(reply, tool_outcome)
+                        yield {"activity": tool_outcome}
                         if tool_result.text:
                             remaining = max_response_characters - len(reply.content)
                             text = tool_result.text[:remaining]
