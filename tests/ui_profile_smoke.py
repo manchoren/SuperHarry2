@@ -61,6 +61,10 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             page.get_by_label("Email").fill("profile@example.com")
             page.get_by_role("button", name="Save profile").click()
             assert page.get_by_role("status").inner_text() == "Profile updated."
+            assert page.locator("#profile .profile-details-card").get_by_role("status").inner_text() == "Profile updated."
+            assert page.locator("#password-heading").locator("xpath=following-sibling::*").filter(
+                has_text="Profile updated."
+            ).count() == 0
             page.reload()
             assert page.get_by_label("First name").input_value() == "Profile"
             assert page.get_by_label("Last name").input_value() == "User"
@@ -123,7 +127,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             if artifact_dir:
                 screenshot_dir = Path(artifact_dir)
                 screenshot_dir.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(screenshot_dir / "issue-164-profile-desktop.png"), full_page=True)
+                page.screenshot(path=str(screenshot_dir / "issue-163-profile-desktop.png"), full_page=True)
             page.locator("#avatar").focus()
             page.keyboard.press("Tab")
             assert page.get_by_role("button", name="Update image").evaluate(
@@ -193,7 +197,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-profile-") as directory:
             assert profile_box and password_box and password_box["y"] > profile_box["y"]
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             if artifact_dir:
-                page.screenshot(path=str(screenshot_dir / "issue-164-profile-mobile.png"), full_page=True)
+                page.screenshot(path=str(screenshot_dir / "issue-163-profile-mobile.png"), full_page=True)
             page.get_by_role("button", name="Remove image").click()
             assert page.locator(".sidebar-footer .avatar-initial").is_visible()
             password_fields[0].fill("wrong-password")
