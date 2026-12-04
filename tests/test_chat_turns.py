@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
@@ -192,6 +194,63 @@ class CoordinatedTurnTests(TestCase):
         self.submission.reply.refresh_from_db()
         self.assertFalse(self.submission.reply.complete)
 
+    def test_reasoning_tool_text_boundaries_are_persisted_in_chronological_order(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {"reasoning": "First private phase"}
+            yield {
+                "tool_call": {
+                    "name": "discover_skills",
+                    "arguments": "{}",
+                }
+            }
+            yield "Visible answer"
+            yield {"reasoning": "Second private phase"}
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": "{}",
+                }
+            }
+
+        with mock.patch("superharry.chat_turns.time.monotonic", side_effect=[100.0, 101.25, 102.0, 103.5]):
+            events = list(execute_coordinated_turn(
+                self.submission,
+                route_id="test/model",
+                max_response_characters=200,
+                messages=[],
+                gateway=gateway,
+                tool_handler=lambda call: CoordinatedToolResult(
+                    "continue" if call["name"] == "discover_skills" else "failed",
+                    "Search complete" if call["name"] == "discover_skills" else "Could not run",
+                ),
+            ))
+
+        activity_events = [
+            event["activity"] for event in events
+            if isinstance(event, dict) and "activity" in event
+        ]
+        reasoning_running = [row for row in activity_events if row.get("kind") == "reasoning" and row["state"] == "running"]
+        reasoning_complete = [row for row in activity_events if row.get("kind") == "reasoning" and row["state"] == "complete"]
+        self.assertEqual(len(reasoning_running), 2)
+        self.assertEqual([row["duration_ms"] for row in reasoning_complete], [1250, 1500])
+
+        self.submission.reply.refresh_from_db()
+        self.assertEqual(
+            [(row["kind"], row.get("state")) for row in self.submission.reply.activity],
+            [
+                ("reasoning", "complete"),
+                ("tool", "complete"),
+                ("text", None),
+                ("reasoning", "complete"),
+                ("tool", "failed"),
+                ("text", None),
+            ],
+        )
+        serialized = str(self.submission.reply.activity)
+        self.assertNotIn("First private phase", serialized)
+        self.assertNotIn("Second private phase", serialized)
+
     def test_consecutive_tool_outcomes_are_sanitized_and_persisted_in_order(self):
         def gateway(messages, **kwargs):
             kwargs["on_submit"]()
@@ -232,7 +291,11 @@ class CoordinatedTurnTests(TestCase):
         )
         self.submission.reply.refresh_from_db()
         self.assertEqual(
-            [(row["kind"], row["label"], row["state"]) for row in self.submission.reply.activity],
+            [
+                (row["kind"], row["label"], row["state"])
+                for row in self.submission.reply.activity
+                if row["kind"] == "tool"
+            ],
             [
                 ("tool", "Discover skills", "complete"),
                 ("tool", "Run skill", "failed"),

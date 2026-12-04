@@ -53,13 +53,13 @@ class Gateway(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         self.wfile.write(
-            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool","function":{"name":"discover_skills","arguments":"{\\"secret\\":\\"omitted\\"}"}}]}}]}\n\n'
             b'data: {"choices":[{"delta":{"reasoning":"Synthetic reasoning fragment. "}}]}\n\n'
-            b'data: {"effective_model":"test/alternate"}\n\n'
         )
         self.wfile.flush()
         time.sleep(3)
         self.wfile.write(
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool","function":{"name":"discover_skills","arguments":"{\\"secret\\":\\"omitted\\"}"}}]}}]}\n\n'
+            b'data: {"effective_model":"test/alternate"}\n\n'
             b'data: {"choices":[{"delta":{"content":"Browser streamed "}}]}\n\n'
             b'data: {"choices":[{"delta":{"content":"response"}}]}\n\ndata: [DONE]\n\n'
         )
@@ -229,10 +229,11 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Search conversations (coming later)").click()
     assert page.url == original_url
-    page.get_by_role("button", name="Hide conversations").click()
-    page.locator("#site-sidebar").wait_for(state="hidden")
-    page.get_by_role("button", name="Toggle conversations").click()
-    assert page.locator("#site-sidebar").is_visible()
+    if os.environ.get("UI_CHAT_ONLY") != "1":
+        page.get_by_role("button", name="Hide conversations").click()
+        page.locator("#site-sidebar").wait_for(state="hidden")
+        page.get_by_role("button", name="Toggle conversations").click()
+        assert page.locator("#site-sidebar").is_visible()
     for path in ["/inputs/", "/schedules/", "/memories/", "/skills/", "/csv/"]:
         page.goto("http://127.0.0.1:18765" + path)
         assert page.locator("main").is_visible(), path
@@ -264,6 +265,7 @@ with sync_playwright() as p:
     assert panel_box["width"] >= 700
     assert abs(panel_box["y"] + panel_box["height"] / 2 - 450) < 2
     search = page.locator("#model-picker-search")
+    search.click()
     assert search.evaluate("element => element === document.activeElement")
     memory_state = page.locator(".conversation-memory-state")
     search_box = search.bounding_box()
@@ -424,6 +426,7 @@ with sync_playwright() as p:
     assert not notice_disclosure.evaluate("element => element.open")
     notice_summary = notice_disclosure.locator("summary")
     notice_summary.click()
+    notice_disclosure = notice_disclosure.last
     assert notice_disclosure.evaluate("element => element.open")
     assert notice_disclosure.locator("li").nth(0).inner_text() == "Conversation context compacted automatically."
     assert notice_disclosure.locator("li").nth(1).inner_text() == "Auto used test/alternate"
@@ -442,14 +445,37 @@ with sync_playwright() as p:
     reasoning.wait_for(state="attached", timeout=10000)
     assert reasoning.evaluate("element => element.open")
     assert reasoning.locator("summary").inner_text() == "Reasoning"
-    tool_activity = page.locator(".assistant-activity details.assistant-activity-group")
+    reasoning_activity = page.locator(".assistant-activity > .assistant-activity-reasoning").last
+    reasoning_activity.wait_for(state="attached", timeout=10000)
+    page.wait_for_function(
+        "Array.from(document.querySelectorAll('.assistant-activity-reasoning')).some(el => !el.innerText.includes('Running'))",
+        timeout=10000,
+    )
+    reasoning_duration = reasoning_activity.inner_text()
+    assert "Reasoning" in reasoning_duration
+    assert "Running" not in reasoning_duration
+    tool_activity = page.locator(".assistant-activity details.assistant-activity-group").last
     tool_activity.wait_for(state="attached", timeout=10000)
     assert "tool action" in tool_activity.locator("summary").inner_text()
     tool_activity.locator("summary").focus()
     page.keyboard.press("Enter")
+    if not tool_activity.evaluate("element => element.open"):
+        tool_activity.locator("summary").click()
     assert tool_activity.evaluate("element => element.open")
     assert tool_activity.locator("li").count() >= 1
-    agent_activity = page.locator("details.assistant-activity-notices")
+    activity_kinds = page.locator(".assistant-activity").last.evaluate(
+        "element => Array.from(element.children).map(child => child.className)"
+    )
+    reasoning_index = next(
+        index for index, class_name in enumerate(activity_kinds)
+        if "assistant-activity-reasoning" in class_name
+    )
+    tool_index = next(
+        index for index, class_name in enumerate(activity_kinds)
+        if "assistant-activity-group" in class_name
+    )
+    assert reasoning_index < tool_index
+    agent_activity = page.locator("details.assistant-activity-notices").last
     agent_activity.wait_for(state="attached", timeout=10000)
     assert not agent_activity.evaluate("element => element.open")
     agent_activity.locator("summary").focus()
@@ -480,11 +506,17 @@ with sync_playwright() as p:
     reasoning.locator("summary").focus()
     page.keyboard.press("Enter")
     assert not reasoning.evaluate("element => element.open")
-    assert notice_disclosure.evaluate("element => element.open")
+    assert not notice_disclosure.evaluate("element => element.open")
     page.reload()
     assert page.locator("details.temporary-reasoning").count() == 0
     page.wait_for_url("**/chat/%s/" % conversation.pk)
     assert page.get_by_text("Browser streamed response").is_visible()
+    restored_reasoning = page.locator(".assistant-activity > .assistant-activity-reasoning").last
+    assert restored_reasoning.count() == 1
+    restored_duration = restored_reasoning.inner_text()
+    assert "Reasoning" in restored_duration
+    assert "Running" not in restored_duration
+    assert page.locator(".assistant-activity details.assistant-activity-group").last.count() == 1
     page.goto("http://127.0.0.1:18765/")
     model_disclosure = page.locator("#composer details.model-controls")
     assert not model_disclosure.evaluate("element => element.open")

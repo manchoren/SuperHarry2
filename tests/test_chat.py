@@ -1162,11 +1162,36 @@ class ChatTests(TestCase):
 
         reply = Message.objects.get(role=Message.Role.ASSISTANT)
         self.assertTrue(any(event.get("activity", {}).get("kind") == "reasoning" for event in events))
-        self.assertNotIn("reasoning", [row.get("kind") for row in reply.activity])
+        reasoning_rows = [row for row in reply.activity if row.get("kind") == "reasoning"]
+        self.assertEqual(len(reasoning_rows), 1)
+        self.assertEqual(reasoning_rows[0]["state"], "complete")
+        self.assertGreaterEqual(reasoning_rows[0]["duration_ms"], 0)
         self.assertNotIn("private chain", json.dumps(reply.activity))
         history = self.client.get(response["Location"])
         self.assertNotContains(history, "private chain")
         self.assertNotContains(history, 'class="temporary-reasoning')
+
+    def test_saved_activity_groups_restore_reasoning_tool_text_boundaries_in_order(self):
+        from superharry.chat import saved_activity_groups
+
+        groups = saved_activity_groups([
+            {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": 1250},
+            {"kind": "tool", "label": "Discover skills", "state": "complete"},
+            {"kind": "text"},
+            {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": 1500},
+            {"kind": "tool", "label": "Run skill", "state": "failed"},
+        ])
+
+        self.assertEqual(groups, [
+            {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": 1250},
+            {"kind": "tools", "actions": [
+                {"kind": "tool", "label": "Discover skills", "state": "complete"},
+            ], "failed": 0},
+            {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": 1500},
+            {"kind": "tools", "actions": [
+                {"kind": "tool", "label": "Run skill", "state": "failed"},
+            ], "failed": 1},
+        ])
 
     def test_saved_activity_groups_keep_informational_notices_in_arrival_order(self):
         from superharry.chat import saved_activity_groups
