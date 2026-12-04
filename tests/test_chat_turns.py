@@ -3,6 +3,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
+from uuid import uuid4
 
 from superharry.chat_turns import (
     ChatTurnOutcome,
@@ -92,6 +93,84 @@ class CoordinatedTurnTests(TestCase):
         self.assertFalse(self.submission.reply.complete)
         self.assertFalse(self.submission.reply.in_progress)
         self.assertFalse(self.submission.active)
+
+    def test_queued_tool_activity_keeps_owner_scoped_run_link(self):
+        identifier = uuid4()
+
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": "{}",
+                }
+            }
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Queue it"}],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult(
+                "continue",
+                f"Skill run queued. View its result at /skill-runs/{identifier}/.",
+            ),
+        ))
+
+        activity_events = [
+            event["activity"] for event in events
+            if isinstance(event, dict) and "activity" in event
+        ]
+        self.assertEqual(
+            [(row["state"], row.get("url")) for row in activity_events],
+            [
+                ("running", None),
+                ("queued", f"/skill-runs/{identifier}/"),
+            ],
+        )
+        self.submission.reply.refresh_from_db()
+        self.assertEqual(
+            self.submission.reply.activity,
+            [{
+                "kind": "tool",
+                "label": "Run skill",
+                "state": "queued",
+                "url": f"/skill-runs/{identifier}/",
+            }],
+        )
+
+    def test_early_close_marks_running_tool_activity_interrupted(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": "{}",
+                }
+            }
+
+        execution = execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Run it"}],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult("continue", "unreachable"),
+        )
+        next(execution)
+        running = next(execution)
+        self.assertEqual(
+            running,
+            {"activity": {"kind": "tool", "label": "Run skill", "state": "running"}},
+        )
+        execution.close()
+
+        self.submission.reply.refresh_from_db()
+        self.assertEqual(
+            self.submission.reply.activity,
+            [{"kind": "tool", "label": "Run skill", "state": "interrupted"}],
+        )
 
     def test_early_close_tolerates_conversation_deletion(self):
         def gateway(messages, **kwargs):

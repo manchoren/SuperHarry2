@@ -6,6 +6,7 @@ import re
 import tempfile
 import threading
 from pathlib import Path
+from uuid import uuid4
 from wsgiref.simple_server import make_server
 
 temporary_directory = tempfile.TemporaryDirectory(prefix="superharry-skill-mentions-")
@@ -51,6 +52,37 @@ settings.SKILL_SPOOL = skill_spool.name
     '{"status":"failed","reason":"worker_error","message":"The worker could not open the input."}',
     encoding="utf-8",
 )
+queued_identifier = uuid4()
+activity_conversation = Conversation.objects.create(owner=user, title="Tool activity states")
+activity_prompt = Message.objects.create(
+    conversation=activity_conversation,
+    role="user",
+    content="Show queued and interrupted tool activity",
+)
+Message.objects.create(
+    conversation=activity_conversation,
+    prompt=activity_prompt,
+    role="assistant",
+    content="The Skill run is queued.",
+    activity=[{
+        "kind": "tool",
+        "label": "Run skill",
+        "state": "queued",
+        "url": f"/skill-runs/{queued_identifier}/",
+    }],
+)
+Message.objects.create(
+    conversation=activity_conversation,
+    prompt=activity_prompt,
+    role="assistant",
+    content="The browser attempt did not finish.",
+    complete=False,
+    activity=[{
+        "kind": "tool",
+        "label": "Browse page",
+        "state": "interrupted",
+    }],
+)
 settings.OMNIROUTE_URL = "http://synthetic-gateway.invalid"
 settings.OMNIROUTE_API_KEY = "synthetic-gateway-key"
 settings.CHAT_MODEL = "test/skill-mentions"
@@ -82,6 +114,28 @@ try:
         page.screenshot(path="docs/issue-162-recorded-skill-failure-light.png", full_page=True)
         page.evaluate("document.documentElement.dataset.theme='dark'")
         page.screenshot(path="docs/issue-162-recorded-skill-failure-dark.png", full_page=True)
+        page.goto(base + f"/chat/{activity_conversation.pk}/")
+        queued_activity = page.locator(".assistant-activity").filter(has_text="Run skill")
+        interrupted_activity = page.locator(".assistant-activity").filter(has_text="Browse page")
+        queued_activity.wait_for(state="visible")
+        interrupted_activity.wait_for(state="visible")
+        queued_activity.locator("summary").click()
+        interrupted_activity.locator("summary").click()
+        queued = queued_activity.get_by_text("Queued; view run", exact=True)
+        assert queued.is_visible()
+        queued_link = queued.evaluate("element => element.closest('a').getAttribute('href')")
+        assert queued_link == f"/skill-runs/{queued_identifier}/"
+        interrupted = interrupted_activity.get_by_text("Interrupted", exact=True)
+        assert interrupted.is_visible()
+        assert interrupted_activity.get_by_text("Browse page", exact=True).is_visible()
+        page.evaluate("document.documentElement.dataset.theme='light'")
+        page.screenshot(path="docs/issue-168-queued-interrupted-light.png", full_page=True)
+        page.evaluate("document.documentElement.dataset.theme='dark'")
+        page.screenshot(path="docs/issue-168-queued-interrupted-dark.png", full_page=True)
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert queued.is_visible()
+        assert interrupted.is_visible()
         page.goto(base + "/")
         chat_submissions = []
         page.on("request", lambda request: chat_submissions.append(request) if request.url.endswith("/chat/send/") else None)

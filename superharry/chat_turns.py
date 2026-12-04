@@ -173,6 +173,15 @@ def _update_activity(reply, row):
     reply.save(update_fields=("activity",))
 
 
+def _queued_activity_url(reply, owner, text):
+    url_match = re.search(r"/skill-runs/[0-9a-f-]+(?:/)?", text, re.IGNORECASE)
+    if url_match:
+        return url_match.group(0)
+    from .models import SkillRun
+    run = SkillRun.objects.filter(reply=reply, owner=owner).order_by("-pk").first()
+    return reverse("skill-run-detail", args=(run.job_id,)) if run is not None else None
+
+
 def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None):
     from .chat import stream_reply
 
@@ -978,9 +987,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             else:
                 tool_state = "complete"
             tool_outcome = {"kind": "tool", "label": tool_label, "state": tool_state}
-            url_match = re.search(r"/skills/runs/[0-9a-f-]+(?:/)?", tool_result)
-            if tool_state == "queued" and url_match:
-                tool_outcome["url"] = url_match.group(0)
+            if tool_state == "queued":
+                run_url = _queued_activity_url(reply, submission.owner, tool_result)
+                if run_url:
+                    tool_outcome["url"] = run_url
             _update_activity(reply, tool_outcome)
             yield {"activity": tool_outcome}
             if followup["name"] == "invoke_skill" and "tools" not in kwargs:
@@ -1274,6 +1284,10 @@ def execute_coordinated_turn(
                             raise ValueError("The tool returned an invalid outcome.")
                         tool_state = "failed" if tool_result.status in ("failed", "timeout", "cancelled", "interrupted") else ("queued" if "queued" in tool_result.text.casefold() else "complete")
                         tool_outcome = {"kind": "tool", "label": tool_label, "state": tool_state}
+                        if tool_state == "queued":
+                            run_url = _queued_activity_url(reply, submission.owner, tool_result.text)
+                            if run_url:
+                                tool_outcome["url"] = run_url
                         _update_activity(reply, tool_outcome)
                         yield {"activity": tool_outcome}
                         if tool_result.text:
@@ -1324,8 +1338,18 @@ def execute_coordinated_turn(
                 persisted_reply.completed_at = (
                     timezone.now() if persisted_reply.complete else None
                 )
+                finalized_activity = []
+                activity_changed = False
+                for row in persisted_reply.activity or []:
+                    if row.get("state") == "running":
+                        finalized_activity.append({**row, "state": "interrupted"})
+                        activity_changed = True
+                    else:
+                        finalized_activity.append(row)
+                if activity_changed:
+                    persisted_reply.activity = finalized_activity
                 persisted_reply.save(
-                    update_fields=("complete", "in_progress", "completed_at")
+                    update_fields=("complete", "in_progress", "completed_at", "activity")
                 )
             persisted_submission = (
                 ChatSubmission.objects.select_for_update()
