@@ -403,6 +403,25 @@ function ensureAssistantActivity(output) {
   return activity;
 }
 
+function updateLiveActivityRow(rows, row) {
+  if (row.kind === "text") {
+    if (rows.at(-1)?.kind !== "text") rows.push(row);
+    return;
+  }
+  if (["complete", "failed", "queued", "interrupted"].includes(row.state)) {
+    const existing = rows.findIndex(item =>
+      item.kind === row.kind &&
+      item.label === row.label &&
+      item.state === "running"
+    );
+    if (existing >= 0) {
+      rows[existing] = row;
+      return;
+    }
+  }
+  rows.push(row);
+}
+
 function renderLiveActivity(activity, rows) {
   const openStates = new Map(
     Array.from(activity.querySelectorAll(":scope > details")).map(details => [details.dataset.activityKind, details.open])
@@ -543,7 +562,7 @@ async function readReply(body, output) {
           return;
         }
         if (event.activity) {
-          liveActivityRows.push(event.activity);
+          updateLiveActivityRow(liveActivityRows, event.activity);
           if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
           continue;
         }
@@ -611,7 +630,7 @@ async function readReply(body, output) {
             answerArrived = true;
             collapseReasoning();
           }
-          liveActivityRows.push({kind: "text"});
+          updateLiveActivityRow(liveActivityRows, {kind: "text"});
           if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
           output.append(document.createTextNode(event.text));
         }

@@ -309,6 +309,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         guidance_sent = False
         tool_rounds = 0
         reasoning_started = None
+        text_seen = False
         while True:
             if break_execution or not submission_can_continue():
                 cancelled = True
@@ -351,6 +352,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                             if reasoning_started is None:
                                 reasoning_started = time.monotonic()
                                 reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running"}
+                                _update_activity(reply, reasoning_row)
                                 yield {"activity": reasoning_row}
                             yield {"reasoning": text["reasoning"]}
                         continue
@@ -358,11 +360,15 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         if reasoning_started is not None:
                             duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
                             reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                            _update_activity(reply, reasoning_row)
                             yield {"activity": reasoning_row}
                             reasoning_started = None
                         remaining = max_response_characters - len(reply.content)
                         text = text[:remaining]
                         if text:
+                            if not text_seen:
+                                _update_activity(reply, {"kind": "text"})
+                                text_seen = True
                             reply.content += text
                             reply.save(update_fields=("content",))
                             yield {"text": text}
@@ -374,9 +380,16 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                     if isinstance(text, dict) and "tool_call" in text:
                         call = text["tool_call"]
                         tool_label = _activity_tool_label(call.get("name") or "")
+                        if reasoning_started is not None:
+                            duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                            reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                            _update_activity(reply, reasoning_row)
+                            yield {"activity": reasoning_row}
+                            reasoning_started = None
                         tool_row = {"kind": "tool", "label": tool_label, "state": "running"}
                         _update_activity(reply, tool_row)
                         yield {"activity": tool_row}
+                        text_seen = False
                         ChatProcessingAudit.objects.filter(submission=submission, state=ChatProcessingAudit.State.PROCESSING).update(stage=ChatProcessingAudit.Stage.TOOL_DISPATCH)
                         allowed = {tool["function"]["name"] for tool in kwargs.get("tools", [])}
                         if tool_rounds >= 8:
@@ -951,6 +964,12 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             if tool_rounds > 8:
                 raise ValueError("Too many tool calls.")
             tool_label = _activity_tool_label(followup["name"])
+            if reasoning_started is not None:
+                duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                _update_activity(reply, reasoning_row)
+                yield {"activity": reasoning_row}
+                reasoning_started = None
             lowered_result = tool_result.casefold()
             if "queued" in lowered_result or "waiting" in lowered_result:
                 tool_state = "queued"
@@ -964,15 +983,13 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 tool_outcome["url"] = url_match.group(0)
             _update_activity(reply, tool_outcome)
             yield {"activity": tool_outcome}
-            if reasoning_started is not None:
-                duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
-                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
-                yield {"activity": reasoning_row}
-                reasoning_started = None
             if followup["name"] == "invoke_skill" and "tools" not in kwargs:
                 continue
             if followup["name"] in ("create_skill", "update_skill", "prepare_skill"):
                 notice = "\n" + tool_result[:200] + "\n"
+                if not text_seen:
+                    _update_activity(reply, {"kind": "text"})
+                    text_seen = True
                 reply.content += notice
                 reply.save(update_fields=("content",))
                 yield {"text": notice}
@@ -1015,8 +1032,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                     interrupted["state"] = "interrupted"
                     if interrupted["kind"] == "reasoning" and reasoning_started is not None:
                         interrupted["duration_ms"] = max(0, int((time.monotonic() - reasoning_started) * 1000))
-                    if interrupted["kind"] != "reasoning":
-                        _update_activity(reply, interrupted)
+                    _update_activity(reply, interrupted)
                     yield {"activity": interrupted}
         with transaction.atomic():
             if not submission_can_continue():
@@ -1144,6 +1160,7 @@ def execute_coordinated_turn(
     cancelled = False
     upstream = None
     reasoning_started = None
+    text_seen = False
 
     try:
         yield
@@ -1192,11 +1209,15 @@ def execute_coordinated_turn(
                         if reasoning_started is not None:
                             duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
                             reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                            _update_activity(reply, reasoning_row)
                             yield {"activity": reasoning_row}
                             reasoning_started = None
                         remaining = max_response_characters - len(reply.content)
                         text = event[:remaining]
                         if text:
+                            if not text_seen:
+                                _update_activity(reply, {"kind": "text"})
+                                text_seen = True
                             reply.content += text
                             reply.save(update_fields=("content",))
                             yield {"text": text}
@@ -1229,6 +1250,7 @@ def execute_coordinated_turn(
                             if reasoning_started is None:
                                 reasoning_started = time.monotonic()
                                 reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running"}
+                                _update_activity(reply, reasoning_row)
                                 yield {"activity": reasoning_row}
                             yield {"reasoning": reasoning}
                         continue
@@ -1237,9 +1259,16 @@ def execute_coordinated_turn(
                             raise ValueError("The requested tool is unavailable.")
                         call = event["tool_call"]
                         tool_label = _activity_tool_label(call.get("name") or "")
+                        if reasoning_started is not None:
+                            duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                            reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                            _update_activity(reply, reasoning_row)
+                            yield {"activity": reasoning_row}
+                            reasoning_started = None
                         tool_row = {"kind": "tool", "label": tool_label, "state": "running"}
                         _update_activity(reply, tool_row)
                         yield {"activity": tool_row}
+                        text_seen = False
                         tool_result = tool_handler(call)
                         if not isinstance(tool_result, CoordinatedToolResult):
                             raise ValueError("The tool returned an invalid outcome.")
@@ -1250,6 +1279,9 @@ def execute_coordinated_turn(
                         if tool_result.text:
                             remaining = max_response_characters - len(reply.content)
                             text = tool_result.text[:remaining]
+                            if text and not text_seen:
+                                _update_activity(reply, {"kind": "text"})
+                                text_seen = True
                             reply.content += text
                             reply.save(update_fields=("content",))
                             output = {"text": text}
