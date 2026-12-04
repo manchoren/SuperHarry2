@@ -211,6 +211,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             ConversationEvent.objects.create(
                 conversation=reply.conversation, content="Conversation context compacted automatically.",
             )
+            _update_activity(reply, {
+                "kind": "notice",
+                "label": "Conversation context compacted automatically.",
+            })
             system_context = [item for item in context if item["role"] == "system"]
             current_user = next((item for item in reversed(context) if item["role"] == "user"), None)
             compacted_context = context_messages(reply.conversation, history_rows)
@@ -266,6 +270,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                             ConversationEvent.objects.create(conversation=reply.conversation, content=content)
                             if content != "Auto model is unknown":
                                 notice_row = {"kind": "notice", "label": content, "state": "complete"}
+                                _update_activity(reply, notice_row)
                                 yield {"activity": notice_row}
                                 yield {"model_event": content}
                         continue

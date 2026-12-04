@@ -44,7 +44,6 @@ def saved_activity_groups(activity):
     notice_group = None
     for row in activity or []:
         if row.get("kind") == "tool":
-            notice_group = None
             if tool_group is None:
                 tool_group = {"kind": "tools", "actions": [], "failed": 0}
                 groups.append(tool_group)
