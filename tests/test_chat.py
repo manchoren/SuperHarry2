@@ -2578,6 +2578,46 @@ class ChatTests(TestCase):
         self.assertEqual(audits[1].error_code, "")
         self.assertEqual(audits[1].submission_id, audits[0].submission_id)
 
+    def test_attachment_replay_is_identical_but_changed_attachment_conflicts(self):
+        from uuid import uuid4
+
+        submission_id = str(uuid4())
+        first_attachment = SimpleUploadedFile(
+            "same.txt",
+            b"identical attachment",
+            content_type="text/plain",
+        )
+        first = self.client.post("/chat/send/", {
+            "message": "Attachment replay",
+            "submission_id": submission_id,
+            "attachment": first_attachment,
+        })
+        list(first.streaming_content)
+
+        repeated_attachment = SimpleUploadedFile(
+            "same.txt",
+            b"identical attachment",
+            content_type="text/plain",
+        )
+        repeated = self.client.post("/chat/send/", {
+            "message": "Attachment replay",
+            "submission_id": submission_id,
+            "attachment": repeated_attachment,
+        })
+        self.assertEqual(repeated.status_code, 204)
+
+        changed_attachment = SimpleUploadedFile(
+            "same.txt",
+            b"different attachment",
+            content_type="text/plain",
+        )
+        changed = self.client.post("/chat/send/", {
+            "message": "Attachment replay",
+            "submission_id": submission_id,
+            "attachment": changed_attachment,
+        })
+        self.assertEqual(changed.status_code, 409)
+
     def test_auto_compaction_summarizes_older_turns_before_context_overflow(self):
         from superharry.models import ChatLimits, Conversation, ConversationEvent, ConversationSummary, Message
 
@@ -2913,6 +2953,8 @@ class ChatTests(TestCase):
         self.assertContains(history, "Discover skills")
 
     def test_interrupted_reply_can_be_retried_explicitly(self):
+        from superharry.models import ChatSubmission
+
         self.gateway_responses.append(
             (200, b'data: {"choices":[{"delta":{"content":"Partial reply"}}]}\n\n')
         )
@@ -2928,6 +2970,10 @@ class ChatTests(TestCase):
         form = re.search(r'<form class="chat-retry" method="post" action="([^"]+)"', page.content.decode())
         self.assertIsNotNone(form)
         retry_url = form.group(1)
+        retry_key = re.search(r'name="submission_id" value="([^"]+)"', page.content.decode())
+        self.assertIsNotNone(retry_key)
+        original_submission = ChatSubmission.objects.get(owner=self.user)
+        self.assertNotEqual(str(original_submission.key), retry_key.group(1))
         self.assertEqual(len(self.requests), 1)
 
         other = Client()

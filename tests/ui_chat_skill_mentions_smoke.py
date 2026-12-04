@@ -210,18 +210,24 @@ try:
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         assert message.input_value() == "Please use /summarize "
-        sent = {}
+        sent = []
 
         def capture_submission(route):
-            sent["body"] = route.request.post_data
+            sent.append(route.request.post_data)
             route.fulfill(status=400, content_type="application/json", body='{"error":"Synthetic rejection"}')
 
         page.route("**/chat/send/", capture_submission)
         page.get_by_role("button", name="Send").click()
         page.get_by_text("Synthetic rejection").wait_for()
-        assert re.search(r'name="message"\r?\n\r?\nPlease use /summarize ', sent["body"])
+        assert re.search(r'name="message"\r?\n\r?\nPlease use /summarize ', sent[-1])
         assert message.input_value() == "Please use /summarize "
         assert page.locator("#message-highlights").is_visible()
+        page.get_by_role("button", name="Send").click()
+        page.get_by_text("Synthetic rejection").wait_for()
+        first_id = re.search(r'name="submission_id"\r?\n\r?\n([0-9a-f-]+)', sent[0])
+        second_id = re.search(r'name="submission_id"\r?\n\r?\n([0-9a-f-]+)', sent[1])
+        assert first_id and second_id
+        assert first_id.group(1) != second_id.group(1)
 
         # Chat request and gateway behavior are covered by the Django contract tests.
         browser.close()

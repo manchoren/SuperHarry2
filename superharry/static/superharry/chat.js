@@ -107,6 +107,7 @@ compactContext?.addEventListener("click", async () => {
       history.append(notice);
     }
   } catch (error) {
+    if (sendingMessage && !response) composerSubmissionState = "uncertain";
     statusMessage.textContent = error.message;
   } finally {
     compactContext.disabled = false;
@@ -645,6 +646,53 @@ async function readReply(body, output) {
 const chatForms = [composer, ...document.querySelectorAll(".chat-retry")];
 const chatButtons = chatForms.map((form) => form.querySelector("button"));
 
+function freshSubmissionId(form) {
+  const field = form?.querySelector('input[name="submission_id"]');
+  if (!field) return;
+  field.value = window.crypto?.randomUUID ? window.crypto.randomUUID() : [
+    "10000000-1000-4000-8000",
+    Date.now().toString(16),
+  ].join("-");
+}
+
+let composerSubmissionState = "ready";
+let composerSubmissionSignature = "";
+
+function attachmentSignature(form) {
+  if (window.chatFilePond) {
+    return window.chatFilePond.getFiles()
+      .map((item) => [item.filename, item.file?.size, item.file?.lastModified])
+      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+      .join("|");
+  }
+  const files = Array.from(form.querySelector("#attachment")?.files || []);
+  return files
+    .map((file) => [file.name, file.size, file.lastModified])
+    .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    .join("|");
+}
+
+function composerSignature(form) {
+  const fields = new FormData(form);
+  const entries = [];
+  fields.forEach((value, key) => {
+    if (key !== "submission_id" && key !== "attachment" && !(value instanceof File)) {
+      entries.push([key, String(value)]);
+    }
+  });
+  entries.push(["attachments", attachmentSignature(form)]);
+  return JSON.stringify(entries.sort(([left], [right]) => left.localeCompare(right)));
+}
+
+composer?.querySelector("#message")?.addEventListener("input", () => {
+  composerSubmissionState = "changed";
+  freshSubmissionId(composer);
+});
+composer?.querySelector("#attachment")?.addEventListener("change", () => {
+  composerSubmissionState = "changed";
+  freshSubmissionId(composer);
+});
+
 function continueWithFirstConversation(location) {
   if (!location) return;
   window.history.replaceState({}, "", location);
@@ -672,6 +720,19 @@ async function submitChat(event) {
   const firstMessage = sendingMessage && !/\/chat\/\d+\/send\/$/.test(new URL(form.action, window.location.href).pathname);
   if (chatButtons[0].disabled || (sendingMessage && !input.value.trim())) return;
 
+  if (!sendingMessage) {
+    freshSubmissionId(form);
+  } else {
+    const signature = composerSignature(form);
+    if (
+      composerSubmissionState !== "uncertain"
+      || signature !== composerSubmissionSignature
+    ) {
+      freshSubmissionId(form);
+    }
+    composerSubmissionSignature = signature;
+    composerSubmissionState = "pending";
+  }
   const data = new FormData(form);
   if (sendingMessage && reasoningControl) {
     data.set("reasoning_effort", reasoningControl.dataset.choices.split(",")[Number(reasoningControl.value)] || "none");
@@ -691,12 +752,14 @@ async function submitChat(event) {
   try {
     response = await fetch(form.action, { method: "POST", body: data });
     if (!response.ok) {
+      if (sendingMessage) composerSubmissionState = "rejected";
       const error = await response.json().catch(() => ({}));
       const diagnostic = error.diagnostic_id ? ` Diagnostic ID: ${error.diagnostic_id}.` : "";
       throw new Error((error.error || "Your message could not be sent.") + diagnostic);
     }
     const location = response.headers.get("Location");
     if (response.status === 204 && location) {
+      if (sendingMessage) composerSubmissionState = "accepted";
       if (firstMessage) continueWithFirstConversation(location);
       return;
     }
@@ -713,6 +776,7 @@ async function submitChat(event) {
     try {
       await readReply(response.body, output);
     } catch (error) {
+      if (sendingMessage) composerSubmissionState = "uncertain";
       if (firstMessage && location) {
         continueWithFirstConversation(location);
         throw error;
@@ -724,6 +788,7 @@ async function submitChat(event) {
         continueWithFirstConversation(location);
       }
     }
+    if (sendingMessage) composerSubmissionState = "accepted";
     statusMessage.textContent = "Reply complete.";
     input.readOnly = false;
     chatButtons.forEach((button) => { button.disabled = false; });

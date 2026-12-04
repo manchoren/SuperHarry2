@@ -124,6 +124,14 @@ window.addEventListener("pagehide", () => attachmentUrls.forEach((url) => URL.re
 
 if (window.FilePond && FilePond.supported()) {
   const attachmentPicker = document.querySelector("#attachment")?.closest("details");
+  const freshAttachmentSubmissionId = () => {
+    const field = document.querySelector('#composer input[name="submission_id"]');
+    if (!field) return;
+    field.value = window.crypto?.randomUUID ? window.crypto.randomUUID() : [
+      "10000000-1000-4000-8000",
+      Date.now().toString(16),
+    ].join("-");
+  };
   window.chatFilePond = FilePond.create(document.querySelector("#attachment"), {
     allowMultiple: true,
     allowProcess: false,
@@ -131,7 +139,11 @@ if (window.FilePond && FilePond.supported()) {
   });
   window.chatFilePond.on("addfile", (error, item) => {
     if (error) return;
+    freshAttachmentSubmissionId();
     if (attachmentPicker) attachmentPicker.open = false;
     showFile(item.filename, item.file);
+  });
+  window.chatFilePond.on("removefile", () => {
+    freshAttachmentSubmissionId();
   });
 }
