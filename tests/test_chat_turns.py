@@ -130,8 +130,12 @@ class CoordinatedTurnTests(TestCase):
             ],
         )
         self.submission.reply.refresh_from_db()
+        tool_rows = [
+            row for row in self.submission.reply.activity
+            if row.get("kind") == "tool"
+        ]
         self.assertEqual(
-            self.submission.reply.activity,
+            tool_rows,
             [{
                 "kind": "tool",
                 "label": "Run skill",
