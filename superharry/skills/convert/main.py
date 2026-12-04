@@ -250,7 +250,9 @@ def main():
             convert_scanned_pdf_to_docx(source, target, parameters["dpi"])
         return f"Created {target.name}."
     if operation != "office-to-pdf":
-        raise ValueError("Unsupported conversion operation. Use office-to-pdf.")
+        raise UnsupportedOperationError(
+            "Unsupported conversion operation. Use office-to-pdf or pdf-to-docx."
+        )
     files = json.loads(os.environ.get("SKILL_INPUT_MANIFEST", "[]"))
     if len(files) != 1:
         raise ValueError("Select exactly one office file to convert.")

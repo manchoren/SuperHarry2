@@ -36,6 +36,17 @@ def synthetic_pdf(pages=1, text=True, encrypted=False):
 
 
 class ConvertPdfValidationTests(unittest.TestCase):
+    def test_unsupported_operation_uses_stable_error_type(self):
+        old_stdin = __import__("sys").stdin
+        try:
+            __import__("sys").stdin = io.StringIO(
+                json.dumps({"operation": "unsupported-operation", "parameters": {}})
+            )
+            with self.assertRaises(convert_main.UnsupportedOperationError):
+                convert_main.main()
+        finally:
+            __import__("sys").stdin = old_stdin
+
     def test_pdf_to_docx_options_accept_defaults_and_bounded_dpi(self):
         self.assertEqual(
             convert_main.pdf_output_name(
