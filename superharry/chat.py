@@ -145,6 +145,11 @@ def require_unambiguous_file_choice(prompt, selected, candidates):
         return
     chosen = selected[0]
     text = prompt.casefold()
+    suffix = chosen.name.rsplit(".", 1)[-1].casefold() if "." in chosen.name else ""
+    if suffix and re.search(r"(?<![a-z0-9])" + re.escape(suffix) + r"(?![a-z0-9])", text):
+        same_suffix = sum(item.name.casefold().endswith("." + suffix) for item in candidates)
+        if same_suffix == 1:
+            return
     same_name = sum(item.name.casefold() == chosen.name.casefold() for item in candidates)
     if same_name > 1:
         same_id = sum(item.name.casefold() == chosen.name.casefold() and item.pk == chosen.pk for item in candidates)
@@ -375,7 +380,9 @@ def create_schedule(call, submission, route_id):
     if (not isinstance(input_ids, list) or len(input_ids) > 5
             or any(type(item) is not int or item <= 0 for item in input_ids)
             or len(set(input_ids)) != len(input_ids)
-            or ChatInput.objects.filter(owner=submission.owner, pk__in=input_ids).count() != len(input_ids)):
+            or ChatInput.objects.filter(owner=submission.owner, pk__in=input_ids).filter(
+                Q(message__isnull=True) | Q(message__conversation=submission.reply.conversation)
+            ).count() != len(input_ids)):
         raise ValueError("Invalid or inaccessible inputs.")
     if not isinstance(model, str) or not model or len(model) > 255:
         raise ValueError("Invalid model.")
