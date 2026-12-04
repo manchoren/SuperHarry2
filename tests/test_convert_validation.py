@@ -4,7 +4,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
