@@ -163,17 +163,25 @@ def available_chat_skills():
 
     names = set(VmSkill.objects.values_list("name", flat=True))
     available = []
+    legacy_document_names = {"docx", "pdf", "xlsx"}
     for name, path in repository_definitions(SKILLS_DIRECTORY).items():
+        if name in legacy_document_names:
+            continue
         try:
             definition = parse_definition(path)
             allowed = definition["allowed_tools"]
             runnable = (
                 path.name == "SKILL.md"
                 and (allowed == ["isolated-python"] and (path.parent / "main.py").is_file()
-                     or name == "playwright" and allowed == ["isolated-browser"] and (path.parent / "main.mjs").is_file())
+                     or name == "playwright" and allowed == ["isolated-browser"] and (path.parent / "main.mjs").is_file()
+                     or name == "convert" and allowed == ["isolated-office-converter"] and (path.parent / "main.py").is_file())
             )
             if name not in names and (allowed == [] or runnable):
-                available.append({"name": name, "purpose": definition["purpose"], "usage": definition["instructions"][:4000], "origin": "repository"})
+                item = {"name": name, "purpose": definition["purpose"], "usage": definition["instructions"][:4000], "origin": "repository"}
+                if name == "convert":
+                    from .skill_jobs import spool
+                    item["worker_available"] = spool() is not None
+                available.append(item)
         except (OSError, UnicodeError, ValueError):
             continue
     visible_local_skills = VmSkill.objects.filter(

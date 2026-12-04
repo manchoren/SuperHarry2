@@ -7,6 +7,7 @@ import time
 from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from http.client import HTTPException
+from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
@@ -56,6 +57,75 @@ from .chat_audit import ERROR_MAPPINGS, attach_diagnostic_to_attempt, update_pro
 from .skill_lifecycle import preparation_status
 from .soul import guidance
 from .text_skills import text_skill
+
+
+def resolve_document_skill_name(name, input_text):
+    mapping = {
+        "docx": {"read": "read-docx", "create": "create-docx"},
+        "pdf": {"read": "read-pdf", "create": "create-pdf"},
+        "xlsx": {"read": "read-xlsx", "create": "create-xlsx"},
+    }
+    try:
+        request = json.loads(input_text)
+        operation = request.get("operation") if isinstance(request, dict) else None
+    except (json.JSONDecodeError, TypeError):
+        operation = None
+    return mapping.get(name, {}).get(operation, name)
+
+
+class SkillInvocationRejection(ValueError):
+    def __init__(self, payload):
+        super().__init__(payload["message"])
+        self.payload = payload
+
+
+def validate_action_document_skill(name, input_text):
+    expected = {
+        "read-docx": ("read", "DOCX"),
+        "create-docx": ("create", "DOCX"),
+        "read-pdf": ("read", "PDF"),
+        "create-pdf": ("create", "PDF"),
+        "read-xlsx": ("read", "XLSX"),
+        "create-xlsx": ("create", "XLSX"),
+    }
+    if name not in expected:
+        return
+    try:
+        request = json.loads(input_text)
+        operation = request.get("operation") if isinstance(request, dict) else None
+    except (json.JSONDecodeError, TypeError):
+        operation = None
+    required, document = expected[name]
+    if operation != required:
+        if operation in {"office-to-pdf", "pdf-to-docx"}:
+            payload = {
+                "status": "rejected",
+                "error_code": "wrong_skill",
+                "retryable": True,
+                "suggested_skill": "convert",
+                "suggested_operation": operation,
+                "message": f"Use convert for {operation}.",
+                "guidance": f"Invoke convert with operation {operation} and the original selected file.",
+            }
+        else:
+            suggested = {
+                ("read-docx", "create"): "create-docx",
+                ("create-docx", "read"): "read-docx",
+                ("read-pdf", "create"): "create-pdf",
+                ("create-pdf", "read"): "read-pdf",
+                ("read-xlsx", "create"): "create-xlsx",
+                ("create-xlsx", "read"): "read-xlsx",
+            }.get((name, operation))
+            payload = {
+                "status": "rejected",
+                "error_code": "wrong_skill",
+                "retryable": True,
+                "suggested_skill": suggested,
+                "suggested_operation": operation,
+                "message": f"{name} does not support operation {operation or 'missing'}.",
+                "guidance": f"Use {suggested} for this request." if suggested else f"Use operation {required} with {name}.",
+            }
+        raise SkillInvocationRejection(payload)
 
 
 @dataclass(frozen=True)
@@ -119,6 +189,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
     forced_audit_error_code = ""
     exception_class = ""
     tool_result = ""
+    skill_invocations = set()
+    skill_invocation_count = 0
 
     def submission_can_continue():
         return ChatSubmission.objects.filter(
@@ -403,6 +475,27 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     raise ValueError
                                 if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", args["name"]):
                                     raise ValueError
+                                skill_invocation_key = json.dumps(args, sort_keys=True, ensure_ascii=False)
+                                if skill_invocation_key in skill_invocations:
+                                    raise SkillInvocationRejection({
+                                        "status": "rejected",
+                                        "error_code": "duplicate_retry",
+                                        "retryable": False,
+                                        "message": "This identical skill invocation was already attempted in the same Chat submission.",
+                                        "guidance": "Change the skill, operation or parameters before retrying.",
+                                    })
+                                skill_invocations.add(skill_invocation_key)
+                                skill_invocation_count += 1
+                                if skill_invocation_count > 3:
+                                    raise SkillInvocationRejection({
+                                        "status": "rejected",
+                                        "error_code": "retry_budget_exhausted",
+                                        "retryable": False,
+                                        "message": "The bounded same-turn skill recovery retry budget was exhausted.",
+                                        "guidance": "Submit a new Chat message to try the request again.",
+                                    })
+                                args["name"] = resolve_document_skill_name(args["name"], args["input"])
+                                validate_action_document_skill(args["name"], args["input"])
                                 if "action_request" in args and args["name"] != "playwright":
                                     raise ValueError("Website action requests are only available to Playwright.")
                                 input_ids = args.get("input_ids", [])
@@ -524,6 +617,15 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     browser_task = definition["allowed_tools"] == ["isolated-browser"]
                                     python_task = definition["allowed_tools"] == ["isolated-python"]
                                     converter_task = definition["allowed_tools"] == ["isolated-office-converter"]
+                                    if converter_task and spool() is None:
+                                        raise SkillInvocationRejection({
+                                            "status": "rejected",
+                                            "error_code": "worker_unavailable",
+                                            "retryable": False,
+                                            "runtime_blocker": True,
+                                            "message": "The isolated converter worker is unavailable.",
+                                            "guidance": "Start the supported Docker Desktop skill runtime and retry.",
+                                        })
                                     if (spool() is None
                                             or browser_task and (args["name"] != "playwright" or not (definition_path.parent / "main.mjs").is_file())
                                             or (python_task or converter_task) and not (definition_path.parent / "main.py").is_file()
@@ -573,8 +675,78 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                             try:
                                                 converter_request = json.loads(args["input"])
                                             except json.JSONDecodeError:
-                                                raise ValueError("The converter requires a valid JSON operation.")
+                                                raise SkillInvocationRejection({
+                                                    "status": "rejected",
+                                                    "error_code": "invalid_parameters",
+                                                    "retryable": True,
+                                                    "field": "input",
+                                                    "message": "The converter requires a valid JSON operation.",
+                                                    "guidance": "Use a JSON object with operation and optional parameters.",
+                                                })
                                             converter_operation = converter_request.get("operation") if isinstance(converter_request, dict) else None
+                                            if not isinstance(converter_request, dict) or set(converter_request) - {"operation", "parameters"}:
+                                                raise SkillInvocationRejection({
+                                                    "status": "rejected",
+                                                    "error_code": "invalid_parameters",
+                                                    "retryable": True,
+                                                    "field": "input",
+                                                    "message": "The converter requires only operation and parameters.",
+                                                    "guidance": "Remove executable code or unsupported fields.",
+                                                })
+                                            if converter_operation not in {"office-to-pdf", "pdf-to-docx"}:
+                                                raise SkillInvocationRejection({
+                                                    "status": "rejected",
+                                                    "error_code": "unsupported_operation",
+                                                    "retryable": True,
+                                                    "field": "operation",
+                                                    "message": "Unsupported conversion operation.",
+                                                    "guidance": "Use office-to-pdf or pdf-to-docx.",
+                                                })
+                                            parameters = converter_request.get("parameters", {})
+                                            if not isinstance(parameters, dict):
+                                                raise SkillInvocationRejection({
+                                                    "status": "rejected",
+                                                    "error_code": "invalid_parameters",
+                                                    "retryable": True,
+                                                    "field": "parameters",
+                                                    "message": "Conversion parameters must be a JSON object.",
+                                                    "guidance": "Provide only operation-specific bounded parameters.",
+                                                })
+                                            allowed_parameters = {"filename"} if converter_operation == "office-to-pdf" else {"filename", "dpi"}
+                                            unknown_parameters = set(parameters) - allowed_parameters
+                                            if unknown_parameters:
+                                                field = sorted(unknown_parameters)[0]
+                                                raise SkillInvocationRejection({
+                                                    "status": "rejected",
+                                                    "error_code": "invalid_parameters",
+                                                    "retryable": True,
+                                                    "field": field,
+                                                    "message": f"Unknown conversion parameter: {field}.",
+                                                    "guidance": "Remove the unknown parameter and retry.",
+                                                })
+                                            filename = parameters.get("filename")
+                                            if filename is not None:
+                                                suffix = ".pdf" if converter_operation == "office-to-pdf" else ".docx"
+                                                if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(suffix):
+                                                    raise SkillInvocationRejection({
+                                                        "status": "rejected",
+                                                        "error_code": "invalid_parameters",
+                                                        "retryable": True,
+                                                        "field": "filename",
+                                                        "message": f"filename must be a simple {suffix} filename at most 120 characters.",
+                                                        "guidance": f"Correct filename and retry with a simple {suffix} name.",
+                                                    })
+                                            if converter_operation == "pdf-to-docx":
+                                                dpi = parameters.get("dpi", 150)
+                                                if type(dpi) is not int or not 72 <= dpi <= 300:
+                                                    raise SkillInvocationRejection({
+                                                        "status": "rejected",
+                                                        "error_code": "invalid_parameters",
+                                                        "retryable": True,
+                                                        "field": "dpi",
+                                                        "message": "DPI must be an integer from 72 through 300.",
+                                                        "guidance": "Set dpi to a value from 72 through 300.",
+                                                    })
                                             selected_file = selected_files[0]
                                             selected_name = selected_file.name.lower()
                                             if converter_operation == "pdf-to-docx" and not selected_name.endswith(".pdf"):
@@ -697,11 +869,27 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 selected_skill = text_skill("/" + args["name"] + " " + args["input"])
                                 if selected_skill is None:
                                     raise ValueError
+                            except SkillInvocationRejection as failure:
+                                tool_result = json.dumps(failure.payload, ensure_ascii=False)
+                                text = "\n" + failure.payload["message"] + "\n"
+                                followup = call
+                                if scheduled:
+                                    failed = True
+                                    error = failure.payload["message"]
+                                    failure_kind = "skill"
                             except (ValueError, KeyError, TypeError, Http404) as failure:
                                 text = ("Which file should I use? Please specify its name or ID." if isinstance(failure, AmbiguousFileSelection) else
                                         "The CSV skill could not run. Select your CSV and explicitly ask, for example, 'Summarize my CSV'."
                                         if isinstance(args, dict) and args.get("name") == "csv-summary"
                                         else "The selected skill is unavailable or its input is invalid.")
+                                tool_result = json.dumps({
+                                    "status": "rejected",
+                                    "error_code": "invalid_parameters",
+                                    "retryable": True,
+                                    "message": text,
+                                    "guidance": "Correct the skill name or input fields and retry.",
+                                }, ensure_ascii=False)
+                                followup = call
                                 if scheduled:
                                     failed = True
                                     error = text
