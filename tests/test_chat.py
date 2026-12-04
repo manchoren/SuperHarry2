@@ -41,6 +41,41 @@ class ChatTests(TestCase):
         self.assertContains(page, "The worker could not open the input.")
         self.assertContains(page, f"/skill-runs/{run.job_id}/")
         self.assertContains(page, "sh-notice-error")
+
+    def test_chat_history_restores_queued_and_interrupted_tool_activity(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Tool activity history")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Run and stop tools")
+        conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content="A queued result is tracked separately.",
+            activity=[
+                {
+                    "kind": "tool",
+                    "label": "Run skill",
+                    "state": "queued",
+                    "url": "/skill-runs/11111111-1111-1111-1111-111111111111/",
+                },
+            ],
+        )
+        conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content="The next attempt was incomplete.",
+            complete=False,
+            activity=[
+                {"kind": "tool", "label": "Browse page", "state": "interrupted"},
+            ],
+        )
+
+        page = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(page, "Queued; view run")
+        self.assertContains(page, "/skill-runs/11111111-1111-1111-1111-111111111111/")
+        self.assertContains(page, "Interrupted")
+        self.assertContains(page, "Browse page")
     def test_conversation_delete_requires_owner_and_cascades(self):
         from superharry.models import Conversation, ConversationEvent, Message
         conversation = Conversation.objects.create(owner=self.user, title="Delete me")
@@ -213,11 +248,21 @@ class ChatTests(TestCase):
             skill.refresh_from_db()
             (Path(directory) / f'{skill.preparation.job_id}.skill-result').write_text('{"status":"complete"}')
             response = self.client.post(f'/chat/{conversation.pk}/send/', {'message': 'Read chosen.txt'})
-            list(response.streaming_content)
+            events = [json.loads(chunk) for chunk in response.streaming_content]
             run = SkillRun.objects.get(owner=self.user, skill_name=skill.name)
             payload = SkillOutbox.objects.get(execution=run).payload
             self.assertEqual([item['name'] for item in payload['input_files']], ['chosen.txt'])
             self.assertEqual(base64.b64decode(payload['input_files'][0]['data']), b'chosen secret')
+            queued_activity = [
+                event["activity"] for event in events
+                if isinstance(event, dict)
+                and event.get("activity", {}).get("state") == "queued"
+            ]
+            self.assertTrue(queued_activity)
+            self.assertEqual(
+                queued_activity[-1]["url"],
+                f"/skill-runs/{run.job_id}/",
+            )
             self.assertNotIn('input_files', run.execution_payload)
             self.assertNotIn('chosen secret', json.dumps(self.requests))
             self.gateway_responses.append((200, b'data: ' + json.dumps(event).encode() + b'\n\ndata: [DONE]\n\n'))
@@ -2826,6 +2871,46 @@ class ChatTests(TestCase):
         self.assertFalse(reply.complete)
         self.assertFalse(reply.in_progress)
         self.assertFalse(ChatSubmission.objects.get(reply=reply).active)
+
+    def test_controlled_http_stream_marks_running_tool_activity_interrupted_on_close(self):
+        from superharry.models import Message
+
+        event = {
+            "choices": [{
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "id": "discover",
+                        "function": {
+                            "name": "discover_skills",
+                            "arguments": "{}",
+                        },
+                    }],
+                },
+            }],
+        }
+        self.gateway_responses.append((
+            200,
+            b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n",
+        ))
+
+        response = self.client.post("/chat/send/", {"message": "Discover tools"})
+        chunks = iter(response.streaming_content)
+        while True:
+            chunk = next(chunks)
+            payload = json.loads(chunk)
+            if payload.get("activity", {}).get("state") == "running":
+                break
+        response.close()
+
+        reply = Message.objects.get(role=Message.Role.ASSISTANT)
+        self.assertEqual(
+            reply.activity,
+            [{"kind": "tool", "label": "Discover skills", "state": "interrupted"}],
+        )
+        history = self.client.get(f"/chat/{reply.conversation_id}/")
+        self.assertContains(history, "Interrupted")
+        self.assertContains(history, "Discover skills")
 
     def test_interrupted_reply_can_be_retried_explicitly(self):
         self.gateway_responses.append(
