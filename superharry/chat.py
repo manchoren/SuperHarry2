@@ -1006,6 +1006,7 @@ def send(request, conversation_id=None):
         )
 
     identity = ("send", conversation_id, text)
+    identity += ("model", model_selection)
     if mention_names:
         identity += ("skill_mentions", tuple(mention_names))
     if selected_skill:
