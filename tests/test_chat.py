@@ -718,6 +718,13 @@ class ChatTests(TestCase):
             media_type="application/pdf",
             payload=b"synthetic PDF fixture",
         )
+        ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="notes.txt",
+            media_type="text/plain",
+            payload=b"synthetic notes",
+        )
         request = {
             "name": "convert",
             "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"filename": "converted.docx"}}),
@@ -768,6 +775,49 @@ class ChatTests(TestCase):
             response = self.client.post('/chat/send/', {'message': 'Read the file'})
             list(response.streaming_content)
             self.assertFalse(SkillRun.objects.filter(skill=skill).exists())
+
+    def test_default_model_context_only_includes_current_conversation_files(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillArtifact, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title="Current")
+        current_prompt = Message.objects.create(conversation=conversation, role="user", content="Upload")
+        ChatInput.objects.create(
+            owner=self.user,
+            message=current_prompt,
+            name="current.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF synthetic",
+        )
+        current_reply = Message.objects.create(conversation=conversation, role="assistant", content="Generated")
+        run = SkillRun.objects.create(owner=self.user, reply=current_reply, skill_name="convert", repository_skill=True)
+        SkillArtifact.objects.create(run=run, name="converted.docx", payload=b"synthetic docx")
+
+        other = Conversation.objects.create(owner=self.user, title="Other")
+        other_prompt = Message.objects.create(conversation=other, role="user", content="Private upload")
+        ChatInput.objects.create(
+            owner=self.user,
+            message=other_prompt,
+            name="other-private.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF private",
+        )
+        other_account = get_user_model().objects.create_user(username="file-context-other")
+        ChatInput.objects.create(
+            owner=other_account,
+            name="other-account.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF account private",
+        )
+
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n'))
+        response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Convert the PDF"})
+        list(response.streaming_content)
+
+        messages = json.dumps(self.requests[-1][2]["messages"])
+        self.assertIn("current.pdf", messages)
+        self.assertIn("converted.docx", messages)
+        self.assertNotIn("other-private.pdf", messages)
+        self.assertNotIn("other-account.pdf", messages)
 
     def test_csv_skill_reuses_an_earlier_conversation_attachment(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun
@@ -1904,6 +1954,27 @@ class ChatTests(TestCase):
         self.assertNotIn("private.txt", notice)
         self.assertNotIn("hidden", notice)
         self.assertEqual(self.client.post(f"/inputs/{item.pk}/delete/").status_code, 404)
+
+    def test_model_cannot_schedule_input_from_another_conversation(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        other = Conversation.objects.create(owner=self.user, title="Other")
+        prompt = Message.objects.create(conversation=other, role="user", content="Private")
+        item = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="private.txt",
+            media_type="text/plain",
+            payload=b"hidden",
+        )
+        arguments = json.dumps({"prompt": "Review", "due_at": "2099-01-01T12:00:00Z", "input_ids": [item.pk]})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "create_schedule", "arguments": arguments}}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        response = self.client.post("/chat/send/", {"message": "Schedule a review"})
+        notice = b"".join(response.streaming_content).decode()
+        self.assertIn("could not be created", notice)
+        self.assertNotIn("private.txt", notice)
+        self.assertNotIn("hidden", notice)
 
     def test_scheduled_image_is_sent_to_the_gateway_as_image_input(self):
         from superharry.models import ChatInput
