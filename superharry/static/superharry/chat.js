@@ -674,6 +674,46 @@ function freshSubmissionId(form) {
 
 let composerSubmissionState = "ready";
 let composerSubmissionSignature = "";
+let composerClearedSignature = "";
+let composerReplayPayload = null;
+
+function cloneFormData(source) {
+  const clone = new FormData();
+  source.forEach((value, key) => clone.append(key, value));
+  return clone;
+}
+
+function clearComposerAfterPersistence(form) {
+  if (form !== composer) return;
+  const message = form.querySelector("#message");
+  if (message) {
+    message.value = "";
+    updateHighlights();
+  }
+  if (window.chatFilePond) {
+    window.chatFilePond.removeFiles();
+  }
+  const attachment = form.querySelector("#attachment");
+  if (attachment) attachment.value = "";
+  composerClearedSignature = composerSignature(form);
+}
+
+async function refreshConversationAttachments(location) {
+  if (!location) return;
+  try {
+    const response = await fetch(location, {cache: "no-store"});
+    if (!response.ok) return;
+    const html = await response.text();
+    const documentFragment = new DOMParser().parseFromString(html, "text/html");
+    const replacement = documentFragment.querySelector(".chat-attachments");
+    if (!replacement) return;
+    const current = document.querySelector(".chat-attachments");
+    if (current) current.replaceWith(replacement);
+    else document.querySelector("#messages")?.insertAdjacentElement("afterend", replacement);
+  } catch {
+    // The saved attachment remains available in Django history.
+  }
+}
 
 function attachmentSignature(form) {
   if (window.chatFilePond) {
@@ -741,16 +781,25 @@ async function submitChat(event) {
     freshSubmissionId(form);
   } else {
     const signature = composerSignature(form);
-    if (
-      composerSubmissionState !== "uncertain"
-      || signature !== composerSubmissionSignature
-    ) {
+    const unchangedUncertainReplay =
+      composerSubmissionState === "uncertain"
+      && signature === composerClearedSignature
+      && composerReplayPayload;
+    if (!unchangedUncertainReplay) {
       freshSubmissionId(form);
     }
-    composerSubmissionSignature = signature;
-    composerSubmissionState = "pending";
+    if (!unchangedUncertainReplay) {
+      composerSubmissionSignature = signature;
+      composerSubmissionState = "pending";
+    }
   }
-  const data = new FormData(form);
+  let data =
+    sendingMessage
+    && composerSubmissionState === "uncertain"
+    && composerSignature(form) === composerClearedSignature
+    && composerReplayPayload
+      ? cloneFormData(composerReplayPayload)
+      : new FormData(form);
   if (sendingMessage && reasoningControl) {
     data.set("reasoning_effort", reasoningControl.dataset.choices.split(",")[Number(reasoningControl.value)] || "none");
   }
@@ -775,6 +824,12 @@ async function submitChat(event) {
       throw new Error((error.error || "Your message could not be sent.") + diagnostic);
     }
     const location = response.headers.get("Location");
+    if (sendingMessage) {
+      composerReplayPayload = cloneFormData(data);
+      composerSubmissionSignature = composerSignature(form);
+      clearComposerAfterPersistence(form);
+      refreshConversationAttachments(location);
+    }
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
       if (firstMessage) continueWithFirstConversation(location);
