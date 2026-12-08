@@ -1,4 +1,5 @@
 import tempfile
+import threading
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
@@ -17,6 +18,7 @@ from superharry.conversation_workspaces import (
     WorkspaceQuotaExceeded,
     begin_workspace_operation,
     close_workspace_admission,
+    execute_workspace_command,
     provision_workspace,
     recover_workspace,
 )
@@ -51,6 +53,66 @@ class ConversationWorkspaceTests(TestCase):
             recovered = recover_workspace(self.owner, self.conversation)
             self.assertEqual(recovered.revision, 1)
             self.assertEqual(recovered.read_file("working/script.py"), b"print('ok')")
+
+    def test_workspace_command_commits_success_and_preserves_revision_on_failure(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.commit_file_change(self.owner, "working/base.txt", b"base", "success")
+
+            def successful_runner(candidate, command, timeout, cancelled):
+                (candidate / "working" / "result.txt").write_text(
+                    f"{command}:ok", encoding="utf-8"
+                )
+                return {
+                    "status": "complete",
+                    "stdout": "created\n",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 create.py",
+                timeout=10,
+                runner=successful_runner,
+            )
+            self.assertEqual(result["status"], "complete")
+            self.assertEqual(workspace.read_file("working/result.txt"), b"python3 create.py:ok")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 2)
+
+            cancelled = threading.Event()
+            cancelled.set()
+
+            def cancelled_runner(candidate, command, timeout, cancelled_event):
+                (candidate / "working" / "bad.txt").write_text("bad", encoding="utf-8")
+                return {
+                    "status": "cancelled",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": None,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": True,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 bad.py",
+                timeout=10,
+                cancelled=cancelled,
+                runner=cancelled_runner,
+            )
+            self.assertEqual(result["status"], "cancelled")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 2)
+            with self.assertRaises(FileNotFoundError):
+                workspace.read_file("working/bad.txt")
 
     def test_read_only_input_and_owner_import(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):

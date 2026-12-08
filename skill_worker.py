@@ -314,6 +314,116 @@ def run_playwright_session(request):
     sys.stdout.flush()
 
 
+def run_workspace_command(request):
+    if (not isinstance(request, dict)
+            or set(request) != {"operation", "command", "execution_timeout"}
+            or request["operation"] != "workspace-command"
+            or not isinstance(request["command"], str)
+            or not request["command"].strip()
+            or len(request["command"].encode("utf-8")) > 32 * 1024):
+        sys.stdout.write(json.dumps({
+            "status": "failed", "reason": "invalid_request",
+            "stdout": "", "stderr": "", "exit_status": None,
+            "truncated": False, "timed_out": False, "cancelled": False,
+        }) + "\n")
+        sys.stdout.flush()
+        return
+    timeout = request["execution_timeout"]
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0.1 <= timeout <= 150:
+        sys.stdout.write(json.dumps({
+            "status": "failed", "reason": "invalid_timeout",
+            "stdout": "", "stderr": "", "exit_status": None,
+            "truncated": False, "timed_out": False, "cancelled": False,
+        }) + "\n")
+        sys.stdout.flush()
+        return
+
+    limit = 8 * 1024
+    process = None
+    stdout_parts = []
+    stderr_parts = []
+    truncated = threading.Event()
+
+    def drain(stream, parts):
+        kept = 0
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                break
+            if kept < limit:
+                allowed = min(limit - kept, len(chunk))
+                parts.append(chunk[:allowed])
+                kept += allowed
+            if kept >= limit:
+                truncated.set()
+
+    try:
+        process = subprocess.Popen(
+            ["/bin/sh", "-c", request["command"]],
+            cwd="/work",
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={
+                "PATH": "/usr/bin:/bin:/usr/local/bin",
+                "HOME": "/tmp",
+                "TMPDIR": "/tmp",
+                "LANG": "C.UTF-8",
+                "PYTHONDONTWRITEBYTECODE": "1",
+            },
+        )
+        stdout_thread = threading.Thread(target=drain, args=(process.stdout, stdout_parts), daemon=True)
+        stderr_thread = threading.Thread(target=drain, args=(process.stderr, stderr_parts), daemon=True)
+        stdout_thread.start()
+        stderr_thread.start()
+        try:
+            exit_status = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            exit_status = None
+            timed_out = True
+        else:
+            timed_out = False
+        stdout_thread.join(timeout=5)
+        stderr_thread.join(timeout=5)
+        stdout = b"".join(stdout_parts).decode("utf-8", "replace")
+        stderr = b"".join(stderr_parts).decode("utf-8", "replace")
+        if timed_out:
+            result = {
+                "status": "timeout", "reason": "execution_timeout",
+                "stdout": stdout, "stderr": stderr, "exit_status": None,
+                "truncated": truncated.is_set(), "timed_out": True, "cancelled": False,
+            }
+        elif exit_status == 0:
+            result = {
+                "status": "complete", "stdout": stdout, "stderr": stderr,
+                "exit_status": 0, "truncated": truncated.is_set(),
+                "timed_out": False, "cancelled": False,
+            }
+        else:
+            result = {
+                "status": "failed", "reason": "nonzero_exit",
+                "stdout": stdout, "stderr": stderr, "exit_status": exit_status,
+                "truncated": truncated.is_set(), "timed_out": False, "cancelled": False,
+            }
+    except (OSError, subprocess.SubprocessError):
+        result = {
+            "status": "failed", "reason": "execution_failed",
+            "stdout": "", "stderr": "", "exit_status": None,
+            "truncated": False, "timed_out": False, "cancelled": False,
+        }
+    finally:
+        if process is not None and process.poll() is None:
+            process.kill()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    sys.stdout.write(json.dumps(result, ensure_ascii=True) + "\n")
+    sys.stdout.flush()
+
+
 def main():
     stage = "preparation"
     reason = "invalid_request"
@@ -329,6 +439,9 @@ def main():
         if len(raw) > MAX_REQUEST:
             raise ValueError("Request too large")
         request = json.loads(raw)
+        if isinstance(request, dict) and request.get("operation") == "workspace-command":
+            run_workspace_command(request)
+            return
         if isinstance(request, dict) and request.get("runtime") == "playwright-browser":
             if request.get("browser_session") is True:
                 run_playwright_session(request)

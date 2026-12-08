@@ -1,6 +1,7 @@
 """Owner-scoped persistent storage for conversation workspaces."""
 
 import shutil
+import threading
 import uuid
 from pathlib import Path
 
@@ -171,6 +172,81 @@ def begin_workspace_operation(owner, conversation):
     return WorkspaceOperation(current, operation_id)
 
 
+def execute_workspace_command(owner, conversation, command, timeout=30, cancelled=None, runner=None):
+    """Execute one command against a private candidate and commit it only on success."""
+    if not isinstance(command, str) or not command.strip() or len(command.encode("utf-8")) > 32 * 1024:
+        return {
+            "status": "failed",
+            "reason": "invalid_command",
+            "stdout": "",
+            "stderr": "",
+            "exit_status": None,
+            "truncated": False,
+            "timed_out": False,
+            "cancelled": False,
+        }
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0.1 <= timeout <= 150:
+        return {
+            "status": "failed",
+            "reason": "invalid_timeout",
+            "stdout": "",
+            "stderr": "",
+            "exit_status": None,
+            "truncated": False,
+            "timed_out": False,
+            "cancelled": False,
+        }
+    cancelled_event = cancelled if isinstance(cancelled, threading.Event) else threading.Event()
+    if runner is None:
+        from scripts.workspace_sandbox import run_workspace_command
+
+        runner = run_workspace_command
+
+    operation = begin_workspace_operation(owner, conversation)
+    workspace = operation.workspace
+    candidate = prepare_workspace_candidate(workspace)
+    try:
+        result = runner(candidate, command, timeout, cancelled_event)
+        if not isinstance(result, dict):
+            raise ValueError("Workspace command runner returned an invalid result.")
+        status = result.get("status")
+        if status == "complete":
+            try:
+                commit_workspace_candidate(workspace, owner, candidate, "complete")
+            except WorkspaceQuotaExceeded as error:
+                shutil.rmtree(candidate, ignore_errors=True)
+                return {
+                    "status": "failed",
+                    "reason": "workspace_quota",
+                    "stdout": str(result.get("stdout", ""))[:16384],
+                    "stderr": str(error),
+                    "exit_status": result.get("exit_status"),
+                    "truncated": bool(result.get("truncated")),
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+            candidate = None
+            return result
+        shutil.rmtree(candidate, ignore_errors=True)
+        candidate = None
+        return result
+    except Exception as error:
+        if candidate is not None:
+            shutil.rmtree(candidate, ignore_errors=True)
+        return {
+            "status": "failed",
+            "reason": "execution_failed",
+            "stdout": "",
+            "stderr": str(error)[:16384],
+            "exit_status": None,
+            "truncated": False,
+            "timed_out": False,
+            "cancelled": cancelled_event.is_set(),
+        }
+    finally:
+        operation.finish()
+
+
 def close_workspace_admission(owner, conversation):
     workspace = ConversationWorkspace.objects.filter(
         conversation=conversation,
@@ -272,12 +348,19 @@ def commit_workspace_candidate(workspace, owner, candidate, outcome):
                 shutil.rmtree(committed)
             previous.rename(committed)
         raise
+    try:
+        workspace.revision += 1
+        workspace.byte_count = byte_count
+        workspace.file_count = file_count
+        workspace.save(update_fields=("revision", "byte_count", "file_count"))
+    except Exception:
+        if committed.exists():
+            shutil.rmtree(committed)
+        if previous.exists():
+            previous.rename(committed)
+        raise
     if previous.exists():
         shutil.rmtree(previous)
-    workspace.revision += 1
-    workspace.byte_count = byte_count
-    workspace.file_count = file_count
-    workspace.save(update_fields=("revision", "byte_count", "file_count"))
     return workspace
 
 
