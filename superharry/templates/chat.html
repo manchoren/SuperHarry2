@@ -108,7 +108,7 @@
       {% endfor %}
       {% for run in message.skill_runs.all %}
         <p><a href="{% url 'skill-run-detail' run.job_id %}">View {{ run.skill_name }} result</a></p>
-        <div class="skill-artifacts" data-status-url="{% url 'skill-artifact-status' run.job_id %}" aria-live="polite"></div>
+        <div class="skill-artifacts" data-run-id="{{ run.job_id }}" data-status-url="{% url 'skill-artifact-status' run.job_id %}" aria-live="polite"></div>
       {% endfor %}
       {% if message.in_progress %}
         <small class="sh-status sh-status-info">Reply in progress</small>

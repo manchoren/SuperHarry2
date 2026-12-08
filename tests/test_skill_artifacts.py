@@ -28,6 +28,29 @@ class SkillArtifactTests(TestCase):
         data = base64.b64encode(b"private result").decode()
         (root / f"{self.run.job_id}.skill-artifacts").write_text(json.dumps({"generation": 0, "files": [{"name": "report.pdf", "data": data}]}))
 
+    def test_status_exposes_queued_running_completed_and_failed_states(self):
+        payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
+        self.assertTrue(payload["pending"])
+        self.assertEqual(payload["status"], "queued")
+
+        (Path(self.folder.name) / f"{self.run.job_id}.skill-running").write_text("{}")
+        payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
+        self.assertTrue(payload["pending"])
+        self.assertEqual(payload["status"], "running")
+
+        self.write_result("complete")
+        payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
+        self.assertFalse(payload["pending"])
+        self.assertEqual(payload["status"], "complete")
+
+        self.run.artifacts_imported = False
+        self.run.save(update_fields=("artifacts_imported",))
+        self.run.artifacts.all().delete()
+        self.write_result("failed")
+        payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
+        self.assertFalse(payload["pending"])
+        self.assertEqual(payload["status"], "failed")
+
     def test_imports_results_once_and_enforces_owner(self):
         self.write_result("complete")
         status = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()

@@ -97,6 +97,23 @@ def delivery_state(run, directory=None):
     return delivery
 
 
+def run_status(run, directory=None):
+    if directory is None:
+        directory = spool()
+    outcome = execution_outcome(run, directory)
+    if outcome is not None:
+        status = outcome.get("status")
+        if status in {"complete", "failed", "timeout"}:
+            return status
+    if run.lifecycle in {"cancelled", "deleted"}:
+        return "failed"
+    if run_is_current(run, directory):
+        return "running"
+    if delivery_state(run, directory) in {"pending", "publishing", "running"}:
+        return "running"
+    return "queued"
+
+
 def run_is_current(run, directory=None):
     if directory is None:
         directory = spool()

@@ -567,6 +567,23 @@ async function readReply(body, output) {
           if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
           continue;
         }
+        if (event.run_status) {
+          const status = event.run_status;
+          const article = output.parentElement;
+          if (article) {
+            let container = article.querySelector(`.skill-artifacts[data-run-id="${status.job_id}"]`);
+            if (!container) {
+              container = document.createElement("div");
+              container.className = "skill-artifacts";
+              container.dataset.runId = status.job_id;
+              container.dataset.statusUrl = status.status_url;
+              container.setAttribute("aria-live", "polite");
+              article.insertBefore(container, output.nextSibling);
+              setupSkillArtifacts(container);
+            }
+          }
+          continue;
+        }
         if (event.skill_failure) {
           const failure = event.skill_failure;
           const article = output.parentElement;
@@ -856,13 +873,25 @@ if (conversationNav) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") updateConversationStates(); });
 }
 
-document.querySelectorAll(".skill-artifacts").forEach((container) => {
+function setupSkillArtifacts(container) {
   async function refresh() {
     try {
       const response = await fetch(container.dataset.statusUrl, {cache: "no-store"});
       if (!response.ok) return;
       const value = await response.json();
       container.replaceChildren();
+      const status = document.createElement("p");
+      status.className = "skill-run-status";
+      status.dataset.state = value.status || "queued";
+      const statusLabels = {
+        queued: "Queued",
+        running: "Running",
+        complete: "Completed",
+        failed: "Failed",
+        timeout: "Timed out",
+      };
+      status.textContent = statusLabels[value.status] || "Queued";
+      container.append(status);
       value.artifacts.forEach((artifact) => {
         const row = document.createElement("p");
         if (artifact.removed) {
@@ -914,4 +943,6 @@ document.querySelectorAll(".skill-artifacts").forEach((container) => {
     }
   }
   refresh();
-});
+}
+
+document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);

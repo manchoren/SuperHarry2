@@ -41,6 +41,7 @@ from .skill_lifecycle import (
     preparation_status,
     request_preparation,
     request_execution,
+    run_status,
     run_is_current,
     update_definition,
 )
@@ -988,9 +989,11 @@ def artifact_status(request, job_id):
             and (directory / f"{job.job_id}.skill-artifacts").exists()):
         import_artifacts(directory, job, outcome)
         job.refresh_from_db(fields=("artifacts_imported",))
+    status = run_status(job, directory)
+    pending = status in {"queued", "running"}
     return JsonResponse({
-        "pending": outcome is None or not job.artifacts_imported,
-        "status": outcome.get("status") if outcome else None,
+        "pending": pending or not job.artifacts_imported,
+        "status": status,
         "reason": outcome.get("reason") if outcome else None,
         "message": outcome.get("message") if outcome else None,
         "skill_name": job.skill_name,
