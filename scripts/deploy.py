@@ -61,19 +61,38 @@ def windows_worker_command(spool):
 def install_windows_startup_task(root, spool, script=None):
     script = script or (root / "scripts" / "start_windows_skill_worker.ps1")
     powershell = shutil.which("powershell.exe") or "powershell.exe"
-    task_action = (
-        f'"{powershell}" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass '
+    task_arguments = (
+        '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass '
         f'-File "{script}" -SpoolDirectory "{spool}"'
     )
-    subprocess.run(
-        ["schtasks.exe", "/Create", "/F", "/TN", WINDOWS_STARTUP_TASK,
-         "/TR", task_action, "/SC", "ONLOGON", "/RL", "LIMITED"],
+    registration = """
+$ErrorActionPreference = 'Stop'
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$action = New-ScheduledTaskAction -Execute $env:SUPERHARRY_TASK_EXECUTABLE -Argument $env:SUPERHARRY_TASK_ARGUMENTS
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $env:SUPERHARRY_TASK_NAME -Action $action -Trigger $trigger -Principal $principal -Force |
+    Out-Null
+"""
+    env = {
+        **os.environ,
+        "SUPERHARRY_TASK_NAME": WINDOWS_STARTUP_TASK,
+        "SUPERHARRY_TASK_EXECUTABLE": powershell,
+        "SUPERHARRY_TASK_ARGUMENTS": task_arguments,
+    }
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-NonInteractive", "-Command", registration],
         cwd=root,
-        check=True,
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
     )
+    if result.returncode:
+        detail = result.stderr.strip() or f"PowerShell exited with status {result.returncode}."
+        raise RuntimeError(f"Could not register {WINDOWS_STARTUP_TASK}: {detail}")
 
 
 def integrate_windows_skill_worker(env, root=ROOT):
