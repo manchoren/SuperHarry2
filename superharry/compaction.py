@@ -164,3 +164,33 @@ def context_token_limit(model_selection, route_id, route_catalog, limits):
     if model_selection == "auto":
         return min(int(model_limit), limits.auto_context_window_tokens) if model_limit else limits.auto_context_window_tokens
     return int(model_limit) if model_limit else limits.unknown_context_window_tokens
+
+
+def context_compact_eligible(conversation, limits=None):
+    limits = limits or ChatLimits.objects.get(pk=1)
+    rows = list(conversation.messages.filter(complete=True).order_by("pk")) if conversation else []
+    if not rows:
+        return False
+    older = preserved_and_older(rows, limits.preserve_first_messages, limits.preserve_recent_messages)
+    if not older:
+        return False
+    previous = valid_summary(conversation)
+    previous_ids = set(previous.covered_message_ids) if previous else set()
+    return any(row.pk not in previous_ids for row in older)
+
+
+def context_state(conversation, model_selection, route_id, route_catalog, limits):
+    context_limit = context_token_limit(model_selection, route_id, route_catalog, limits)
+    context_rows = list(conversation.messages.filter(complete=True).order_by("pk")) if conversation else []
+    context_estimate = estimate_tokens(context_messages(conversation, context_rows)) if conversation else 0
+    context_used = (
+        min(100, int((context_estimate + limits.response_reservation_tokens) * 100 / context_limit))
+        if context_limit else None
+    )
+    return {
+        "context_limit": context_limit,
+        "context_estimate": context_estimate,
+        "context_used_percent": context_used,
+        "response_reservation_tokens": limits.response_reservation_tokens,
+        "compact_eligible": context_compact_eligible(conversation, limits),
+    }

@@ -3306,6 +3306,66 @@ class ChatTests(TestCase):
         page = self.client.get(f"/chat/{conversation.pk}/")
         self.assertContains(page, "Context unknown")
 
+    def test_context_state_endpoint_reports_django_compaction_eligibility(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(
+            owner=self.user, title="Context state", preferred_model="test/alternate",
+        )
+        short = self.client.get(f"/chat/{conversation.pk}/context/")
+        self.assertEqual(short.status_code, 200)
+        self.assertFalse(short.json()["compact_eligible"])
+        for index in range(5):
+            prompt = Message.objects.create(
+                conversation=conversation, role="user", content=f"Turn {index}", complete=True,
+            )
+            Message.objects.create(
+                conversation=conversation, role="assistant", content=f"Answer {index}",
+                prompt=prompt, complete=True,
+            )
+
+        state = self.client.get(f"/chat/{conversation.pk}/context/")
+
+        self.assertEqual(state.status_code, 200)
+        self.assertTrue(state.json()["compact_eligible"])
+        self.assertGreater(state.json()["context_estimate"], 0)
+
+    def test_existing_model_change_returns_refreshed_context_state(self):
+        from superharry.models import Conversation
+
+        conversation = Conversation.objects.create(
+            owner=self.user, title="Model capacity", preferred_model="test/free-model",
+        )
+        with patch(
+            "superharry.chat.available_route_catalog",
+            return_value={
+                "test/free-model": {"id": "test/free-model", "context_length": 4096},
+                "test/alternate": {"id": "test/alternate", "context_length": 8192},
+            },
+        ):
+            changed = self.client.post(f"/chat/{conversation.pk}/model/", {
+                "model": "test/alternate",
+                "confirmed": "1",
+            })
+
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.json()["context"]["context_limit"], 8192)
+
+    def test_new_chat_shows_context_controls_with_selected_capacity_and_disabled_compaction(self):
+        with patch(
+            "superharry.chat.available_route_catalog",
+            return_value={
+                "test/free-model": {"id": "test/free-model", "context_length": 8192},
+                "test/alternate": {"id": "test/alternate", "context_length": 4096},
+            },
+        ):
+            page = self.client.get("/")
+
+        self.assertContains(page, 'id="context-capacity"')
+        self.assertContains(page, 'id="compact-context"')
+        self.assertContains(page, 'disabled')
+        self.assertContains(page, "8192")
+
     def test_automatic_compaction_reports_failure_when_no_messages_can_be_summarized(self):
         from superharry.models import ChatLimits, ChatSubmission, Conversation, Message
 

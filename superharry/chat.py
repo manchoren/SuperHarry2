@@ -26,7 +26,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .gateway import GatewayFailure, available_route_catalog, available_routes
 from .gateway_worker import read_gateway_stream
-from .compaction import compact_conversation, context_messages, context_token_limit, estimate_tokens
+from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
 from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
@@ -695,6 +695,7 @@ def page(request, conversation_id=None):
     current_selection = conversation.preferred_model if conversation else None
     def effort_options(route_id):
         return route_reasoning_options(route_catalog.get(route_id, {}))
+    limits = ChatLimits.objects.get(pk=1)
     model_options = [
         {
             "id": "auto",
@@ -732,14 +733,11 @@ def page(request, conversation_id=None):
             model_options.append({"id": conversation.preferred_model, "label": f"{conversation.preferred_model} (unavailable)", "disabled": True, "efforts": []})
     for option in model_options:
         option["route"] = conversation_route_id(option["id"])
+        option["context_limit"] = context_token_limit(option["id"], option["route"], route_catalog, limits)
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
-    limits = ChatLimits.objects.get(pk=1)
     route_id = conversation_route_id(model_selection)
-    context_limit = context_token_limit(model_selection, route_id, route_catalog, limits)
-    context_rows = list(conversation.messages.filter(complete=True).order_by("pk")) if conversation else []
-    context_estimate = estimate_tokens(context_messages(conversation, context_rows)) if conversation else 0
-    context_used = min(100, int((context_estimate + limits.response_reservation_tokens) * 100 / context_limit)) if context_limit else None
+    context = context_state(conversation, model_selection, route_id, route_catalog, limits)
     return render(request, "chat.html", {
         "conversations": conversations,
         "conversation": conversation,
@@ -752,9 +750,10 @@ def page(request, conversation_id=None):
         "model_selection_label": selected_option.get("label", model_selection),
         "reasoning_options": reasoning_options,
         "reasoning_effort": conversation.reasoning_effort if conversation and conversation.reasoning_effort in reasoning_options else "none",
-        "context_limit": context_limit,
-        "context_estimate": context_estimate,
-        "context_used_percent": context_used,
+        "context_limit": context["context_limit"],
+        "context_estimate": context["context_estimate"],
+        "context_used_percent": context["context_used_percent"],
+        "context_compact_eligible": context["compact_eligible"],
         "response_reservation_tokens": limits.response_reservation_tokens,
         "conversation_events": conversation.events.exclude(content="Auto model is unknown").order_by("created_at", "pk") if conversation else (),
         "available_skills": available_skills,
@@ -798,7 +797,10 @@ def select_conversation_model(request, conversation_id):
     conversation.save(update_fields=("preferred_model", "reasoning_effort"))
     label = "Auto" if selection == "auto" else "Free" if selection == "free" else selection
     ConversationEvent.objects.create(conversation=conversation, content=f"Model changed to {label}.")
-    return JsonResponse({"efforts": efforts, "reasoning_effort": requested_effort})
+    limits = ChatLimits.objects.get(pk=1)
+    route_id = conversation_route_id(selection)
+    context = context_state(conversation, selection, route_id, route_catalog, limits)
+    return JsonResponse({"efforts": efforts, "reasoning_effort": requested_effort, "context": context})
 
 
 @never_cache
@@ -855,6 +857,20 @@ def select_conversation_reasoning(request, conversation_id):
 
 @never_cache
 @login_required
+@require_GET
+def conversation_context_state(request, conversation_id):
+    conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
+    try:
+        route_catalog = available_route_catalog()
+    except GatewayFailure:
+        return JsonResponse({"error": "The model catalog is unavailable."}, status=503)
+    limits = ChatLimits.objects.get(pk=1)
+    route_id = conversation_route_id(conversation.preferred_model)
+    return JsonResponse(context_state(conversation, conversation.preferred_model, route_id, route_catalog, limits))
+
+
+@never_cache
+@login_required
 @require_POST
 def compact_conversation_context(request, conversation_id):
     conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
@@ -871,8 +887,12 @@ def compact_conversation_context(request, conversation_id):
         return JsonResponse({"error": str(error)}, status=503)
     if compacted:
         ConversationEvent.objects.create(conversation=conversation, content="Conversation context compacted manually.")
-        return JsonResponse({"compacted": True, "message": "Conversation context compacted."})
-    return JsonResponse({"compacted": False, "message": "There are not enough older messages to compact."})
+        limits = ChatLimits.objects.get(pk=1)
+        context = context_state(conversation, conversation.preferred_model, route_id, catalog, limits)
+        return JsonResponse({"compacted": True, "message": "Conversation context compacted.", "context": context})
+    limits = ChatLimits.objects.get(pk=1)
+    context = context_state(conversation, conversation.preferred_model, route_id, catalog, limits)
+    return JsonResponse({"compacted": False, "message": "There are not enough older messages to compact.", "context": context})
 
 
 @never_cache
