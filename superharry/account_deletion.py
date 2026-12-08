@@ -32,6 +32,7 @@ from .models import (
     VmSkill,
 )
 from .skill_lifecycle import cancel_account_work
+from .conversation_workspaces import close_workspace_admission
 
 
 def _consequences(account):
@@ -107,6 +108,8 @@ def _invalidate_sessions(account_id):
 
 
 def _delete_data(account, actor):
+    for conversation in Conversation.objects.filter(owner=account):
+        close_workspace_admission(account, conversation)
     target_username = account.get_username()
     AccountAuditModel.objects.filter(target=account).update(
         target_id_snapshot=account.pk,

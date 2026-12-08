@@ -28,7 +28,9 @@ admin.site.unregister(Group)
 class ChatLimitsAdmin(admin.ModelAdmin):
     list_display = ("daily_messages", "max_response_characters", "max_active_schedules",
                     "response_reservation_tokens", "auto_context_window_tokens",
-                    "unknown_context_window_tokens", "preserve_first_messages", "preserve_recent_messages")
+                    "unknown_context_window_tokens", "preserve_first_messages", "preserve_recent_messages",
+                    "workspace_conversation_bytes", "workspace_conversation_files",
+                    "workspace_account_bytes", "workspace_account_files")
 
     def has_add_permission(self, request):
         return False
