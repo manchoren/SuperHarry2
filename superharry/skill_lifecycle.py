@@ -12,6 +12,7 @@ from django.db.models import F, Q
 from .account_state import lock_account, lock_active_account
 from .csv_protocol import read_limited
 from .models import (
+    ChatInput,
     SkillArtifact,
     SkillOutbox,
     SkillPreparation,
@@ -112,6 +113,21 @@ def run_status(run, directory=None):
     if delivery_state(run, directory) in {"pending", "publishing", "running"}:
         return "running"
     return "queued"
+
+
+def execution_uncertain(run, directory=None):
+    if directory is None:
+        directory = spool()
+    if execution_outcome(run, directory) is not None:
+        return False
+    if run.lifecycle_uncertain:
+        return True
+    if directory is not None and (
+        (directory / f"{run.job_id}.skill-running").exists()
+        or (directory / f"{run.job_id}.skill-external").exists()
+    ):
+        return True
+    return delivery_state(run, directory) == "publishing"
 
 
 def run_is_current(run, directory=None):
@@ -283,6 +299,7 @@ def request_execution(
     input_text,
     *,
     selected_files=(),
+    selected_input_ids=(),
     repository_directory=SKILLS_DIRECTORY,
 ):
     if not lock_active_account(requested_by.pk):
@@ -387,6 +404,7 @@ def request_execution(
             owner=requested_by,
             job_id=identifier,
             execution_payload=retained_payload,
+            selected_input_ids=list(selected_input_ids),
             selected_artifact_ids=[
                 item.pk for item in selected_files if isinstance(item, SkillArtifact)
             ],
@@ -399,6 +417,159 @@ def request_execution(
         )
         transaction.on_commit(lambda: dispatch_one(identifier))
         return execution
+
+
+def retry_execution(run, requested_by):
+    if not lock_active_account(requested_by.pk):
+        raise LifecycleError("This account is inactive.", status=403)
+    with transaction.atomic():
+        original = (
+            SkillRun.objects.select_for_update()
+            .filter(pk=run.pk, owner=requested_by)
+            .first()
+        )
+        if original is None:
+            raise LifecycleError("Skill run not found.", status=404)
+        try:
+            existing = original.retry_run
+        except SkillRun.DoesNotExist:
+            existing = None
+        if existing is not None:
+            return existing
+        directory = spool()
+        outcome = execution_outcome(original, directory)
+        if outcome is not None:
+            raise LifecycleError(
+                "This skill run already has a confirmed outcome.",
+                status=409,
+            )
+        uncertain = (
+            original.lifecycle_uncertain
+            or bool(
+                directory
+                and (
+                    (directory / f"{original.job_id}.skill-running").exists()
+                    or (directory / f"{original.job_id}.skill-external").exists()
+                )
+            )
+            or delivery_state(original, directory) == "publishing"
+        )
+        if not uncertain:
+            raise LifecycleError(
+                "This skill run is not in an uncertain outcome state.",
+                status=409,
+            )
+        conversation_id = (
+            original.reply.conversation_id
+            if original.reply_id is not None
+            else None
+        )
+        input_ids = list(original.selected_input_ids or [])
+        artifact_ids = list(original.selected_artifact_ids or [])
+        inputs = list(
+            ChatInput.objects.filter(owner=requested_by, pk__in=input_ids)
+            .select_related("message")
+        )
+        if len(inputs) != len(set(input_ids)):
+            raise LifecycleError(
+                "The selected file is no longer available.",
+                status=409,
+            )
+        if any(
+            item.message_id is not None
+            and item.message.conversation_id != conversation_id
+            for item in inputs
+        ):
+            raise LifecycleError(
+                "The selected file is outside the originating conversation.",
+                status=409,
+            )
+        artifacts = list(
+            SkillArtifact.objects.filter(
+                run__owner=requested_by,
+                pk__in=artifact_ids,
+            ).select_related("run")
+        )
+        if len(artifacts) != len(set(artifact_ids)):
+            raise LifecycleError(
+                "The selected generated file is no longer available.",
+                status=409,
+            )
+        if any(
+            item.run.reply_id is not None
+            and item.run.reply.conversation_id != conversation_id
+            for item in artifacts
+        ):
+            raise LifecycleError(
+                "The selected generated file is outside the originating conversation.",
+                status=409,
+            )
+        if len(inputs) + len(artifacts) > 5:
+            raise LifecycleError(
+                "The selected files exceed the skill input limit.",
+                status=400,
+            )
+        selected_files = inputs + artifacts
+        if original.skill_id is not None:
+            execution = request_execution(
+                original.skill,
+                requested_by,
+                original.execution_payload.get("input", ""),
+                selected_files=selected_files,
+                selected_input_ids=input_ids,
+            )
+            execution.reply = original.reply
+            execution.retry_of = original
+            execution.selected_input_ids = input_ids
+            execution.save(update_fields=("reply", "retry_of", "selected_input_ids"))
+            return execution
+        payload = original.execution_payload.copy()
+        if original.repository_skill:
+            payload.pop("input_files", None)
+            if selected_files:
+                payload["input_files"] = [
+                    {
+                        "id": (
+                            f"artifact-{item.pk}"
+                            if isinstance(item, SkillArtifact)
+                            else item.pk
+                        ),
+                        "name": item.name,
+                        "data": base64.b64encode(bytes(item.payload)).decode("ascii"),
+                    }
+                    for item in selected_files
+                ]
+                payload["requires_file_inputs"] = True
+        try:
+            encode_job(payload)
+        except ValueError:
+            raise LifecycleError(
+                "The retry job exceeds the size limit.",
+                status=400,
+            ) from None
+        identifier = uuid4()
+        replacement = SkillRun.objects.create(
+            owner=requested_by,
+            reply=original.reply,
+            retry_of=original,
+            job_id=identifier,
+            skill_name=original.skill_name,
+            repository_skill=original.repository_skill,
+            execution_payload={
+                key: value for key, value in payload.items()
+                if key != "input_files"
+            },
+            selected_input_ids=input_ids,
+            selected_artifact_ids=artifact_ids,
+        )
+        SkillOutbox.objects.create(
+            job_id=identifier,
+            payload=payload,
+            execution=replacement,
+            requested_by=requested_by,
+        )
+        transaction.on_commit(lambda: dispatch_one(identifier))
+        return replacement
 
 
 def cancel_account_work(account, *, include_shared_skills=False):

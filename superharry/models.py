@@ -152,12 +152,20 @@ class SkillRun(models.Model):
     skill_name = models.CharField(max_length=48)
     repository_skill = models.BooleanField(default=False)
     reply = models.ForeignKey("Message", null=True, blank=True, on_delete=models.CASCADE, related_name="skill_runs")
+    retry_of = models.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="retry_run",
+    )
     job_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     lifecycle = models.CharField(max_length=16, blank=True, default="")
     lifecycle_generation = models.PositiveIntegerField(default=0)
     lifecycle_uncertain = models.BooleanField(default=False)
     execution_payload = models.JSONField(default=dict)
     artifacts_imported = models.BooleanField(default=False)
+    selected_input_ids = models.JSONField(default=list)
     selected_artifact_ids = models.JSONField(default=list)
 
 

@@ -28,6 +28,57 @@ class SkillArtifactTests(TestCase):
         data = base64.b64encode(b"private result").decode()
         (root / f"{self.run.job_id}.skill-artifacts").write_text(json.dumps({"generation": 0, "files": [{"name": "report.pdf", "data": data}]}))
 
+    def test_uncertain_started_run_is_actionable_in_originating_reply(self):
+        self.run.lifecycle_uncertain = True
+        self.run.save(update_fields=("lifecycle_uncertain",))
+
+        response = self.client.get(f"/chat/{self.conversation.pk}/")
+
+        self.assertContains(response, "Skill outcome uncertain")
+        self.assertContains(response, f"/skill-runs/{self.run.job_id}/retry/")
+        self.assertContains(response, "Retry")
+
+    def test_owner_retry_endpoint_is_explicit_and_deduplicates_replay(self):
+        from superharry.models import ChatInput, SkillOutbox
+
+        prompt = Message.objects.create(
+            conversation=self.conversation,
+            role="user",
+            content="Convert document.pdf",
+        )
+        self.reply.prompt = prompt
+        self.reply.save(update_fields=("prompt",))
+        selected = ChatInput.objects.create(
+            owner=self.owner,
+            message=prompt,
+            name="document.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-synthetic",
+        )
+        self.run.skill_name = "convert"
+        self.run.repository_skill = True
+        self.run.execution_payload = {
+            "runtime": "office-converter",
+            "operation": "run",
+            "input": '{"operation":"pdf-to-docx","parameters":{"dpi":150}}',
+        }
+        self.run.selected_input_ids = [selected.pk]
+        self.run.lifecycle_uncertain = True
+        self.run.save(update_fields=("skill_name", "repository_skill", "execution_payload", "selected_input_ids", "lifecycle_uncertain"))
+
+        with override_settings(SKILL_SPOOL=self.folder.name):
+            first = self.client.post(f"/skill-runs/{self.run.job_id}/retry/")
+            second = self.client.post(f"/skill-runs/{self.run.job_id}/retry/")
+
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.run.refresh_from_db()
+        replacement = self.run.retry_run
+        self.assertEqual(first.url, f"/skill-runs/{replacement.job_id}/")
+        self.assertEqual(second.url, f"/skill-runs/{replacement.job_id}/")
+        self.assertEqual(SkillRun.objects.filter(retry_of=self.run).count(), 1)
+        self.assertEqual(SkillOutbox.objects.filter(execution=replacement).count(), 1)
+
     def test_status_exposes_queued_running_completed_and_failed_states(self):
         payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
         self.assertTrue(payload["pending"])

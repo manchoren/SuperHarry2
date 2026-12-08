@@ -584,7 +584,7 @@ def page(request, conversation_id=None):
             turn_order=Coalesce("prompt_id", "pk"),
             has_later_attempt=Exists(later_attempts),
         ).order_by("turn_order", "pk")
-        from .skill_lifecycle import execution_outcome
+        from .skill_lifecycle import execution_outcome, execution_uncertain
         for message in history:
             message.activity_groups = saved_activity_groups(message.activity)
             failures = []
@@ -593,7 +593,15 @@ def page(request, conversation_id=None):
                     if run.owner_id != request.user.pk:
                         continue
                     outcome = execution_outcome(run)
-                    if outcome is not None and outcome.get("status") in {"failed", "timeout"}:
+                    if execution_uncertain(run):
+                        failures.append({
+                            "label": "Skill outcome uncertain",
+                            "skill_name": run.skill_name,
+                            "reason": "The started run outcome could not be confirmed.",
+                            "result_url": reverse("skill-run-detail", args=(run.job_id,)),
+                            "retry_url": reverse("skill-run-retry", args=(run.job_id,)),
+                        })
+                    elif outcome is not None and outcome.get("status") in {"failed", "timeout"}:
                         failures.append({
                             "label": "Skill timed out" if outcome.get("status") == "timeout" else "Skill failed",
                             "skill_name": run.skill_name,

@@ -104,6 +104,12 @@
           <strong>{{ failure.label }}:</strong> {{ failure.skill_name }}
           {% if failure.reason %}<span class="skill-failure-reason">{{ failure.reason }}</span>{% endif %}
           <a href="{{ failure.result_url }}">View recorded result</a>
+          {% if failure.retry_url %}
+            <form class="chat-skill-retry" method="post" action="{{ failure.retry_url }}">
+              {% csrf_token %}
+              <button class="sh-button sh-button-secondary" type="submit">Retry</button>
+            </form>
+          {% endif %}
         </div>
       {% endfor %}
       {% for run in message.skill_runs.all %}
