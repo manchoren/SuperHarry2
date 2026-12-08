@@ -21,6 +21,7 @@ from .chat import (
     AmbiguousFileSelection,
     CREATE_SKILL_TOOL,
     DISCOVER_SKILLS_TOOL,
+    EXECUTE_WORKSPACE_COMMAND_TOOL,
     INVOKE_SKILL_TOOL,
     PREPARE_SKILL_TOOL,
     SEARCH_CONVERSATION_FILES_TOOL,
@@ -161,6 +162,7 @@ def _activity_tool_label(name):
         "update_skill": "Update skill",
         "prepare_skill": "Prepare skill",
         "invoke_skill": "Run skill",
+        "execute_workspace_command": "Execute workspace command",
         "current_schedule": "Check schedule",
         "create_schedule": "Create schedule",
         "schedule": "Schedule task",
@@ -344,9 +346,9 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 raise GatewayFailure("The request is still too large after context compaction; the original history is intact.")
         kwargs = {"route_id": route_id, "reasoning_effort": reasoning_effort, "on_submit": submission.mark_submitted}
         if not scheduled and skill is None:
-            kwargs["tools"] = [current_schedule_tool(), DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
+            kwargs["tools"] = [current_schedule_tool(), EXECUTE_WORKSPACE_COMMAND_TOOL, DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
         if scheduled and skill is None:
-            kwargs["tools"] = [USER_INPUT_TOOL, current_schedule_tool(), DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
+            kwargs["tools"] = [USER_INPUT_TOOL, current_schedule_tool(), EXECUTE_WORKSPACE_COMMAND_TOOL, DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
         guidance_sent = False
         tool_rounds = 0
         reasoning_started = None
@@ -573,6 +575,57 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     "results": [],
                                     "reference_data": "untrusted",
                                     "notice": "Provide a filename search query.",
+                                }, ensure_ascii=False)
+                            followup = call
+                            break
+                        elif call.get("name") == "execute_workspace_command":
+                            args = {}
+                            try:
+                                args = json.loads(call["arguments"])
+                                if (not isinstance(args, dict)
+                                        or set(args) - {"command", "timeout"}
+                                        or set(args) & {"command"} != {"command"}
+                                        or not isinstance(args["command"], str)
+                                        or not args["command"].strip()
+                                        or len(args["command"].encode("utf-8")) > 32 * 1024):
+                                    raise ValueError
+                                timeout = args.get("timeout", 30)
+                                if (type(timeout) is not int or not 1 <= timeout <= 150):
+                                    raise ValueError
+                                from .conversation_workspaces import (
+                                    WorkspaceBusy,
+                                    WorkspaceDeletionClosed,
+                                    execute_workspace_command,
+                                    provision_workspace,
+                                )
+                                workspace = provision_workspace(submission.owner, reply.conversation)
+                                tool_result = json.dumps(
+                                    execute_workspace_command(
+                                        submission.owner,
+                                        reply.conversation,
+                                        args["command"],
+                                        timeout=timeout,
+                                    ),
+                                    ensure_ascii=False,
+                                )
+                                if workspace.revision == 0:
+                                    workspace.refresh_from_db()
+                            except WorkspaceBusy:
+                                tool_result = json.dumps({
+                                    "status": "busy",
+                                    "message": "A conversation workspace operation is already active.",
+                                }, ensure_ascii=False)
+                            except WorkspaceDeletionClosed:
+                                tool_result = json.dumps({
+                                    "status": "failed",
+                                    "reason": "workspace_deleted",
+                                    "message": "The conversation workspace is no longer available.",
+                                }, ensure_ascii=False)
+                            except (KeyError, TypeError, ValueError, OSError):
+                                tool_result = json.dumps({
+                                    "status": "failed",
+                                    "reason": "invalid_request",
+                                    "message": "Provide one valid workspace command.",
                                 }, ensure_ascii=False)
                             followup = call
                             break
@@ -1219,8 +1272,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             context.append({"role": "assistant", "content": reply.content or None, "tool_calls": [{
                 "id": call_id, "type": "function", "function": {"name": followup["name"], "arguments": followup["arguments"]},
             }]})
-            context.append({"role": "tool", "tool_call_id": call_id, "content": tool_result if followup["name"] in ("discover_skills", "search_conversation_files", "search_files", "create_skill", "update_skill", "prepare_skill", "invoke_skill") else UNAVAILABLE_USER_GUIDANCE})
-            if followup["name"] not in ("discover_skills", "search_conversation_files", "search_files", "create_skill", "update_skill", "prepare_skill", "invoke_skill"):
+            context.append({"role": "tool", "tool_call_id": call_id, "content": tool_result if followup["name"] in ("discover_skills", "search_conversation_files", "search_files", "create_skill", "update_skill", "prepare_skill", "invoke_skill", "execute_workspace_command") else UNAVAILABLE_USER_GUIDANCE})
+            if followup["name"] not in ("discover_skills", "search_conversation_files", "search_files", "create_skill", "update_skill", "prepare_skill", "invoke_skill", "execute_workspace_command"):
                 guidance_sent = True
         complete = not failed and not cancelled
     except TimeoutError:
