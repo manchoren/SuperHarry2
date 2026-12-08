@@ -5,6 +5,8 @@ import os
 import re
 import tempfile
 import threading
+import base64
+import json
 from pathlib import Path
 from uuid import uuid4
 from wsgiref.simple_server import make_server
@@ -83,6 +85,18 @@ Message.objects.create(
         "state": "interrupted",
     }],
 )
+delivery_conversation = Conversation.objects.create(owner=user, title="Inline artifact delivery")
+delivery_reply = Message.objects.create(
+    conversation=delivery_conversation,
+    role="assistant",
+    content="The Skill run is starting.",
+)
+delivery_run = SkillRun.objects.create(
+    owner=user,
+    reply=delivery_reply,
+    skill_name="report",
+    repository_skill=True,
+)
 settings.OMNIROUTE_URL = "http://synthetic-gateway.invalid"
 settings.OMNIROUTE_API_KEY = "synthetic-gateway-key"
 settings.CHAT_MODEL = "test/skill-mentions"
@@ -114,6 +128,49 @@ try:
         page.screenshot(path="docs/issue-162-recorded-skill-failure-light.png", full_page=True)
         page.evaluate("document.documentElement.dataset.theme='dark'")
         page.screenshot(path="docs/issue-162-recorded-skill-failure-dark.png", full_page=True)
+        page.goto(base + f"/chat/{delivery_conversation.pk}/")
+        delivery_status = page.locator(
+            f'[data-run-id="{delivery_run.job_id}"] .skill-run-status'
+        )
+        delivery_status.wait_for(state="visible")
+        assert delivery_status.inner_text() in ("Queued", "Running")
+        (Path(skill_spool.name) / f"{delivery_run.job_id}.skill-running").write_text(
+            "{}",
+            encoding="utf-8",
+        )
+        page.wait_for_timeout(3500)
+        assert delivery_status.inner_text() == "Running"
+        (Path(skill_spool.name) / f"{delivery_run.job_id}.skill-result").write_text(
+            json.dumps({"status": "complete", "output": "done"}),
+            encoding="utf-8",
+        )
+        (Path(skill_spool.name) / f"{delivery_run.job_id}.skill-artifacts").write_text(
+            json.dumps({
+                "generation": 0,
+                "files": [
+                    {
+                        "name": "generated.txt",
+                        "data": base64.b64encode(b"delivered after the stream closed").decode("ascii"),
+                    },
+                    {
+                        "name": "generated-summary.txt",
+                        "data": base64.b64encode(b"second delivered file").decode("ascii"),
+                    },
+                ],
+            }),
+            encoding="utf-8",
+        )
+        page.get_by_text("Download generated.txt", exact=True).wait_for()
+        page.get_by_text("Download generated-summary.txt", exact=True).wait_for()
+        assert page.locator(
+            f'[data-run-id="{delivery_run.job_id}"] .skill-run-status'
+        ).get_attribute("data-state") == "complete"
+        page.goto(base + f"/chat/{delivery_conversation.pk}/")
+        page.get_by_text("Download generated.txt", exact=True).wait_for()
+        page.get_by_text("Download generated-summary.txt", exact=True).wait_for()
+        assert page.locator(
+            f'[data-run-id="{delivery_run.job_id}"] .skill-run-status'
+        ).get_attribute("data-state") == "complete"
         page.goto(base + f"/chat/{activity_conversation.pk}/")
         queued_activity = page.locator(".assistant-activity").filter(has_text="Run skill")
         interrupted_activity = page.locator(".assistant-activity").filter(has_text="Browse page")

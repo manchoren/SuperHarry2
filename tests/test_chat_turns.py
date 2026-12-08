@@ -106,16 +106,27 @@ class CoordinatedTurnTests(TestCase):
                 }
             }
 
+        def tool_handler(call):
+            from superharry.models import SkillRun
+            SkillRun.objects.create(
+                owner=self.submission.owner,
+                reply=self.submission.reply,
+                skill_name="demo",
+                repository_skill=True,
+                job_id=identifier,
+            )
+            return CoordinatedToolResult(
+                "continue",
+                f"Skill run queued. View its result at /skill-runs/{identifier}/.",
+            )
+
         events = list(execute_coordinated_turn(
             self.submission,
             route_id="test/model",
             max_response_characters=200,
             messages=[{"role": "user", "content": "Queue it"}],
             gateway=gateway,
-            tool_handler=lambda call: CoordinatedToolResult(
-                "continue",
-                f"Skill run queued. View its result at /skill-runs/{identifier}/.",
-            ),
+            tool_handler=tool_handler,
         ))
 
         activity_events = [
@@ -128,6 +139,14 @@ class CoordinatedTurnTests(TestCase):
                 ("running", None),
                 ("queued", f"/skill-runs/{identifier}/"),
             ],
+        )
+        run_status_events = [
+            event["run_status"] for event in events
+            if isinstance(event, dict) and "run_status" in event
+        ]
+        self.assertEqual(
+            [(row["job_id"], row["status"], row["skill_name"]) for row in run_status_events],
+            [(str(identifier), "queued", "demo")],
         )
         self.submission.reply.refresh_from_db()
         tool_rows = [

@@ -194,6 +194,27 @@ def _queued_activity_url(reply, owner, text):
     return reverse("skill-run-detail", args=(run.job_id,)) if run is not None else None
 
 
+def _queued_run_status(reply, owner, text):
+    url_match = re.search(r"/skill-runs/[0-9a-f-]+(?:/)?", text, re.IGNORECASE)
+    run = None
+    if url_match:
+        job_id = url_match.group(0).strip("/").split("/")[-1]
+        from .models import SkillRun
+        run = SkillRun.objects.filter(reply=reply, owner=owner, job_id=job_id).first()
+    if run is None:
+        from .models import SkillRun
+        run = SkillRun.objects.filter(reply=reply, owner=owner).order_by("-pk").first()
+    if run is None:
+        return None
+    return {
+        "job_id": str(run.job_id),
+        "status": "queued",
+        "skill_name": run.skill_name,
+        "result_url": reverse("skill-run-detail", args=(run.job_id,)),
+        "status_url": reverse("skill-artifact-status", args=(run.job_id,)),
+    }
+
+
 def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None):
     from .chat import stream_reply
 
@@ -1138,6 +1159,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                     tool_outcome["url"] = run_url
             _update_activity(reply, tool_outcome)
             yield {"activity": tool_outcome}
+            if tool_state == "queued":
+                run_status = _queued_run_status(reply, submission.owner, tool_result)
+                if run_status:
+                    yield {"run_status": run_status}
             if followup["name"] == "invoke_skill" and "tools" not in kwargs:
                 continue
             if followup["name"] in ("create_skill", "update_skill", "prepare_skill"):
@@ -1441,6 +1466,10 @@ def execute_coordinated_turn(
                                 tool_outcome["url"] = run_url
                         _update_activity(reply, tool_outcome)
                         yield {"activity": tool_outcome}
+                        if tool_state == "queued":
+                            run_status = _queued_run_status(reply, submission.owner, tool_result.text)
+                            if run_status:
+                                yield {"run_status": run_status}
                         if tool_result.text:
                             remaining = max_response_characters - len(reply.content)
                             text = tool_result.text[:remaining]
