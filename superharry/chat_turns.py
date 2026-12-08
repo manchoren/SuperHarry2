@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+import threading
 import time
 from contextlib import closing, nullcontext
 from dataclasses import dataclass
@@ -237,6 +238,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
     tool_result = ""
     skill_invocations = set()
     skill_invocation_count = 0
+    workspace_turn_budget_seconds = 150.0
 
     def submission_can_continue():
         return ChatSubmission.objects.filter(
@@ -592,6 +594,21 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 timeout = args.get("timeout", 30)
                                 if (type(timeout) is not int or not 1 <= timeout <= 150):
                                     raise ValueError
+                                if workspace_turn_budget_seconds <= 0:
+                                    tool_result = json.dumps({
+                                        "status": "failed",
+                                        "reason": "turn_budget_exhausted",
+                                        "message": "The finite workspace execution budget for this turn is exhausted.",
+                                        "stdout": "",
+                                        "stderr": "",
+                                        "exit_status": None,
+                                        "truncated": False,
+                                        "timed_out": False,
+                                        "cancelled": False,
+                                    }, ensure_ascii=False)
+                                    followup = call
+                                    break
+                                timeout = min(timeout, max(1, int(workspace_turn_budget_seconds)))
                                 from .conversation_workspaces import (
                                     WorkspaceBusy,
                                     WorkspaceDeletionClosed,
@@ -599,15 +616,34 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     provision_workspace,
                                 )
                                 workspace = provision_workspace(submission.owner, reply.conversation)
+                                cancelled_event = threading.Event()
+                                stop_cancellation_watcher = threading.Event()
+
+                                def watch_submission_cancellation():
+                                    while not stop_cancellation_watcher.wait(0.05):
+                                        if not submission_can_continue():
+                                            cancelled_event.set()
+                                            return
+
+                                cancellation_watcher = threading.Thread(
+                                    target=watch_submission_cancellation,
+                                    daemon=True,
+                                )
+                                cancellation_watcher.start()
+                                started = time.monotonic()
                                 tool_result = json.dumps(
                                     execute_workspace_command(
                                         submission.owner,
                                         reply.conversation,
                                         args["command"],
                                         timeout=timeout,
+                                        cancelled=cancelled_event,
                                     ),
                                     ensure_ascii=False,
                                 )
+                                workspace_turn_budget_seconds -= time.monotonic() - started
+                                stop_cancellation_watcher.set()
+                                cancellation_watcher.join(timeout=1)
                                 if workspace.revision == 0:
                                     workspace.refresh_from_db()
                             except WorkspaceBusy:

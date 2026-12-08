@@ -39,7 +39,7 @@ def remove_workspace_container(job_id):
 
 
 def run_workspace_command(candidate, command, timeout=30, cancelled=None,
-                          job_id=None, image="superharry-skill-worker:local"):
+                          job_id=None, image="superharry-workspace-worker:local"):
     candidate = Path(candidate)
     if not isinstance(command, str) or not command.strip() or len(command.encode("utf-8")) > MAX_REQUEST:
         return {
