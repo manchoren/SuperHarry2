@@ -57,11 +57,8 @@ def text_skill(prompt):
         raise ValueError("Unknown text skill.") from None
     except (OSError, UnicodeError):
         raise ValueError("The text skill is unavailable.") from None
-    try:
-        if definition["allowed_tools"] != []:
-            raise ValueError
-    except ValueError:
-        raise ValueError("The text skill is not configured for tool-free execution.") from None
+    if definition["allowed_tools"] != []:
+        return None
     if len(parts) < 2:
         raise ValueError(f"Enter text after /{name}.")
     return definition["instructions"], parts[1]

@@ -3263,6 +3263,25 @@ class ChatTests(TestCase):
         self.assertContains(history, "/summarize First draft notes")
         self.assertContains(history, "Hello there")
 
+    def test_leading_and_in_sentence_converter_mentions_use_chat_tools(self):
+        for prompt_text in (
+            "/convert Convert this DOCX to PDF",
+            "Please /convert this DOCX to PDF",
+        ):
+            with self.subTest(prompt_text=prompt_text):
+                response = self.client.post("/chat/send/", {"message": prompt_text})
+                self.assertEqual(response.status_code, 200)
+                list(response.streaming_content)
+                outbound = self.requests[-1][2]
+                self.assertIn("tools", outbound)
+                mention_context = next(
+                    message["content"]
+                    for message in outbound["messages"]
+                    if "prompt mentions these skills" in message["content"]
+                )
+                mentions = json.loads(mention_context.split("Mentions: ", 1)[1])
+                self.assertIn("convert", [item["name"] for item in mentions])
+
     def test_daily_limit_counts_gateway_submissions_and_skips_local_rejections(self):
         self.configure_limits(daily_messages=1, max_response_characters=100)
         self.assertEqual(self.client.post("/chat/send/", {"message": " "}).status_code, 400)
