@@ -5,7 +5,7 @@
 {% block ui_content %}
 <header class="sh-heading settings-heading"><div><h1>Settings</h1><p class="sh-muted">Manage your profile, password, and agent guidance.</p></div></header>
 
-<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a>{% if can_manage_models %}<a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">Models</a>{% endif %}</nav>
+<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="Settings sections"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>Profile</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>Agent</a>{% if can_manage_models %}<a id="workspaces-tab" href="#workspaces" role="tab" aria-controls="workspaces" aria-selected="false" tabindex="-1">Workspaces</a><a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">Models</a>{% endif %}</nav>
 <div class="settings-grid">
   <section class="profile-settings-panel{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <div class="profile-settings-columns">
@@ -69,6 +69,20 @@
   </section>
 
   {% if can_manage_models %}
+  <section class="settings-card sh-card settings-workspaces-card" id="workspaces" role="tabpanel" aria-labelledby="workspaces-heading">
+    <h2 id="workspaces-heading">Workspaces</h2>
+    <p class="sh-muted">Set byte and file-count limits for conversation workspaces and all workspaces owned by an account.</p>
+    <form method="post" action="{% url 'settings-workspace-quota-update' %}" class="workspace-quota-form sh-stack" data-workspace-quota-form>
+      {% csrf_token %}
+      {% for field in workspace_quota_form %}
+        <label class="sh-field" for="{{ field.id_for_label }}">{{ field.label }}
+          <input type="number" min="1" step="1" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default_if_none:'' }}" required>
+        </label>
+      {% endfor %}
+      <p class="workspace-quota-feedback settings-feedback" role="status" aria-live="polite" data-workspace-quota-feedback hidden></p>
+      <button class="sh-button sh-button-primary" type="submit">Save workspace limits</button>
+    </form>
+  </section>
   <section class="settings-card sh-card settings-models-card" id="models" role="tabpanel" aria-labelledby="models-heading" data-models-panel>
     <div class="settings-models-heading">
       <div><h2 id="models-heading">Models</h2><p class="sh-muted">Control which gateway models users can newly select. Your star remains personal.</p></div>

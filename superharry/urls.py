@@ -12,6 +12,7 @@ urlpatterns = [
     path("settings/", soul.settings, name="account-settings"),
     path("settings/avatar/", soul.avatar, name="account-avatar"),
     path("settings/models/", soul.update_model_setting, name="settings-model-update"),
+    path("settings/workspaces/", soul.update_workspace_quota, name="settings-workspace-quota-update"),
     path("accounts/", accounts.account_list, name="account-list"),
     path("accounts/new/", accounts.account_create, name="account-create"),
     path("accounts/audit/", accounts.account_audit_log, name="account-audit"),

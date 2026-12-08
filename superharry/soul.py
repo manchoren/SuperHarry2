@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .gateway import GatewayFailure, available_route_catalog
-from .models import ModelFavorite, ModelVisibility, UserProfile
+from .models import ChatLimits, ModelFavorite, ModelVisibility, UserProfile
 
 
 class ProfileForm(forms.ModelForm):
@@ -24,6 +24,23 @@ class ProfileForm(forms.ModelForm):
             "first_name": "First name",
             "last_name": "Last name",
             "email": "Email",
+        }
+
+
+class WorkspaceQuotaForm(forms.ModelForm):
+    class Meta:
+        model = ChatLimits
+        fields = (
+            "workspace_conversation_bytes",
+            "workspace_conversation_files",
+            "workspace_account_bytes",
+            "workspace_account_files",
+        )
+        labels = {
+            "workspace_conversation_bytes": "Conversation byte limit",
+            "workspace_conversation_files": "Conversation file limit",
+            "workspace_account_bytes": "Account byte limit",
+            "workspace_account_files": "Account file limit",
         }
 
 
@@ -93,6 +110,9 @@ def settings(request):
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
+    workspace_quota_form = WorkspaceQuotaForm(
+        instance=ChatLimits.objects.get(pk=1),
+    )
     model_rows = []
     model_error = ""
     if manage_models:
@@ -142,8 +162,33 @@ def settings(request):
         "avatar_max_mb": django_settings.AVATAR_MAX_BYTES / (1024 * 1024),
         "avatar_initial": request.user.first_name or request.user.username,
         "can_manage_models": manage_models,
+        "workspace_quota_form": workspace_quota_form,
         "model_rows": model_rows,
         "model_error": model_error,
+    })
+
+
+@login_required
+@require_POST
+def update_workspace_quota(request):
+    if not can_manage_models(request.user):
+        return JsonResponse({"error": "Administrator access is required."}, status=403)
+    with transaction.atomic():
+        limits = ChatLimits.objects.select_for_update().get(pk=1)
+        form = WorkspaceQuotaForm(request.POST, instance=limits)
+        if not form.is_valid():
+            errors = {
+                field: messages[0]
+                for field, messages in form.errors.get_json_data().items()
+            }
+            return JsonResponse({"error": "Enter valid positive workspace limits.", "fields": errors}, status=400)
+        form.save()
+    return JsonResponse({
+        "message": "Workspace limits updated.",
+        "workspace_conversation_bytes": limits.workspace_conversation_bytes,
+        "workspace_conversation_files": limits.workspace_conversation_files,
+        "workspace_account_bytes": limits.workspace_account_bytes,
+        "workspace_account_files": limits.workspace_account_files,
     })
 
 

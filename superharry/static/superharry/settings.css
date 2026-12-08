@@ -36,6 +36,11 @@
 .show-password-control input { flex: 0 0 auto; margin: 0; }
 .agent-card { grid-column: 1 / -1; }
 .agent-card > p { margin-top: -.35rem; }
+.settings-workspaces-card { grid-column: 1 / -1; }
+.workspace-quota-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; max-width: 48rem; }
+.workspace-quota-form > .sh-field { margin: 0; }
+.workspace-quota-form input { width: 100%; }
+.workspace-quota-feedback { grid-column: 1 / -1; margin: 0; }
 .settings-models-card { grid-column: 1 / -1; }
 .settings-models-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, 20rem); gap: 1rem; align-items: end; margin-bottom: 1rem; }
 .model-settings-list { display: grid; gap: .65rem; max-height: 65vh; overflow-y: auto; padding-right: .35rem; scrollbar-gutter: stable; }
@@ -52,6 +57,7 @@
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 @media (max-width: 48rem) {
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .workspace-quota-form { grid-template-columns: minmax(0, 1fr); }
   .profile-settings-columns { grid-template-columns: minmax(0, 1fr); }
   .profile-password-card { margin-top: .5rem; }
   .agent-card { grid-column: auto; }

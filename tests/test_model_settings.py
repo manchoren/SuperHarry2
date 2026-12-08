@@ -1,11 +1,21 @@
 from unittest.mock import patch
+import tempfile
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from superharry.models import ModelFavorite, ModelVisibility
+from superharry.conversation_workspaces import (
+    WorkspaceQuotaExceeded,
+    provision_workspace,
+)
+from superharry.models import (
+    ChatLimits,
+    Conversation,
+    ModelFavorite,
+    ModelVisibility,
+)
 from superharry.gateway import GatewayFailure
 
 
@@ -123,3 +133,105 @@ class ModelSettingsTests(TestCase):
         self.assertContains(page, "Catalog unavailable.")
         self.assertEqual(response.status_code, 503)
         self.assertJSONEqual(response.content, {"error": "Catalog unavailable."})
+
+    def test_workspace_quota_tab_is_limited_to_administrators(self):
+        self.client.force_login(self.user)
+        self.assertNotContains(
+            self.client.get(reverse("account-settings")),
+            'href="#workspaces"',
+        )
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("account-settings"))
+        self.assertContains(response, 'href="#workspaces"')
+        self.assertContains(response, "Conversation byte limit")
+        self.assertContains(response, "Account file limit")
+
+    def test_regular_user_cannot_change_workspace_quotas(self):
+        ChatLimits.objects.update_or_create(pk=1)
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("settings-workspace-quota-update"),
+            {
+                "workspace_conversation_bytes": "1024",
+                "workspace_conversation_files": "10",
+                "workspace_account_bytes": "2048",
+                "workspace_account_files": "20",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_administrator_can_update_workspace_quotas(self):
+        ChatLimits.objects.update_or_create(pk=1)
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("settings-workspace-quota-update"),
+            {
+                "workspace_conversation_bytes": "1024",
+                "workspace_conversation_files": "10",
+                "workspace_account_bytes": "2048",
+                "workspace_account_files": "20",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        limits = ChatLimits.objects.get(pk=1)
+        self.assertEqual(limits.workspace_conversation_bytes, 1024)
+        self.assertEqual(limits.workspace_conversation_files, 10)
+        self.assertEqual(limits.workspace_account_bytes, 2048)
+        self.assertEqual(limits.workspace_account_files, 20)
+
+    def test_workspace_quota_updates_reject_invalid_values(self):
+        limits = ChatLimits.objects.update_or_create(
+            pk=1,
+            defaults={
+                "workspace_conversation_bytes": 1024,
+                "workspace_conversation_files": 10,
+                "workspace_account_bytes": 2048,
+                "workspace_account_files": 20,
+            },
+        )[0]
+        self.client.force_login(self.admin)
+        for invalid in ("0", "-1", "not-a-number", ""):
+            with self.subTest(invalid=invalid):
+                response = self.client.post(
+                    reverse("settings-workspace-quota-update"),
+                    {
+                        "workspace_conversation_bytes": invalid,
+                        "workspace_conversation_files": "10",
+                        "workspace_account_bytes": "2048",
+                        "workspace_account_files": "20",
+                    },
+                )
+                self.assertEqual(response.status_code, 400)
+                limits.refresh_from_db()
+                self.assertEqual(limits.workspace_conversation_bytes, 1024)
+
+    def test_changed_workspace_quota_is_enforced_and_reductions_remain_allowed(self):
+        ChatLimits.objects.update_or_create(
+            pk=1,
+            defaults={
+                "workspace_conversation_bytes": 100,
+                "workspace_conversation_files": 10,
+                "workspace_account_bytes": 100,
+                "workspace_account_files": 10,
+            },
+        )
+        conversation = Conversation.objects.create(owner=self.admin, title="Quota")
+        self.client.force_login(self.admin)
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.admin, conversation)
+            workspace.write_file(self.admin, "working/kept.txt", b"x" * 20)
+            response = self.client.post(
+                reverse("settings-workspace-quota-update"),
+                {
+                    "workspace_conversation_bytes": "10",
+                    "workspace_conversation_files": "2",
+                    "workspace_account_bytes": "10",
+                    "workspace_account_files": "2",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            with self.assertRaises(WorkspaceQuotaExceeded):
+                workspace.write_file(self.admin, "working/large.txt", b"x" * 11)
+            candidate = workspace.prepare_candidate()
+            (candidate / "working" / "kept.txt").unlink()
+            workspace.commit_candidate(self.admin, candidate, "complete")

@@ -185,10 +185,22 @@ class ChatLimits(models.Model):
     unknown_context_window_tokens = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
     preserve_first_messages = models.PositiveSmallIntegerField(default=1)
     preserve_recent_messages = models.PositiveSmallIntegerField(default=3)
-    workspace_conversation_bytes = models.PositiveBigIntegerField(default=64 * 1024 * 1024)
-    workspace_conversation_files = models.PositiveIntegerField(default=1000)
-    workspace_account_bytes = models.PositiveBigIntegerField(default=512 * 1024 * 1024)
-    workspace_account_files = models.PositiveIntegerField(default=8000)
+    workspace_conversation_bytes = models.PositiveBigIntegerField(
+        default=64 * 1024 * 1024,
+        validators=[MinValueValidator(1)],
+    )
+    workspace_conversation_files = models.PositiveIntegerField(
+        default=1000,
+        validators=[MinValueValidator(1)],
+    )
+    workspace_account_bytes = models.PositiveBigIntegerField(
+        default=512 * 1024 * 1024,
+        validators=[MinValueValidator(1)],
+    )
+    workspace_account_files = models.PositiveIntegerField(
+        default=8000,
+        validators=[MinValueValidator(1)],
+    )
 
     class Meta:
         verbose_name_plural = "chat limits"

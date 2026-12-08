@@ -72,6 +72,35 @@
     });
   }
 
+  const workspaceQuotaForm = document.querySelector("[data-workspace-quota-form]");
+  if (workspaceQuotaForm) {
+    workspaceQuotaForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const feedback = workspaceQuotaForm.querySelector("[data-workspace-quota-feedback]");
+      const submit = workspaceQuotaForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      feedback.hidden = true;
+      try {
+        const response = await fetch(workspaceQuotaForm.getAttribute("action"), {
+          method: "POST",
+          body: new FormData(workspaceQuotaForm),
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Workspace limits could not be updated.");
+        feedback.textContent = data.message;
+        feedback.classList.remove("sh-notice-error");
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.classList.add("sh-notice-error");
+      } finally {
+        submit.disabled = false;
+        feedback.hidden = false;
+      }
+    });
+  }
+
   const modelsPanel = document.querySelector("[data-models-panel]");
   if (modelsPanel) {
     const search = modelsPanel.querySelector("#model-settings-search");

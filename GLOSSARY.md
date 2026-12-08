@@ -42,6 +42,12 @@ _Avoid_: Provider health, route configuration
 
 ## Skills and files
 
+**Conversation workspace**:
+Owner-scoped persistent storage for files associated with a Conversation, bounded by conversation and account byte and file-count limits.
+
+**Account workspace usage**:
+The combined byte and file counts stored across all Conversation workspaces owned by one account.
+
 **Skill lifecycle**:
 The preparation and execution lifecycle of a locally managed skill, including its readiness, eligibility to run, cancellation, and final outcome.
 _Avoid_: Skill job, worker state
