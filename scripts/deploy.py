@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -19,6 +20,7 @@ BUILD_FILES = ("Dockerfile", ".dockerignore", "requirements.txt", "requirements-
                "compose.csv.yaml", "compose.skill.yaml")
 BUILD_DIRECTORIES = ("superharry", "scripts", "tests")
 POLL_SECONDS = 1
+WINDOWS_STARTUP_TASK = "SuperHarry2-SkillWorker"
 
 
 def deployment_environment():
@@ -50,6 +52,46 @@ def compose_command(env):
     if env.get("SKILL_SPOOL_DIRECTORY"):
         command.extend(("-f", "compose.skill.yaml"))
     return command
+
+
+def windows_worker_command(spool):
+    return [sys.executable, "scripts/run_skill_jobs.py", "--spool", str(spool)]
+
+
+def install_windows_startup_task(root, spool, script=None):
+    script = script or (root / "scripts" / "start_windows_skill_worker.ps1")
+    powershell = shutil.which("powershell.exe") or "powershell.exe"
+    task_action = (
+        f'"{powershell}" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass '
+        f'-File "{script}" -SpoolDirectory "{spool}"'
+    )
+    subprocess.run(
+        ["schtasks.exe", "/Create", "/F", "/TN", WINDOWS_STARTUP_TASK,
+         "/TR", task_action, "/SC", "ONLOGON", "/RL", "LIMITED"],
+        cwd=root,
+        check=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+
+
+def integrate_windows_skill_worker(env, root=ROOT):
+    if os.name != "nt" or not env.get("SKILL_SPOOL_DIRECTORY"):
+        return
+    spool = Path(env["SKILL_SPOOL_DIRECTORY"]).resolve()
+    spool.mkdir(mode=0o700, parents=True, exist_ok=True)
+    install_windows_startup_task(root, spool)
+    subprocess.Popen(
+        windows_worker_command(spool),
+        cwd=root,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
+                      | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+    )
 
 
 def fingerprint():
@@ -93,6 +135,7 @@ def deploy(env):
             running = subprocess.run(command + ["ps", "--status", "running", "--services"],
                                      cwd=ROOT, env=env, capture_output=True, text=True, check=True)
             if {"django", "scheduler"}.issubset(set(running.stdout.splitlines())):
+                integrate_windows_skill_worker(env)
                 print("Deployment ready: Django and scheduler are running.", flush=True)
                 return
         time.sleep(1)
