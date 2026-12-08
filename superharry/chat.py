@@ -29,7 +29,7 @@ from .gateway_worker import read_gateway_stream
 from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
-from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
+from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
 from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
@@ -282,6 +282,18 @@ def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids,
         candidates += list(ChatInput.objects.filter(owner=owner, pk__in=cross_conversation_input_ids).only("id", "name"))
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids).only("id", "name"))
         require_unambiguous_file_choice(reply.prompt.content, selected, candidates)
+        from .conversation_workspaces import provision_workspace
+        try:
+            workspace = provision_workspace(owner, reply.conversation)
+        except OSError:
+            workspace = None
+        if workspace is not None:
+            for item in selected:
+                if isinstance(item, ChatInput) and (
+                    item.pk in cross_conversation_input_ids
+                    or item.message_id is not None and item.message.conversation_id != reply.conversation_id
+                ):
+                    workspace.import_authorized_input(owner, item)
     return selected
 
 
@@ -1245,6 +1257,9 @@ def send(request, conversation_id=None):
         )
         for name, payload, media in attachment_data:
             ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
+        if ConversationWorkspace.objects.filter(conversation=target, owner=request.user).exists():
+            from .conversation_workspaces import recover_workspace
+            recover_workspace(request.user, target)
         return target.messages.create(
             prompt=prompt, role=Message.Role.ASSISTANT, complete=False, in_progress=True
         )

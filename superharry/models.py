@@ -104,6 +104,11 @@ class ConversationWorkspace(models.Model):
 
         return copy_workspace_input(self, owner, name, payload)
 
+    def import_authorized_input(self, owner, chat_input):
+        from .conversation_workspaces import import_authorized_workspace_input
+
+        return import_authorized_workspace_input(self, owner, chat_input)
+
 
 class ConversationWorkspaceInput(models.Model):
     workspace = models.ForeignKey(

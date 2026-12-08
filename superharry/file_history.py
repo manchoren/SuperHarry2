@@ -14,7 +14,7 @@ from django.utils.http import content_disposition_header, url_has_allowed_host_a
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .models import ArtifactGroup, ChatInput, FileAccessAudit, RemovedChatInput, SkillArtifact
+from .models import ArtifactGroup, ChatInput, ConversationWorkspace, FileAccessAudit, RemovedChatInput, SkillArtifact
 
 
 def administrator(user):
@@ -217,10 +217,20 @@ def period_start(period, now):
 
 
 def delete_inputs(inputs):
+    conversation_keys = {
+        (item.owner, item.message.conversation)
+        for item in inputs
+        if item.message_id and item.message_id is not None
+    }
     for item in inputs:
         if item.message_id:
             RemovedChatInput.objects.create(message_id=item.message_id, name=item.name)
     ChatInput.objects.filter(pk__in=[item.pk for item in inputs]).delete()
+    if conversation_keys:
+        from .conversation_workspaces import recover_workspace
+        for owner, conversation in conversation_keys:
+            if ConversationWorkspace.objects.filter(conversation=conversation, owner=owner).exists():
+                recover_workspace(owner, conversation)
 
 
 @never_cache

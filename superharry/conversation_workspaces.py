@@ -59,7 +59,6 @@ def provision_workspace(owner, conversation):
     (base / "committed").mkdir(parents=True, exist_ok=True)
     for area in ("input", "working", "output"):
         (base / "committed" / area).mkdir(parents=True, exist_ok=True)
-    sync_attached_inputs(workspace)
     recover_workspace(owner, conversation)
     return workspace
 
@@ -226,11 +225,11 @@ def recover_workspace(owner, conversation):
     committed.mkdir(parents=True, exist_ok=True)
     for area in ("input", "working", "output"):
         (committed / area).mkdir(parents=True, exist_ok=True)
+    sync_attached_inputs(workspace)
     byte_count, file_count = _regular_usage(committed)
     workspace.byte_count = byte_count
     workspace.file_count = file_count
     workspace.save(update_fields=("byte_count", "file_count"))
-    sync_attached_inputs(workspace)
     return workspace
 
 
@@ -335,6 +334,10 @@ def _collision_name(directory, name):
 
 
 def copy_workspace_input(workspace, owner, name, payload):
+    return _stage_workspace_input_payload(workspace, owner, name, payload)
+
+
+def _stage_workspace_input_payload(workspace, owner, name, payload):
     if workspace.owner_id != owner.pk:
         raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
     candidate = prepare_workspace_candidate(workspace)
@@ -352,6 +355,20 @@ def copy_workspace_input(workspace, owner, name, payload):
         defaults={"chat_input": None},
     )
     return resolved_name
+
+
+def import_authorized_workspace_input(workspace, owner, chat_input):
+    if workspace.owner_id != owner.pk or workspace.conversation.owner_id != owner.pk:
+        raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
+    if not isinstance(chat_input, ChatInput) or chat_input.owner_id != owner.pk:
+        raise WorkspaceDeletionClosed("The imported input is not owned by this account.")
+    if chat_input.message_id is not None:
+        if chat_input.message.conversation.owner_id != owner.pk:
+            raise WorkspaceDeletionClosed("The imported input is outside an owned conversation.")
+    safe_name = Path(chat_input.name).name
+    if not safe_name or safe_name in {".", ".."}:
+        raise ValueError("The input filename is invalid.")
+    return _stage_workspace_input_payload(workspace, owner, safe_name, bytes(chat_input.payload))
 
 
 def sync_attached_inputs(workspace):

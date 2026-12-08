@@ -60,6 +60,42 @@ class ConversationWorkspaceTests(TestCase):
             with self.assertRaises(PermissionError):
                 workspace.write_file(self.owner, "input/owned.txt", b"changed")
 
+    def test_existing_and_new_attachments_stage_in_input_without_source_changes(self):
+        existing_prompt = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.USER,
+            content="Existing attachment",
+        )
+        existing = ChatInput.objects.create(
+            owner=self.owner,
+            message=existing_prompt,
+            name="existing.txt",
+            media_type="text/plain",
+            payload=b"existing",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            self.assertEqual(workspace.read_file("input/existing.txt"), b"existing")
+
+            new_prompt = Message.objects.create(
+                conversation=self.conversation,
+                role=Message.Role.USER,
+                content="New attachment",
+            )
+            ChatInput.objects.create(
+                owner=self.owner,
+                message=new_prompt,
+                name="new.txt",
+                media_type="text/plain",
+                payload=b"new",
+            )
+            recover_workspace(self.owner, self.conversation)
+            self.assertEqual(workspace.read_file("input/new.txt"), b"new")
+            self.assertEqual(bytes(existing.payload), b"existing")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.byte_count, len(b"existing") + len(b"new"))
+            self.assertEqual(workspace.file_count, 2)
+
     def test_busy_result_for_overlapping_operations_and_failed_change_rolls_back(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
             workspace = provision_workspace(self.owner, self.conversation)
@@ -125,6 +161,89 @@ class ConversationWorkspaceTests(TestCase):
             self.assertFalse(recovered.committed_root.exists())
             with self.assertRaises(WorkspaceDeletionClosed):
                 begin_workspace_operation(self.owner, self.conversation)
+
+    def test_same_name_collisions_and_authorized_import_persist_independently(self):
+        same_name_prompt = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.USER,
+            content="Existing duplicate",
+        )
+        ChatInput.objects.create(
+            owner=self.owner,
+            message=same_name_prompt,
+            name="report.txt",
+            media_type="text/plain",
+            payload=b"first",
+        )
+        other_conversation = Conversation.objects.create(owner=self.owner, title="Other conversation")
+        imported_prompt = Message.objects.create(
+            conversation=other_conversation,
+            role=Message.Role.USER,
+            content="Explicit import",
+        )
+        imported = ChatInput.objects.create(
+            owner=self.owner,
+            message=imported_prompt,
+            name="report.txt",
+            media_type="text/plain",
+            payload=b"independent",
+        )
+        standalone = ChatInput.objects.create(
+            owner=self.owner,
+            name="standalone.txt",
+            media_type="text/plain",
+            payload=b"standalone",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            self.assertEqual(workspace.read_file("input/report.txt"), b"first")
+
+            staged_name = workspace.import_authorized_input(self.owner, imported)
+            self.assertEqual(staged_name, "report (2).txt")
+            self.assertEqual(workspace.read_file("input/report (2).txt"), b"independent")
+
+            standalone_name = workspace.import_authorized_input(self.owner, standalone)
+            self.assertEqual(standalone_name, "standalone.txt")
+            self.assertEqual(workspace.read_file("input/standalone.txt"), b"standalone")
+
+            imported.payload = b"changed-source"
+            imported.save(update_fields=("payload",))
+            standalone.delete()
+            recover_workspace(self.owner, self.conversation)
+            self.assertEqual(workspace.read_file("input/report (2).txt"), b"independent")
+            self.assertEqual(workspace.read_file("input/standalone.txt"), b"standalone")
+
+    def test_authorized_import_rejects_foreign_owner_and_foreign_owner_conversation(self):
+        other = get_user_model().objects.create_user(
+            username="workspace-other-owner",
+            password="synthetic-password",
+        )
+        foreign_conversation = Conversation.objects.create(owner=other, title="Foreign")
+        foreign_prompt = Message.objects.create(
+            conversation=foreign_conversation,
+            role=Message.Role.USER,
+            content="Foreign",
+        )
+        foreign = ChatInput.objects.create(
+            owner=other,
+            message=foreign_prompt,
+            name="foreign.txt",
+            media_type="text/plain",
+            payload=b"foreign",
+        )
+        mismatched = ChatInput.objects.create(
+            owner=self.owner,
+            message=foreign_prompt,
+            name="mismatched.txt",
+            media_type="text/plain",
+            payload=b"mismatched",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            with self.assertRaises(WorkspaceDeletionClosed):
+                workspace.import_authorized_input(self.owner, foreign)
+            with self.assertRaises(WorkspaceDeletionClosed):
+                workspace.import_authorized_input(self.owner, mismatched)
 
     def test_attachment_removal_and_cross_owner_admission(self):
         prompt = Message.objects.create(
