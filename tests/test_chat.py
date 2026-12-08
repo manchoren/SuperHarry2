@@ -776,6 +776,244 @@ class ChatTests(TestCase):
             list(response.streaming_content)
             self.assertFalse(SkillRun.objects.filter(skill=skill).exists())
 
+    def test_explicit_file_search_returns_owned_match_metadata_only(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        other_conversation = Conversation.objects.create(owner=self.user, title="Budget archive")
+        other_prompt = Message.objects.create(
+            conversation=other_conversation,
+            role="user",
+            content="Q4 budget upload",
+        )
+        owned_match = ChatInput.objects.create(
+            owner=self.user,
+            message=other_prompt,
+            name="quarterly-budget.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-owned-secret",
+        )
+        foreign_account = get_user_model().objects.create_user(username="search-other-account")
+        foreign_conversation = Conversation.objects.create(owner=foreign_account, title="Other budget")
+        foreign_prompt = Message.objects.create(
+            conversation=foreign_conversation,
+            role="user",
+            content="Foreign budget upload",
+        )
+        ChatInput.objects.create(
+            owner=foreign_account,
+            message=foreign_prompt,
+            name="quarterly-budget.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-foreign-secret",
+        )
+
+        search_call = {
+            "name": "search_conversation_files",
+            "arguments": json.dumps({"query": "quarterly-budget"}),
+        }
+        search_event = {
+            "choices": [{
+                "delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": "file-search",
+                    "function": {
+                        "name": search_call["name"],
+                        "arguments": search_call["arguments"],
+                    },
+                }]},
+            }],
+        }
+        self.gateway_responses.extend((
+            (200, b'data: ' + json.dumps(search_event).encode() + b'\n\ndata: [DONE]\n\n'),
+            (200, b'data: {"choices":[{"delta":{"content":"I found one owned match."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        response = self.client.post(
+            "/chat/send/",
+            {"message": "Find my quarterly-budget file in another conversation"},
+        )
+        list(response.streaming_content)
+
+        search_result_request = next(
+            request_payload
+            for _, _, request_payload in reversed(self.requests)
+            if any(
+                message.get("role") == "tool"
+                and "quarterly-budget.pdf" in message.get("content", "")
+                for message in request_payload["messages"]
+            )
+        )
+        tool_result = next(
+            message["content"]
+            for message in search_result_request["messages"]
+            if message.get("role") == "tool"
+        )
+        self.assertIn("Budget archive", tool_result)
+        self.assertIn(str(other_conversation.pk), tool_result)
+        self.assertIn(str(owned_match.pk), tool_result)
+        self.assertNotIn("Other budget", tool_result)
+        self.assertNotIn("%PDF-owned-secret", tool_result)
+        self.assertNotIn("%PDF-foreign-secret", tool_result)
+        self.assertNotIn("search-other-account", tool_result)
+
+    def test_explicit_file_search_handles_no_matches(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Current")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Upload")
+        ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="notes.txt",
+            media_type="text/plain",
+            payload=b"not the searched file",
+        )
+        search_event = {
+            "choices": [{"delta": {"tool_calls": [{
+                "index": 0,
+                "id": "file-search",
+                "function": {
+                    "name": "search_conversation_files",
+                    "arguments": json.dumps({"query": "missing.pdf"}),
+                },
+            }]}}],
+        }
+        self.gateway_responses.extend((
+            (200, b'data: ' + json.dumps(search_event).encode() + b'\n\ndata: [DONE]\n\n'),
+            (200, b'data: {"choices":[{"delta":{"content":"No match was found."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        response = self.client.post(
+            f"/chat/{conversation.pk}/send/",
+            {"message": "Find missing.pdf in my other conversations"},
+        )
+        list(response.streaming_content)
+
+        tool_result = next(
+            message["content"]
+            for _, _, request_payload in reversed(self.requests)
+            for message in request_payload["messages"]
+            if message.get("role") == "tool"
+        )
+        self.assertIn('"status": "no_matches"', tool_result)
+        self.assertIn('"count": 0', tool_result)
+        self.assertIn("untrusted", tool_result)
+
+    def test_explicit_file_search_handles_multiple_owned_matches(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        first = Conversation.objects.create(owner=self.user, title="Research notes")
+        second = Conversation.objects.create(owner=self.user, title="Project archive")
+        for conversation, filename in (
+            (first, "report-final.pdf"),
+            (second, "report-draft.pdf"),
+        ):
+            prompt = Message.objects.create(conversation=conversation, role="user", content="Upload")
+            ChatInput.objects.create(
+                owner=self.user,
+                message=prompt,
+                name=filename,
+                media_type="application/pdf",
+                payload=b"%PDF-must-not-leave-search",
+            )
+
+        search_event = {
+            "choices": [{"delta": {"tool_calls": [{
+                "index": 0,
+                "id": "file-search",
+                "function": {
+                    "name": "search_conversation_files",
+                    "arguments": json.dumps({"query": "report"}),
+                },
+            }]}}],
+        }
+        self.gateway_responses.extend((
+            (200, b'data: ' + json.dumps(search_event).encode() + b'\n\ndata: [DONE]\n\n'),
+            (200, b'data: {"choices":[{"delta":{"content":"I found two matches."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        response = self.client.post(
+            f"/chat/{current.pk}/send/",
+            {"message": "Search my other conversations for report files"},
+        )
+        list(response.streaming_content)
+
+        tool_result = next(
+            message["content"]
+            for _, _, request_payload in reversed(self.requests)
+            for message in request_payload["messages"]
+            if message.get("role") == "tool"
+        )
+        self.assertIn('"count": 2', tool_result)
+        self.assertIn("report-final.pdf", tool_result)
+        self.assertIn("report-draft.pdf", tool_result)
+        self.assertIn("Research notes", tool_result)
+        self.assertIn("Project archive", tool_result)
+        self.assertNotIn("must-not-leave-search", tool_result)
+
+    def test_search_result_does_not_authorize_processing_or_file_retrieval(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
+
+        other = Conversation.objects.create(owner=self.user, title="Search result source")
+        prompt = Message.objects.create(conversation=other, role="user", content="Upload")
+        match = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="private.csv",
+            media_type="text/plain",
+            payload=b"secret-value\n42\n",
+        )
+        skill = VmSkill.objects.create(
+            owner=self.user,
+            name="file-reader",
+            purpose="Read files",
+            instructions="Read",
+            files={"main.py": "print(input())"},
+        )
+
+        search_event = {
+            "choices": [{"delta": {"tool_calls": [{
+                "index": 0,
+                "id": "file-search",
+                "function": {
+                    "name": "search_conversation_files",
+                    "arguments": json.dumps({"query": "private.csv"}),
+                },
+            }]}}],
+        }
+        invoke_event = {
+            "choices": [{"delta": {"tool_calls": [{
+                "index": 0,
+                "id": "process-search-result",
+                "function": {
+                    "name": "invoke_skill",
+                    "arguments": json.dumps({
+                        "name": skill.name,
+                        "input": "Read the search result",
+                        "input_ids": [match.pk],
+                    }),
+                },
+            }]}}],
+        }
+        self.gateway_responses.extend((
+            (200, b'data: ' + json.dumps(search_event).encode() + b'\n\ndata: [DONE]\n\n'),
+            (200, b'data: ' + json.dumps(invoke_event).encode() + b'\n\ndata: [DONE]\n\n'),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            self.client.post("/skills/file-reader/prepare/", {"entrypoint": "main.py"})
+            skill.refresh_from_db()
+            (Path(directory) / f"{skill.preparation.job_id}.skill-result").write_text('{"status":"complete"}')
+            response = self.client.post(
+                "/chat/send/",
+                {"message": "Search for private.csv, then read the result"},
+            )
+            list(response.streaming_content)
+
+        self.assertFalse(SkillRun.objects.filter(owner=self.user, skill_name=skill.name).exists())
+        self.assertNotIn("secret-value", json.dumps(self.requests))
+
     def test_default_model_context_only_includes_current_conversation_files(self):
         from superharry.models import ChatInput, Conversation, Message, SkillArtifact, SkillRun
 
