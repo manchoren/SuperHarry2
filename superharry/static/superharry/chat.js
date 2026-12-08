@@ -10,6 +10,7 @@ const activeModelName = document.querySelector(".composer-active-model-name");
 const reasoningControl = document.querySelector("#reasoning-effort");
 const reasoningLabel = document.querySelector("#reasoning-label");
 const compactContext = document.querySelector("#compact-context");
+const contextCapacity = document.querySelector("#context-capacity");
 const modelPicker = conversationModel?.closest(".model-controls");
 const modelPickerSearch = document.querySelector("#model-picker-search");
 const modelPickerRows = Array.from(conversationModel?.querySelectorAll(".model-choice") || []);
@@ -27,6 +28,33 @@ function updateActiveModel(option) {
   activeModelName.textContent = route;
   activeModel.setAttribute("aria-label", `Active model: ${route}`);
   activeModel.setAttribute("title", route);
+}
+
+function updateContextControls(state) {
+  if (!contextCapacity) return;
+  const limit = Number(state?.context_limit);
+  const estimate = Number(state?.context_estimate || 0);
+  const reservation = Number(state?.response_reservation_tokens || 0);
+  const percent = state?.context_used_percent;
+  const label = contextCapacity.querySelector("span");
+  if (limit > 0) {
+    contextCapacity.style.setProperty("--context-used", `${percent == null ? 0 : percent}%`);
+    contextCapacity.setAttribute("aria-label", `Approximate context: ${estimate} used, ${reservation} reserved, ${limit} capacity`);
+    if (label) label.textContent = `~${estimate} / ${limit}`;
+  } else {
+    contextCapacity.style.removeProperty("--context-used");
+    contextCapacity.setAttribute("aria-label", "Context capacity unknown");
+    if (label) label.textContent = "Context unknown";
+  }
+  if (compactContext) compactContext.disabled = !state?.compact_eligible;
+}
+
+async function refreshContextControls() {
+  const url = contextCapacity?.dataset.contextUrl;
+  if (!url) return;
+  const response = await fetch(url, {cache: "no-store"});
+  if (!response.ok) return;
+  updateContextControls(await response.json());
 }
 
 document.querySelectorAll(".model-favorite").forEach((button) => button.addEventListener("click", async () => {
@@ -85,6 +113,7 @@ if (modelPickerSearch && conversationModel) {
 }
 
 compactContext?.addEventListener("click", async () => {
+  const wasEnabled = !compactContext.disabled;
   compactContext.disabled = true;
   statusMessage.textContent = "Compacting conversation context…";
   try {
@@ -94,6 +123,7 @@ compactContext?.addEventListener("click", async () => {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "The conversation could not be compacted.");
     statusMessage.textContent = result.message;
+    if (result.context) updateContextControls(result.context);
     if (result.compacted) {
       const history = document.querySelector("#conversation-events") || (() => {
         const section = document.createElement("section");
@@ -107,10 +137,8 @@ compactContext?.addEventListener("click", async () => {
       history.append(notice);
     }
   } catch (error) {
-    if (sendingMessage && !response) composerSubmissionState = "uncertain";
     statusMessage.textContent = error.message;
-  } finally {
-    compactContext.disabled = false;
+    compactContext.disabled = !wasEnabled;
   }
 });
 
@@ -157,6 +185,9 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
     if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
     updateActiveModel(selectedModel);
     applyReasoningOptions(selectedModel);
+    const row = selectedModel.closest(".model-choice");
+    const limit = Number(row?.dataset.contextLimit || 0);
+    updateContextControls({context_limit: limit, context_estimate: 0, response_reservation_tokens: 0, context_used_percent: null, compact_eligible: false});
     return;
   }
   if (!window.confirm("Changing the model can affect conversation coherence. Change it?")) {
@@ -186,6 +217,7 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   conversationModel.dataset.selection = selectedModel.value;
   if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
   updateActiveModel(selectedModel);
+  if (result.context) updateContextControls(result.context);
   if (reasoningControl) {
     selectedModel.dataset.efforts = (result.efforts || []).join(",");
     applyReasoningOptions(selectedModel, result.reasoning_effort || "none");
@@ -661,7 +693,7 @@ async function readReply(body, output) {
 }
 
 const chatForms = [composer, ...document.querySelectorAll(".chat-retry")];
-const chatButtons = chatForms.map((form) => form.querySelector("button"));
+const chatButtons = chatForms.map((form) => form.querySelector(".sh-send") || form.querySelector("button"));
 
 function freshSubmissionId(form) {
   const field = form?.querySelector('input[name="submission_id"]');
@@ -714,6 +746,12 @@ function continueWithFirstConversation(location) {
   if (!location) return;
   window.history.replaceState({}, "", location);
   composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
+  const conversationId = location.match(/\/chat\/(\d+)\/?$/)?.[1];
+  if (conversationId) {
+    conversationModel.dataset.endpoint = `/chat/${conversationId}/model/`;
+    if (contextCapacity) contextCapacity.dataset.contextUrl = `/chat/${conversationId}/context/`;
+    if (compactContext) compactContext.dataset.endpoint = `/chat/${conversationId}/compact/`;
+  }
   const memoryChoice = composer.querySelector('input[name="memory_enabled"][type="checkbox"]');
   if (memoryChoice) {
     const enabled = memoryChoice.checked;
@@ -778,6 +816,7 @@ async function submitChat(event) {
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
       if (firstMessage) continueWithFirstConversation(location);
+      if (sendingMessage) refreshContextControls();
       return;
     }
     if (!response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
@@ -805,6 +844,7 @@ async function submitChat(event) {
         continueWithFirstConversation(location);
       }
     }
+    if (sendingMessage) refreshContextControls();
     if (sendingMessage) composerSubmissionState = "accepted";
     statusMessage.textContent = "Reply complete.";
     input.readOnly = false;
@@ -816,6 +856,7 @@ async function submitChat(event) {
       continueWithFirstConversation(recoveryLocation);
       input.readOnly = false;
       chatButtons.forEach((button) => { button.disabled = false; });
+      refreshContextControls();
       return;
     }
     if (!response?.ok || !recoveryLocation || !firstMessage) {

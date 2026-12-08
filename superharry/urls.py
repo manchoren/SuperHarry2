@@ -75,6 +75,7 @@ urlpatterns = [
     path("chat/models/favorite/", chat.toggle_model_favorite, name="model-favorite"),
     path("chat/<int:conversation_id>/reasoning/", chat.select_conversation_reasoning, name="conversation-reasoning"),
     path("chat/<int:conversation_id>/compact/", chat.compact_conversation_context, name="conversation-compact"),
+    path("chat/<int:conversation_id>/context/", chat.conversation_context_state, name="conversation-context"),
     path("chat/<int:conversation_id>/send/", chat.send, name="chat-continue"),
     path("chat/<int:conversation_id>/retry/<int:reply_id>/", chat.retry, name="chat-retry"),
     path("schedules/", chat.schedule_menu, name="schedules"),
