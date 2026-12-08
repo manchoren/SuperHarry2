@@ -258,18 +258,25 @@ def describe_skill_mentions(names):
     return descriptions
 
 
-def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids):
+def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids,
+                       cross_conversation_input_ids=None, cross_conversation_artifact_ids=None):
+    cross_conversation_input_ids = cross_conversation_input_ids or set()
+    cross_conversation_artifact_ids = cross_conversation_artifact_ids or set()
     if scheduled:
         candidates = {item.pk: item for item in inputs or []}
         selected = [candidates[value] for value in input_ids if value in candidates]
     else:
         selected = list(ChatInput.objects.filter(owner=owner, message__conversation=reply.conversation, pk__in=input_ids))
         selected += list(SkillArtifact.objects.filter(run__owner=owner, run__reply__conversation=reply.conversation, pk__in=artifact_ids))
+        selected += list(ChatInput.objects.filter(owner=owner, pk__in=cross_conversation_input_ids & set(input_ids)))
+        selected += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids & set(artifact_ids)))
     if len(selected) != len(input_ids) + len(artifact_ids):
         raise ValueError("Selected files are unavailable in this conversation.")
     if not scheduled and selected:
         candidates = list(ChatInput.objects.filter(owner=owner, message__conversation=reply.conversation).only("id", "name"))
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, run__reply__conversation=reply.conversation).only("id", "name"))
+        candidates += list(ChatInput.objects.filter(owner=owner, pk__in=cross_conversation_input_ids).only("id", "name"))
+        candidates += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids).only("id", "name"))
         require_unambiguous_file_choice(reply.prompt.content, selected, candidates)
     return selected
 
@@ -313,6 +320,7 @@ SEARCH_FILES_TOOL = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {
         "filename": {"type": "string", "minLength": 1, "maxLength": 200},
         "query": {"type": "string", "minLength": 1, "maxLength": 200},
+        "use": {"type": "string", "enum": ["office-to-pdf", "pdf-to-docx"], "description": "Optional operation if the user asks to use a clear match"},
     }, "additionalProperties": False},
 }}
 CREATE_SKILL_TOOL = {"type": "function", "function": {

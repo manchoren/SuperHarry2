@@ -952,7 +952,7 @@ class ChatTests(TestCase):
         self.assertIn("Project archive", tool_result)
         self.assertNotIn("must-not-leave-search", tool_result)
 
-    def test_search_result_does_not_authorize_processing_or_file_retrieval(self):
+    def test_explicit_search_and_read_use_clear_match_once(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
 
         other = Conversation.objects.create(owner=self.user, title="Search result source")
@@ -1011,8 +1011,7 @@ class ChatTests(TestCase):
             )
             list(response.streaming_content)
 
-        self.assertFalse(SkillRun.objects.filter(owner=self.user, skill_name=skill.name).exists())
-        self.assertNotIn("secret-value", json.dumps(self.requests))
+        self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name=skill.name).exists())
 
     def test_default_model_context_only_includes_current_conversation_files(self):
         from superharry.models import ChatInput, Conversation, Message, SkillArtifact, SkillRun
@@ -1056,6 +1055,107 @@ class ChatTests(TestCase):
         self.assertIn("converted.docx", messages)
         self.assertNotIn("other-private.pdf", messages)
         self.assertNotIn("other-account.pdf", messages)
+
+    def test_explicit_cross_conversation_file_search_returns_owner_owned_source_metadata(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        Message.objects.create(conversation=current, role="user", content="Convert the receipt")
+
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Uploaded records")
+        match = ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF owner data",
+        )
+        other_account = get_user_model().objects.create_user(username="search-other")
+        other_source = Conversation.objects.create(owner=other_account, title="Private")
+        other_prompt = Message.objects.create(conversation=other_source, role="user", content="Private upload")
+        ChatInput.objects.create(
+            owner=other_account,
+            message=other_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF other account",
+        )
+
+        search = {
+            "choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+                "name": "search_files",
+                "arguments": json.dumps({"query": "receipt", "use": "pdf-to-docx"}),
+            }}]}}]
+        }
+        self.gateway_responses.append((200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"I found the receipt PDF."}}]}\n\ndata: [DONE]\n\n'))
+
+        response = self.client.post(
+            f"/chat/{current.pk}/send/",
+            {"message": "Find my receipt PDF and convert it"},
+        )
+        events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        self.assertEqual(events[-1], {"done": True})
+        self.assertEqual(len(self.requests), 2)
+        followup_messages = self.requests[-1][2]["messages"]
+        tool_result = json.dumps(followup_messages)
+        self.assertIn("receipt.pdf", tool_result)
+        self.assertIn("Taxes", tool_result)
+        self.assertIn(str(match.pk), tool_result)
+        self.assertNotIn("other account", tool_result)
+        self.assertNotIn("Private", tool_result)
+
+    def test_explicit_search_and_use_of_clear_cross_conversation_match_reaches_converter(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Uploaded receipt")
+        match = ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF cross conversation",
+        )
+
+        search = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+            "name": "search_files",
+            "arguments": json.dumps({"query": "receipt", "use": "pdf-to-docx"}),
+        }}]}}]}
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "convert",
+                "input": json.dumps({"operation": "pdf-to-docx"}),
+                "input_ids": [match.pk],
+            }),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "The receipt was converted."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value={"status": "complete", "output": "Created receipt.docx."}):
+            response = self.client.post(
+                f"/chat/{current.pk}/send/",
+                {"message": "Find my receipt PDF and convert it"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        self.assertEqual(events[-1], {"done": True})
+        payload = SkillOutbox.objects.get().payload
+        input_files = payload["input_files"]
+        self.assertEqual(len(input_files), 1)
+        self.assertEqual(input_files[0]["id"], match.pk)
+        self.assertEqual(input_files[0]["name"], "receipt.pdf")
 
     def test_csv_skill_reuses_an_earlier_conversation_attachment(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun

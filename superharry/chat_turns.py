@@ -321,6 +321,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         tool_rounds = 0
         reasoning_started = None
         text_seen = False
+        cross_conversation_input_ids = set()
+        cross_conversation_artifact_ids = set()
         while True:
             if break_execution or not submission_can_continue():
                 cancelled = True
@@ -492,17 +494,32 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         elif call.get("name") in ("search_conversation_files", "search_files"):
                             try:
                                 args = json.loads(call["arguments"])
-                                if not isinstance(args, dict) or not (set(args) in ({"query"}, {"filename"}, {"query", "filename"})):
+                                if not isinstance(args, dict):
+                                    raise ValueError
+                                allowed_search_fields = {"query", "filename", "use"}
+                                if set(args) - allowed_search_fields or not any(field in args for field in ("query", "filename")):
                                     raise ValueError
                                 query = args.get("query") or args.get("filename")
-                                tool_result = json.dumps(
-                                    search_other_conversation_files(
-                                        submission.owner,
-                                        reply.conversation_id,
-                                        query,
-                                    ),
-                                    ensure_ascii=False,
+                                use = args.get("use")
+                                if use is not None and use not in {"office-to-pdf", "pdf-to-docx"}:
+                                    raise ValueError
+                                search_result = search_other_conversation_files(
+                                    submission.owner,
+                                    reply.conversation_id,
+                                    query,
                                 )
+                                tool_result = json.dumps(search_result, ensure_ascii=False)
+                                prompt = reply.prompt.content.casefold()
+                                explicit_operation = use is not None or any(
+                                    marker in prompt
+                                    for marker in ("convert", "read", "summarize", "process", "generate")
+                                )
+                                if explicit_operation and search_result["count"] == 1:
+                                    match = search_result["results"][0]
+                                    if match["kind"] == "input":
+                                        cross_conversation_input_ids.add(match["id"])
+                                    else:
+                                        cross_conversation_artifact_ids.add(match["id"])
                             except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                                 tool_result = json.dumps({
                                     "status": "invalid_query",
@@ -614,7 +631,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 local_skill = VmSkill.objects.filter(name=args["name"]).first()
                                 if local_skill is not None:
                                     from .skill_lifecycle import LifecycleError, request_execution
-                                    selected_files = select_skill_files(submission.owner, reply, scheduled, inputs, input_ids, artifact_ids)
+                                    selected_files = select_skill_files(
+                                        submission.owner, reply, scheduled, inputs, input_ids, artifact_ids,
+                                        cross_conversation_input_ids, cross_conversation_artifact_ids,
+                                    )
                                     update_processing_metadata(
                                         submission,
                                         selected_inputs=[
@@ -714,7 +734,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                             }
                                         selected_files = []
                                     else:
-                                        selected_files = select_skill_files(submission.owner, reply, scheduled, inputs, input_ids, artifact_ids)
+                                        selected_files = select_skill_files(
+                                            submission.owner, reply, scheduled, inputs, input_ids, artifact_ids,
+                                            cross_conversation_input_ids, cross_conversation_artifact_ids,
+                                        )
                                         if len(args["input"].encode("utf-8")) > 256 * 1024 or sum(len(item.payload) for item in selected_files) > 4 * 1024 * 1024:
                                             raise ValueError
                                         if converter_task and len(selected_files) != 1:
