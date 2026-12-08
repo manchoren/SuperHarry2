@@ -3378,6 +3378,7 @@ class ChatTests(TestCase):
 
     def test_attachment_replay_is_identical_but_changed_attachment_conflicts(self):
         from uuid import uuid4
+        from superharry.models import ChatInput, ChatSubmission
 
         submission_id = str(uuid4())
         first_attachment = SimpleUploadedFile(
@@ -3391,6 +3392,7 @@ class ChatTests(TestCase):
             "attachment": first_attachment,
         })
         list(first.streaming_content)
+        self.assertEqual(ChatInput.objects.filter(name="same.txt").count(), 1)
 
         repeated_attachment = SimpleUploadedFile(
             "same.txt",
@@ -3403,6 +3405,7 @@ class ChatTests(TestCase):
             "attachment": repeated_attachment,
         })
         self.assertEqual(repeated.status_code, 204)
+        self.assertEqual(ChatInput.objects.filter(name="same.txt").count(), 1)
 
         changed_attachment = SimpleUploadedFile(
             "same.txt",
@@ -3415,6 +3418,46 @@ class ChatTests(TestCase):
             "attachment": changed_attachment,
         })
         self.assertEqual(changed.status_code, 409)
+        self.assertEqual(ChatInput.objects.filter(name="same.txt").count(), 1)
+        self.assertEqual(ChatSubmission.objects.filter(owner=self.user).count(), 1)
+
+    def test_attachment_survives_model_failure_and_text_only_send_does_not_attach_it(self):
+        from superharry.models import ChatInput
+
+        self.gateway_responses.append((500, b'{"error":"model unavailable"}'))
+        first = self.client.post("/chat/send/", {
+            "message": "Persist this PDF",
+            "attachment": SimpleUploadedFile(
+                "report.pdf",
+                b"%PDF synthetic",
+                content_type="application/pdf",
+            ),
+        })
+        list(first.streaming_content)
+
+        saved = ChatInput.objects.get(owner=self.user, name="report.pdf")
+        self.assertEqual(saved.payload, b"%PDF synthetic")
+
+        text_only = self.client.post("/chat/send/", {"message": "Text only"})
+        list(text_only.streaming_content)
+        self.assertEqual(ChatInput.objects.filter(owner=self.user).count(), 1)
+
+    def test_intentional_same_file_reselection_creates_a_later_attachment(self):
+        from superharry.models import ChatInput
+
+        pdf = SimpleUploadedFile("report.pdf", b"%PDF synthetic", content_type="application/pdf")
+        first = self.client.post("/chat/send/", {"message": "First send", "attachment": pdf})
+        list(first.streaming_content)
+
+        later = self.client.post("/chat/send/", {
+            "message": "Later send",
+            "attachment": SimpleUploadedFile("report.pdf", b"%PDF synthetic", content_type="application/pdf"),
+        })
+        list(later.streaming_content)
+
+        items = list(ChatInput.objects.filter(owner=self.user, name="report.pdf").order_by("pk"))
+        self.assertEqual(len(items), 2)
+        self.assertNotEqual(items[0].message_id, items[1].message_id)
 
     def test_auto_compaction_summarizes_older_turns_before_context_overflow(self):
         from superharry.models import ChatLimits, Conversation, ConversationEvent, ConversationSummary, Message
