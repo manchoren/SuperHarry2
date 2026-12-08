@@ -207,13 +207,19 @@ def process_queue(spool, runtime_check=None, *, image=None, browser_image="super
 
     def heartbeat_loop():
         while not stopped.is_set():
-            publish(heartbeat, b"alive", replace=True)
+            try:
+                heartbeat.touch()
+            except OSError:
+                pass
             stopped.wait(1)
 
     heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
     heartbeat_thread.start()
     try:
-        publish(heartbeat, b"alive", replace=True)
+        try:
+            heartbeat.touch()
+        except OSError:
+            pass
         while _process_queue_once(spool, runtime_check=runtime_check, image=image, package_handler=package_handler,
                                   browser_image=browser_image, converter_image=converter_image,
                                   public_resources=public_resources, mediator=mediator):
@@ -902,7 +908,10 @@ def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=N
         heartbeat = spool / ".skill-worker-heartbeat"
         recover_interrupted(spool)
         while True:
-            publish(heartbeat, b"alive", replace=True)
+            try:
+                heartbeat.touch()
+            except OSError:
+                pass
             process_queue(spool, runtime_check=validate_runtime, public_resources=public_resources, image=image,
                           browser_image=browser_image, converter_image=converter_image)
             if once:
