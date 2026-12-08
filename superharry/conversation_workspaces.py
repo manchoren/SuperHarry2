@@ -96,20 +96,30 @@ def _account_usage(owner_id, excluding_workspace=None):
 def enforce_workspace_quota(workspace, candidate_root):
     candidate_bytes, candidate_files = _regular_usage(candidate_root)
     conversation_bytes, conversation_files, account_bytes, account_files = _limits()
-    if candidate_bytes > conversation_bytes:
+    existing_conversation_bytes = workspace.byte_count
+    existing_conversation_files = workspace.file_count
+    if candidate_bytes > conversation_bytes and candidate_bytes > existing_conversation_bytes:
         raise WorkspaceQuotaExceeded(
             f"Conversation workspace exceeds the {conversation_bytes} byte limit."
         )
-    if candidate_files > conversation_files:
+    if candidate_files > conversation_files and candidate_files > existing_conversation_files:
         raise WorkspaceQuotaExceeded(
             f"Conversation workspace exceeds the {conversation_files} file limit."
         )
     other_bytes, other_files = _account_usage(workspace.owner_id, workspace)
-    if other_bytes + candidate_bytes > account_bytes:
+    existing_account_bytes = other_bytes + existing_conversation_bytes
+    existing_account_files = other_files + existing_conversation_files
+    if (
+        other_bytes + candidate_bytes > account_bytes
+        and other_bytes + candidate_bytes > existing_account_bytes
+    ):
         raise WorkspaceQuotaExceeded(
             f"Account workspace storage exceeds the {account_bytes} byte limit."
         )
-    if other_files + candidate_files > account_files:
+    if (
+        other_files + candidate_files > account_files
+        and other_files + candidate_files > existing_account_files
+    ):
         raise WorkspaceQuotaExceeded(
             f"Account workspace storage exceeds the {account_files} file limit."
         )
