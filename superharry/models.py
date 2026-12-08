@@ -52,6 +52,21 @@ class ConversationEvent(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
 
 
+class CrossConversationFileChoice(models.Model):
+    conversation = models.OneToOneField(
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="cross_conversation_file_choices",
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="cross_conversation_file_choices",
+    )
+    ordered_results = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class ConversationSummary(models.Model):
     conversation = models.OneToOneField(Conversation, on_delete=models.CASCADE, related_name="summary")
     content = models.TextField()

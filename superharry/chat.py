@@ -143,8 +143,10 @@ class AmbiguousFileSelection(ValueError):
 def require_unambiguous_file_choice(prompt, selected, candidates):
     if len(candidates) <= 1 or len(selected) != 1:
         return
-    chosen = selected[0]
     text = prompt.casefold()
+    if re.search(r"\b(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))\b", text):
+        return
+    chosen = selected[0]
     suffix = chosen.name.rsplit(".", 1)[-1].casefold() if "." in chosen.name else ""
     if suffix and re.search(r"(?<![a-z0-9])" + re.escape(suffix) + r"(?![a-z0-9])", text):
         same_suffix = sum(item.name.casefold().endswith("." + suffix) for item in candidates)
@@ -370,6 +372,69 @@ def explicit_csv_summary_request(message):
                     r".{0,40}\b(?:summary|resumen)\b")
     file_reference = r"\b(?:csv|file|attachment|spreadsheet|archivo|adjunto|fichero|planilla)\b"
     return bool(re.search(file_reference, text) and (re.search(request, text) or re.search(noun_request, text)))
+
+
+ORDINAL_WORDS = {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+}
+
+
+def persist_cross_conversation_file_choices(owner, conversation, search_result, operation=None):
+    from .models import CrossConversationFileChoice
+
+    ordered_results = []
+    for result in search_result.get("results", []):
+        ordered_results.append({
+            "kind": result["kind"],
+            "id": result["id"],
+            "operation": operation,
+        })
+    CrossConversationFileChoice.objects.update_or_create(
+        conversation=conversation,
+        defaults={
+            "owner": owner,
+            "ordered_results": ordered_results,
+        },
+    )
+    return ordered_results
+
+
+def load_cross_conversation_file_choices(owner, conversation):
+    from .models import CrossConversationFileChoice
+
+    choice = CrossConversationFileChoice.objects.filter(
+        conversation=conversation,
+        owner=owner,
+    ).first()
+    if choice is None:
+        return []
+    return choice.ordered_results if isinstance(choice.ordered_results, list) else []
+
+
+def resolve_ordinal_cross_conversation_choice(owner, conversation, prompt, ordered_results):
+    del owner
+    text = prompt.casefold()
+    ordinal = None
+    match = re.search(r"\b(?:the\s+)?(\d+)(st|nd|rd|th)\b", text)
+    if match:
+        ordinal = int(match.group(1))
+    else:
+        for word, value in ORDINAL_WORDS.items():
+            if re.search(r"\b" + word + r"\b", text):
+                ordinal = value
+                break
+    if ordinal is None or ordinal < 1 or ordinal > len(ordered_results):
+        return None
+    return ordered_results[ordinal - 1]
 
 
 def search_other_conversation_files(owner, current_conversation_id, query):
