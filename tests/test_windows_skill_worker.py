@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
@@ -48,3 +49,20 @@ class WindowsSkillWorkerStartupTests(SimpleTestCase):
                         self.fail("duplicate startup acquired the existing spool lock")
 
             self.assertEqual(command[-1], str(spool))
+
+    @skipUnless(os.name == "nt", "Windows host startup")
+    def test_deployment_integration_registers_and_starts_the_windows_worker(self):
+        from scripts.deploy import integrate_windows_skill_worker
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            spool = (root / "spool").resolve()
+            env = {"SKILL_SPOOL_DIRECTORY": str(spool)}
+
+            with patch("scripts.deploy.os.name", "nt"), \
+                 patch("scripts.deploy.install_windows_startup_task") as install, \
+                 patch("scripts.deploy.subprocess.Popen") as popen:
+                integrate_windows_skill_worker(env, root)
+
+            install.assert_called_once_with(root, spool)
+            popen.assert_called_once()
