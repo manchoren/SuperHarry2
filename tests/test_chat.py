@@ -3619,6 +3619,166 @@ class ChatTests(TestCase):
                 mentions = json.loads(mention_context.split("Mentions: ", 1)[1])
                 self.assertIn("convert", [item["name"] for item in mentions])
 
+    def test_explicit_convert_resolves_single_compatible_current_attachment(self):
+        from superharry.models import ChatInput, Conversation, SkillOutbox
+
+        conversation = Conversation.objects.create(owner=self.user, title="Conversion")
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "convert",
+                "input": json.dumps({"operation": "office-to-pdf"}),
+            }),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "The document was converted."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value={"status": "complete", "output": "Created report.pdf."}):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {
+                    "message": "/convert Convert this DOCX to PDF",
+                    "attachment": SimpleUploadedFile("report.docx", b"%DOCX synthetic", content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                },
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        self.assertEqual(events[-1], {"done": True})
+        source = ChatInput.objects.get(owner=self.user, name="report.docx")
+        payload = SkillOutbox.objects.get().payload
+        self.assertEqual(payload["operation"], "run")
+        self.assertEqual(json.loads(payload["input"])["operation"], "office-to-pdf")
+        self.assertEqual(payload["input_files"][0]["id"], source.pk)
+
+    def test_explicit_convert_resolves_single_compatible_earlier_attachment(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox
+
+        conversation = Conversation.objects.create(owner=self.user, title="Conversion")
+        earlier_prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier document")
+        earlier = ChatInput.objects.create(
+            owner=self.user,
+            message=earlier_prompt,
+            name="earlier.docx",
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            payload=b"%DOCX earlier",
+        )
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "convert",
+                "input": json.dumps({"operation": "office-to-pdf"}),
+            }),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "The earlier document was converted."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value={"status": "complete", "output": "Created earlier.pdf."}):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "/convert Convert the earlier DOCX to PDF"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        self.assertEqual(events[-1], {"done": True})
+        payload = SkillOutbox.objects.get().payload
+        self.assertEqual(payload["input_files"][0]["id"], earlier.pk)
+
+    def test_explicit_convert_asks_choice_for_multiple_compatible_earlier_attachments(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Conversion")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier uploads")
+        first = ChatInput.objects.create(owner=self.user, message=prompt, name="first.docx", media_type="application/octet-stream", payload=b"%DOCX first")
+        second = ChatInput.objects.create(owner=self.user, message=prompt, name="second.docx", media_type="application/octet-stream", payload=b"%DOCX second")
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({"name": "convert", "input": json.dumps({"operation": "office-to-pdf"})}),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"))
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "/convert Convert a DOCX to PDF"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        output = "".join(event.get("text", "") for event in events)
+        self.assertIn("Choose one compatible file", output)
+        self.assertIn(f"input#{first.pk}", output)
+        self.assertIn(f"input#{second.pk}", output)
+
+    def test_explicit_convert_without_eligible_file_asks_for_attachment_or_search(self):
+        from superharry.models import ChatInput, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Conversion")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier upload")
+        ChatInput.objects.create(owner=self.user, message=prompt, name="notes.txt", media_type="text/plain", payload=b"notes")
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({"name": "convert", "input": json.dumps({"operation": "office-to-pdf"})}),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"))
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "/convert Convert this file to PDF"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        output = "".join(event.get("text", "") for event in events)
+        self.assertIn("Attach a compatible file", output)
+        self.assertIn("explicitly search", output)
+
+    def test_explicit_convert_rejects_stale_and_foreign_selected_ids(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox
+
+        foreign_owner = get_user_model().objects.create_user(username="convert-foreign")
+        foreign_conversation = Conversation.objects.create(owner=foreign_owner, title="Foreign")
+        foreign_prompt = Message.objects.create(conversation=foreign_conversation, role="user", content="Foreign upload")
+        foreign = ChatInput.objects.create(
+            owner=foreign_owner,
+            message=foreign_prompt,
+            name="foreign.docx",
+            media_type="application/octet-stream",
+            payload=b"%DOCX foreign",
+        )
+
+        for selected_id in (foreign.pk, 999999999):
+            with self.subTest(selected_id=selected_id):
+                conversation = Conversation.objects.create(owner=self.user, title="Own conversion")
+                invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+                    "name": "invoke_skill",
+                    "arguments": json.dumps({
+                        "name": "convert",
+                        "input": json.dumps({"operation": "office-to-pdf"}),
+                        "input_ids": [selected_id],
+                    }),
+                }}]}}]}
+                self.gateway_responses.append((200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"))
+
+                with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+                    response = self.client.post(
+                        f"/chat/{conversation.pk}/send/",
+                        {"message": "/convert Convert this DOCX to PDF"},
+                    )
+                    list(response.streaming_content)
+
+                self.assertFalse(SkillOutbox.objects.exists())
+
     def test_daily_limit_counts_gateway_submissions_and_skips_local_rejections(self):
         self.configure_limits(daily_messages=1, max_response_characters=100)
         self.assertEqual(self.client.post("/chat/send/", {"message": " "}).status_code, 400)

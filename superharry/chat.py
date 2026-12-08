@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from contextlib import closing
 from hashlib import sha256
 from http.client import HTTPException
+from pathlib import Path
 from uuid import UUID, uuid4
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -281,6 +282,63 @@ def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids,
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids).only("id", "name"))
         require_unambiguous_file_choice(reply.prompt.content, selected, candidates)
     return selected
+
+
+CONVERSION_OFFICE_EXTENSIONS = {".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"}
+CONVERSION_PDF_EXTENSIONS = {".pdf"}
+
+
+def resolve_explicit_conversion(owner, reply, operation):
+    """Resolve an explicit conversion to one owned file in the current conversation."""
+    if operation == "office-to-pdf":
+        compatible_extensions = CONVERSION_OFFICE_EXTENSIONS
+    elif operation == "pdf-to-docx":
+        compatible_extensions = CONVERSION_PDF_EXTENSIONS
+    else:
+        return {"status": "unsupported_operation", "candidates": []}
+
+    if reply.prompt.attachments.exists():
+        candidates = [
+            item
+            for item in reply.prompt.attachments.filter(owner=owner).only("id", "name")
+            if Path(item.name).suffix.casefold() in compatible_extensions
+        ]
+        scope = "current"
+    else:
+        candidates = [
+            item
+            for item in ChatInput.objects.filter(
+                owner=owner,
+                message__conversation=reply.conversation,
+            ).exclude(message=reply.prompt).only("id", "name")
+            if Path(item.name).suffix.casefold() in compatible_extensions
+        ]
+        candidates += [
+            item
+            for item in SkillArtifact.objects.filter(
+                run__owner=owner,
+                run__reply__conversation=reply.conversation,
+            ).only("id", "name")
+            if Path(item.name).suffix.casefold() in compatible_extensions
+        ]
+        scope = "earlier"
+
+    if len(candidates) == 1:
+        item = candidates[0]
+        if isinstance(item, ChatInput):
+            return {"status": "resolved", "scope": scope, "kind": "input", "id": item.pk, "name": item.name}
+        return {"status": "resolved", "scope": scope, "kind": "artifact", "id": item.pk, "name": item.name}
+    if len(candidates) > 1:
+        choices = [
+            {
+                "kind": "artifact" if isinstance(item, SkillArtifact) else "input",
+                "id": item.pk,
+                "name": item.name,
+            }
+            for item in candidates
+        ]
+        return {"status": "multiple", "scope": scope, "candidates": choices}
+    return {"status": "none", "scope": scope, "candidates": []}
 
 
 SCHEDULE_TOOL = {"type": "function", "function": {

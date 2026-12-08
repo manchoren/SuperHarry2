@@ -40,6 +40,7 @@ from .chat import (
     resolve_ordinal_cross_conversation_choice,
     search_other_conversation_files,
     select_skill_files,
+    resolve_explicit_conversion,
 )
 from .compaction import (
     compact_conversation,
@@ -620,6 +621,39 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 input_ids = args.get("input_ids", [])
                                 artifact_ids = args.get("artifact_ids", [])
                                 if not input_ids and not artifact_ids:
+                                    if args["name"] == "convert" and operation is not None:
+                                        resolved = resolve_explicit_conversion(
+                                            submission.owner,
+                                            reply,
+                                            operation,
+                                        )
+                                        if resolved["status"] == "resolved":
+                                            if resolved["kind"] == "input":
+                                                input_ids = [resolved["id"]]
+                                                args["input_ids"] = input_ids
+                                            else:
+                                                artifact_ids = [resolved["id"]]
+                                                args["artifact_ids"] = artifact_ids
+                                        elif resolved["status"] == "multiple":
+                                            choices = ", ".join(
+                                                f"{choice['kind']}#{choice['id']} ({choice['name']})"
+                                                for choice in resolved["candidates"]
+                                            )
+                                            raise SkillInvocationRejection({
+                                                "status": "rejected",
+                                                "error_code": "ambiguous_file_choice",
+                                                "retryable": True,
+                                                "message": f"Choose one compatible file: {choices}.",
+                                                "guidance": "Ask the user to select one exact file ID.",
+                                            })
+                                        else:
+                                            raise SkillInvocationRejection({
+                                                "status": "rejected",
+                                                "error_code": "no_eligible_file",
+                                                "retryable": True,
+                                                "message": "No compatible file is available in the current conversation. Attach a compatible file or explicitly search for one in another conversation.",
+                                                "guidance": "Attach a compatible file or explicitly search for a file in another conversation.",
+                                            })
                                     ordered_choices = load_cross_conversation_file_choices(
                                         submission.owner,
                                         reply.conversation,
