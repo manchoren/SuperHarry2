@@ -82,6 +82,10 @@ class SkillInvocationRejection(ValueError):
         self.payload = payload
 
 
+class ToolBudgetExhausted(ValueError):
+    pass
+
+
 def validate_action_document_skill(name, input_text):
     expected = {
         "read-docx": ("read", "DOCX"),
@@ -408,7 +412,9 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         ChatProcessingAudit.objects.filter(submission=submission, state=ChatProcessingAudit.State.PROCESSING).update(stage=ChatProcessingAudit.Stage.TOOL_DISPATCH)
                         allowed = {tool["function"]["name"] for tool in kwargs.get("tools", [])}
                         if tool_rounds >= 8:
-                            raise ValueError("Too many tool calls.")
+                            raise ToolBudgetExhausted(
+                                "The bounded tool-call budget was exhausted. Submit a new Chat message to retry."
+                            )
                         if call.get("name") not in allowed:
                             text = "The requested tool is unavailable for this task."
                         elif call.get("name") in ("create_skill", "update_skill", "prepare_skill") and max_response_characters - len(reply.content) < 220:
@@ -676,7 +682,14 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         tool_result = f"Skill run queued. View its result and any approval requests at {run_url}."
                                         request_succeeded = True
                                     except LifecycleError as error:
-                                        tool_result = str(error)
+                                        tool_result = json.dumps({
+                                            "status": "rejected",
+                                            "error_code": "worker_unavailable" if error.status == 503 else "skill_unavailable",
+                                            "retryable": error.status in {409, 503},
+                                            "runtime_blocker": error.status == 503,
+                                            "message": str(error),
+                                            "guidance": "Prepare the skill and retry." if error.status == 409 else "Restore the skill runtime and retry.",
+                                        }, ensure_ascii=False)
                                         request_succeeded = False
                                     notice = "\n" + tool_result + "\n"
                                     reply.content += notice
@@ -955,7 +968,13 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     break
                                 selected_skill = text_skill("/" + args["name"] + " " + args["input"])
                                 if selected_skill is None:
-                                    raise ValueError
+                                    raise SkillInvocationRejection({
+                                        "status": "rejected",
+                                        "error_code": "skill_unavailable",
+                                        "retryable": False,
+                                        "message": "The selected skill is unavailable.",
+                                        "guidance": "Discover an available skill and retry with its exact name.",
+                                    })
                             except SkillInvocationRejection as failure:
                                 tool_result = json.dumps(failure.payload, ensure_ascii=False)
                                 text = "\n" + failure.payload["message"] + "\n"
@@ -965,17 +984,43 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     error = failure.payload["message"]
                                     failure_kind = "skill"
                             except (ValueError, KeyError, TypeError, Http404) as failure:
-                                text = ("Which file should I use? Please specify its name or ID." if isinstance(failure, AmbiguousFileSelection) else
-                                        "The CSV skill could not run. Select your CSV and explicitly ask, for example, 'Summarize my CSV'."
-                                        if isinstance(args, dict) and args.get("name") == "csv-summary"
-                                        else "The selected skill is unavailable or its input is invalid.")
-                                tool_result = json.dumps({
-                                    "status": "rejected",
-                                    "error_code": "invalid_parameters",
-                                    "retryable": True,
-                                    "message": text,
-                                    "guidance": "Correct the skill name or input fields and retry.",
-                                }, ensure_ascii=False)
+                                if isinstance(failure, AmbiguousFileSelection):
+                                    text = "Which file should I use? Please specify its name or ID."
+                                    error_payload = {
+                                        "status": "rejected",
+                                        "error_code": "ambiguous_file",
+                                        "retryable": True,
+                                        "message": text,
+                                        "guidance": "Specify one file name or ID and retry.",
+                                    }
+                                elif str(failure) == "Selected files are unavailable in this conversation.":
+                                    text = "The selected file is unavailable or outside the permitted conversation scope."
+                                    error_payload = {
+                                        "status": "rejected",
+                                        "error_code": "file_out_of_scope",
+                                        "retryable": True,
+                                        "message": text,
+                                        "guidance": "Select a file in this conversation or use an explicitly approved cross-conversation match.",
+                                    }
+                                elif isinstance(args, dict) and args.get("name") == "csv-summary":
+                                    text = "The CSV skill could not run. Select your CSV and explicitly ask, for example, 'Summarize my CSV'."
+                                    error_payload = {
+                                        "status": "rejected",
+                                        "error_code": "invalid_parameters",
+                                        "retryable": True,
+                                        "message": text,
+                                        "guidance": "Select one owned CSV and retry with an explicit summary request.",
+                                    }
+                                else:
+                                    text = "The selected skill is unavailable or its input is invalid."
+                                    error_payload = {
+                                        "status": "rejected",
+                                        "error_code": "invalid_parameters",
+                                        "retryable": True,
+                                        "message": text,
+                                        "guidance": "Correct the skill name or input fields and retry.",
+                                    }
+                                tool_result = json.dumps(error_payload, ensure_ascii=False)
                                 followup = call
                                 if scheduled:
                                     failed = True
@@ -1036,7 +1081,9 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 break
             tool_rounds += 1
             if tool_rounds > 8:
-                raise ValueError("Too many tool calls.")
+                raise ToolBudgetExhausted(
+                    "The bounded tool-call budget was exhausted. Submit a new Chat message to retry."
+                )
             tool_label = _activity_tool_label(followup["name"])
             if reasoning_started is not None:
                 duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
@@ -1096,6 +1143,12 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             forced_audit_error_code = "context_limit"
         elif error == "The request is still too large after context compaction; the original history is intact.":
             forced_audit_error_code = "context_compaction_limit"
+    except ToolBudgetExhausted as failure:
+        error = str(failure)
+        failed = True
+        forced_audit_error_code = "tool_budget_exhausted"
+        exception_class = "ValueError"
+        yield {"text": "\nThe tool-call budget was exhausted. Submit a new Chat message to retry.\n"}
     except (OSError, ValueError, HTTPException) as failure:
         exception_class = type(failure).__name__
         pass

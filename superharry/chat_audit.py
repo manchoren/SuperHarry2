@@ -9,6 +9,10 @@ from superharry.models import ChatAuditAccess, ChatProcessingAudit
 
 
 ERROR_MAPPINGS = {
+    "tool_budget_exhausted": (
+        "gateway_failure",
+        "The bounded tool-call budget was exhausted. Submit a new Chat message to retry.",
+    ),
     "unsupported_operation": (
         "validation_rejected",
         "The requested conversion operation is not supported.",
