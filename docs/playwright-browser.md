@@ -38,7 +38,7 @@ This handoff does not support JavaScript-dependent sign-in, SPA flows, MFA or on
 
 The upstream skill is `lackeyjb/playwright-skill` version `5.0.0`, pinned to commit `dd47a6a023e249eb1b36e9e943eab89d0900865d`. Preserve its MIT license in `superharry/skills/playwright/LICENSE`. Upstream skill instructions, API reference, executor, helper, package manifest, and lockfile are retained under `superharry/skills/playwright/references/` and `vendor/`. The application runs its fixed `main.mjs` adapter and does not run upstream arbitrary scripts.
 
-The browser runtime currently pins Debian Sid Node.js `24.22.3+dfsg+~cs24.19.2-1` and npm `12.2.2+ds1-1`; Playwright is locked by the upstream `package-lock.json`, and its matching Chromium build is installed at image build time. Refresh these as a reviewed unit, rebuild both skill images, and rerun the browser mediator and Docker isolation tests before deployment.
+The browser runtime copies Node.js `24.23.0` and its bundled npm `11.21.3` from the official Node image pinned by digest in the Dockerfile. This keeps both tools available when Debian Sid changes its package index. The upstream `package-lock.json` pins Playwright, which installs its matching Chromium build and system dependencies at image build time. Refresh these as a reviewed unit, rebuild both skill images, and rerun the browser mediator and Docker isolation tests before deployment.
 
 ## Build and controlled validation
 

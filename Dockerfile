@@ -17,25 +17,30 @@ COPY superharry/browser_tasks.py /browser_tasks.py
 USER app
 ENTRYPOINT ["/opt/venv/bin/python", "-EsB", "/skill_worker.py"]
 
+FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS browser-node
+
 FROM skill-worker AS skill-browser-worker
 USER root
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends nodejs=24.22.3+dfsg+~cs24.19.2-1 npm=12.2.2+ds1-1 \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=browser-node /usr/local/bin/node /usr/local/bin/node
+COPY --from=browser-node /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
 COPY superharry/skills/playwright/ /opt/playwright-skill/
-RUN cd /opt/playwright-skill/vendor \
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && cd /opt/playwright-skill/vendor \
     && npm ci --omit=dev \
     && npx playwright install --with-deps chromium \
     && chown -R app:app /opt/playwright-skill /opt/playwright-browsers \
     && chmod -R a+rX /opt/playwright-skill /opt/playwright-browsers
+# The worker launches Node with PATH restricted to /usr/bin:/bin.
+RUN ln -s /usr/local/bin/node /usr/bin/node
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers \
     SKILL_PLAYWRIGHT_ENTRYPOINT=/opt/playwright-skill/main.mjs \
     SKILL_PLAYWRIGHT_SESSION_ENTRYPOINT=/opt/playwright-skill/session.mjs
 USER app
 LABEL org.superharry.runtime="playwright-browser" \
-      org.superharry.node="24.22.3+dfsg+~cs24.19.2-1" \
-      org.superharry.npm="12.2.2+ds1-1" \
+      org.superharry.node="24.23.0" \
+      org.superharry.npm="11.21.3" \
       org.superharry.upstream-playwright-skill="dd47a6a023e249eb1b36e9e943eab89d0900865d"
 ENTRYPOINT ["/opt/venv/bin/python", "-EsB", "/skill_worker.py"]
 
