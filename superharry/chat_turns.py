@@ -34,7 +34,10 @@ from .chat import (
     create_schedule,
     current_schedule_tool,
     explicit_csv_summary_request,
+    load_cross_conversation_file_choices,
+    persist_cross_conversation_file_choices,
     require_unambiguous_file_choice,
+    resolve_ordinal_cross_conversation_choice,
     search_other_conversation_files,
     select_skill_files,
 )
@@ -325,6 +328,15 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         cross_conversation_artifact_ids = set()
         cross_conversation_input_operations = {}
         cross_conversation_artifact_operations = {}
+        for choice in load_cross_conversation_file_choices(submission.owner, reply.conversation):
+            if choice.get("kind") == "input":
+                cross_conversation_input_ids.add(choice["id"])
+                if choice.get("operation"):
+                    cross_conversation_input_operations[choice["id"]] = choice["operation"]
+            elif choice.get("kind") == "artifact":
+                cross_conversation_artifact_ids.add(choice["id"])
+                if choice.get("operation"):
+                    cross_conversation_artifact_operations[choice["id"]] = choice["operation"]
         while True:
             if break_execution or not submission_can_continue():
                 cancelled = True
@@ -511,12 +523,13 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     query,
                                 )
                                 tool_result = json.dumps(search_result, ensure_ascii=False)
-                                prompt = reply.prompt.content.casefold()
-                                explicit_operation = use is not None or any(
-                                    marker in prompt
-                                    for marker in ("convert", "read", "summarize", "process", "generate")
+                                persist_cross_conversation_file_choices(
+                                    submission.owner,
+                                    reply.conversation,
+                                    search_result,
+                                    use,
                                 )
-                                if explicit_operation and search_result["count"] == 1:
+                                if use is not None and search_result["count"] == 1:
                                     match = search_result["results"][0]
                                     if match["kind"] == "input":
                                         cross_conversation_input_ids.add(match["id"])
@@ -577,6 +590,26 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         operation_value = ""
                                     if operation_value in {"office-to-pdf", "pdf-to-docx"}:
                                         operation = operation_value
+                                input_ids = args.get("input_ids", [])
+                                artifact_ids = args.get("artifact_ids", [])
+                                if not input_ids and not artifact_ids:
+                                    ordered_choices = load_cross_conversation_file_choices(
+                                        submission.owner,
+                                        reply.conversation,
+                                    )
+                                    ordinal_choice = resolve_ordinal_cross_conversation_choice(
+                                        submission.owner,
+                                        reply.conversation,
+                                        reply.prompt.content,
+                                        ordered_choices,
+                                    )
+                                    if ordinal_choice is not None:
+                                        if ordinal_choice["kind"] == "input":
+                                            input_ids = [ordinal_choice["id"]]
+                                            args["input_ids"] = input_ids
+                                        else:
+                                            artifact_ids = [ordinal_choice["id"]]
+                                            args["artifact_ids"] = artifact_ids
                                 selected_cross_input_ids = set(input_ids) & cross_conversation_input_ids
                                 selected_cross_artifact_ids = set(artifact_ids) & cross_conversation_artifact_ids
                                 if selected_cross_input_ids:

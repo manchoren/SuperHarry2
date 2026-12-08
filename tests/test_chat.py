@@ -1157,6 +1157,215 @@ class ChatTests(TestCase):
         self.assertEqual(input_files[0]["id"], match.pk)
         self.assertEqual(input_files[0]["name"], "receipt.pdf")
 
+    def test_explicit_cross_conversation_search_choice_persists_for_ordinal_follow_up(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Uploaded records")
+        ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="second.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF second",
+        )
+        displayed_first = ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="first.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF first",
+        )
+
+        search = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+            "name": "search_files",
+            "arguments": json.dumps({"query": "pdf"}),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "I found the PDF choices."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        response = self.client.post(f"/chat/{current.pk}/send/", {"message": "Search for my PDFs"})
+        list(response.streaming_content)
+
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "convert",
+                "input": json.dumps({"operation": "pdf-to-docx"}),
+            }),
+        }}]}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value={"status": "complete", "output": "Created first.docx."}):
+            response = self.client.post(
+                f"/chat/{current.pk}/send/",
+                {"message": "Convert the first one"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        self.assertEqual(events[-1], {"done": True})
+        payload = SkillOutbox.objects.get().payload
+        self.assertEqual(payload["input_files"][0]["id"], displayed_first.pk)
+
+    def test_persisted_cross_conversation_choice_rejects_stale_id(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Uploaded records")
+        stale = ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF stale",
+        )
+        search = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+            "name": "search_files",
+            "arguments": json.dumps({"query": "receipt", "use": "pdf-to-docx"}),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "Search complete."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        response = self.client.post(f"/chat/{current.pk}/send/", {"message": "Find the receipt"})
+        list(response.streaming_content)
+
+        stale_id = stale.pk
+        stale.delete()
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "convert",
+                "input": json.dumps({"operation": "pdf-to-docx"}),
+                "input_ids": [stale_id],
+            }),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            response = self.client.post(
+                f"/chat/{current.pk}/send/",
+                {"message": "Convert the first one"},
+            )
+            list(response.streaming_content)
+
+        self.assertFalse(SkillOutbox.objects.exists())
+
+    def test_persisted_cross_conversation_choice_rejects_foreign_id(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Owned record")
+        ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF owned",
+        )
+        foreign_user = get_user_model().objects.create_user(username="foreign-choice-user")
+        foreign_source = Conversation.objects.create(owner=foreign_user, title="Private")
+        foreign_prompt = Message.objects.create(conversation=foreign_source, role="user", content="Foreign record")
+        foreign = ChatInput.objects.create(
+            owner=foreign_user,
+            message=foreign_prompt,
+            name="private.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF foreign",
+        )
+
+        search = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+            "name": "search_files",
+            "arguments": json.dumps({"query": "receipt", "use": "pdf-to-docx"}),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "Search complete."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        response = self.client.post(f"/chat/{current.pk}/send/", {"message": "Find the receipt"})
+        list(response.streaming_content)
+
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "convert", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "convert",
+                "input": json.dumps({"operation": "pdf-to-docx"}),
+                "input_ids": [foreign.pk],
+            }),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            response = self.client.post(
+                f"/chat/{current.pk}/send/",
+                {"message": "Convert the private first one"},
+            )
+            list(response.streaming_content)
+
+        self.assertFalse(SkillOutbox.objects.exists())
+
+    def test_persisted_cross_conversation_choice_rejects_different_operation(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox, VmSkill
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Owned record")
+        match = ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF owned",
+        )
+        skill = VmSkill.objects.create(
+            owner=self.user,
+            name="file-reader",
+            purpose="Read files",
+            instructions="Read",
+            files={"main.py": "print(input())"},
+        )
+
+        search = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+            "name": "search_files",
+            "arguments": json.dumps({"query": "receipt", "use": "pdf-to-docx"}),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "Search complete."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        response = self.client.post(f"/chat/{current.pk}/send/", {"message": "Find the receipt"})
+        list(response.streaming_content)
+
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "read", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": skill.name,
+                "input": "Read the selected PDF",
+                "input_ids": [match.pk],
+            }),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            response = self.client.post(
+                f"/chat/{current.pk}/send/",
+                {"message": "Read the first one"},
+            )
+            list(response.streaming_content)
+
+        self.assertFalse(SkillOutbox.objects.exists())
+
     def test_cross_conversation_match_does_not_authorize_a_different_skill_operation(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
 
