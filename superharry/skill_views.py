@@ -977,6 +977,7 @@ def run_detail(request, job_id):
     )
     return render(request, "skills/run_detail.html", {
         "job": job, "outcome": outcome, "delivery": delivery,
+        "run_status": run_status(job, directory),
         "browser_task": browser_task, "browser_consent_pending": browser_consent_pending,
         "browser_authorized": browser_authorized, "browser_session_active": browser_session_active,
         "browser_handoff_enabled": browser_handoff_enabled,

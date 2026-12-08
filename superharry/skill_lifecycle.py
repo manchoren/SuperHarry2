@@ -29,6 +29,7 @@ from .skill_jobs import (
     result,
     run_result,
     spool,
+    worker_available,
 )
 from .text_skills import SKILLS_DIRECTORY, repository_path
 
@@ -108,10 +109,16 @@ def run_status(run, directory=None):
             return status
     if run.lifecycle in {"cancelled", "deleted"}:
         return "failed"
+    if directory is not None and not worker_available(directory) and any(
+        (directory / f"{run.job_id}.{suffix}").exists()
+        for suffix in ("skill-input", "skill-running")
+    ):
+        return "offline"
     if run_is_current(run, directory):
         return "running"
-    if delivery_state(run, directory) in {"pending", "publishing", "running"}:
-        return "running"
+    delivery = delivery_state(run, directory)
+    if delivery in {"pending", "publishing", "running"}:
+        return "running" if worker_available(directory) else "offline"
     return "queued"
 
 
