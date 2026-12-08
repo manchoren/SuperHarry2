@@ -1157,6 +1157,58 @@ class ChatTests(TestCase):
         self.assertEqual(input_files[0]["id"], match.pk)
         self.assertEqual(input_files[0]["name"], "receipt.pdf")
 
+    def test_cross_conversation_match_does_not_authorize_a_different_skill_operation(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
+
+        current = Conversation.objects.create(owner=self.user, title="Current")
+        source = Conversation.objects.create(owner=self.user, title="Taxes")
+        source_prompt = Message.objects.create(conversation=source, role="user", content="Uploaded receipt")
+        match = ChatInput.objects.create(
+            owner=self.user,
+            message=source_prompt,
+            name="receipt.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF cross conversation",
+        )
+        skill = VmSkill.objects.create(
+            owner=self.user,
+            name="file-reader",
+            purpose="Read files",
+            instructions="Read",
+            files={"main.py": "print(input())"},
+        )
+
+        search = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "search", "function": {
+            "name": "search_files",
+            "arguments": json.dumps({"query": "receipt", "use": "pdf-to-docx"}),
+        }}]}}]}
+        invoke = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "read", "function": {
+            "name": "invoke_skill",
+            "arguments": json.dumps({
+                "name": "file-reader",
+                "input": "Read the selected PDF",
+                "input_ids": [match.pk],
+            }),
+        }}]}}]}
+        completion = {"choices": [{"delta": {"content": "The file was read."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(search).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(invoke).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            self.client.post("/skills/file-reader/prepare/", {"entrypoint": "main.py"})
+            skill.refresh_from_db()
+            (Path(directory) / f"{skill.preparation.job_id}.skill-result").write_text('{"status":"complete"}')
+            response = self.client.post(
+                f"/chat/{current.pk}/send/",
+                {"message": "Find my receipt PDF and convert it"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        self.assertFalse(SkillRun.objects.filter(owner=self.user, skill_name=skill.name).exists())
+
     def test_csv_skill_reuses_an_earlier_conversation_attachment(self):
         from superharry.models import ChatInput, Conversation, Message, SkillRun
         conversation = Conversation.objects.create(owner=self.user, title='CSV')

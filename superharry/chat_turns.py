@@ -323,6 +323,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         text_seen = False
         cross_conversation_input_ids = set()
         cross_conversation_artifact_ids = set()
+        cross_conversation_input_operations = {}
+        cross_conversation_artifact_operations = {}
         while True:
             if break_execution or not submission_can_continue():
                 cancelled = True
@@ -518,8 +520,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     match = search_result["results"][0]
                                     if match["kind"] == "input":
                                         cross_conversation_input_ids.add(match["id"])
+                                        cross_conversation_input_operations[match["id"]] = use
                                     else:
                                         cross_conversation_artifact_ids.add(match["id"])
+                                        cross_conversation_artifact_operations[match["id"]] = use
                             except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                                 tool_result = json.dumps({
                                     "status": "invalid_query",
@@ -573,6 +577,18 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         operation_value = ""
                                     if operation_value in {"office-to-pdf", "pdf-to-docx"}:
                                         operation = operation_value
+                                selected_cross_input_ids = set(input_ids) & cross_conversation_input_ids
+                                selected_cross_artifact_ids = set(artifact_ids) & cross_conversation_artifact_ids
+                                if selected_cross_input_ids:
+                                    for selected_id in selected_cross_input_ids:
+                                        required_operation = cross_conversation_input_operations.get(selected_id)
+                                        if required_operation is not None and (args["name"] != "convert" or operation != required_operation):
+                                            raise ValueError
+                                if selected_cross_artifact_ids:
+                                    for selected_id in selected_cross_artifact_ids:
+                                        required_operation = cross_conversation_artifact_operations.get(selected_id)
+                                        if required_operation is not None and (args["name"] != "convert" or operation != required_operation):
+                                            raise ValueError
                                 update_processing_metadata(
                                     submission,
                                     selected_skill=args["name"],
