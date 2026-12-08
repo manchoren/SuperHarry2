@@ -418,6 +418,134 @@ class ChatTests(TestCase):
         self.assertFalse(SkillRun.objects.filter(owner=self.user, skill_name="convert").exists())
         self.assertFalse(SkillOutbox.objects.exists())
 
+    def test_correctable_converter_rejection_can_be_corrected_in_same_turn(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title="Corrected conversion")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier PDF")
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="selected.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF- synthetic",
+        )
+        invalid = {
+            "name": "convert",
+            "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"dpi": 301}}),
+            "input_ids": [selected.pk],
+        }
+        corrected = {
+            "name": "convert",
+            "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"dpi": 150}}),
+            "input_ids": [selected.pk],
+        }
+
+        def event(arguments):
+            return {
+                "choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": "convert",
+                    "function": {"name": "invoke_skill", "arguments": json.dumps(arguments)},
+                }]}}],
+            }
+
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(event(invalid)).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(event(corrected)).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b'data: {"choices":[{"delta":{"content":"Conversion queued."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Convert selected.pdf"},
+            )
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        rejection = next(
+            json.loads(message["content"])
+            for message in self.requests[-1][2]["messages"]
+            if message.get("role") == "tool"
+            and '"error_code"' in message["content"]
+        )
+        self.assertEqual(rejection["error_code"], "invalid_parameters")
+        self.assertEqual(rejection["field"], "dpi")
+        self.assertTrue(rejection["retryable"])
+        self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name="convert").exists())
+        self.assertTrue(SkillOutbox.objects.exists())
+        self.assertIn({"text": "Conversion queued."}, events)
+
+    def test_out_of_scope_file_rejection_is_actionable(self):
+        from superharry.models import Conversation
+
+        conversation = Conversation.objects.create(owner=self.user, title="Out of scope")
+        invoke = {
+            "name": "convert",
+            "input": json.dumps({"operation": "pdf-to-docx"}),
+            "input_ids": [999999],
+        }
+        event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "convert",
+            "function": {"name": "invoke_skill", "arguments": json.dumps(invoke)},
+        }]}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b'data: {"choices":[{"delta":{"content":"No file was used."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Convert missing.pdf"},
+            )
+            list(response.streaming_content)
+
+        rejection = next(
+            json.loads(message["content"])
+            for message in self.requests[-1][2]["messages"]
+            if message.get("role") == "tool"
+            and '"error_code"' in message["content"]
+        )
+        self.assertEqual(rejection["error_code"], "file_out_of_scope")
+        self.assertTrue(rejection["retryable"])
+        self.assertIn("conversation", rejection["guidance"].lower())
+
+    def test_tool_budget_exhaustion_has_a_clear_chat_outcome(self):
+        from superharry.models import ChatProcessingAudit
+
+        for index in range(9):
+            call = {
+                "choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": f"discover-{index}",
+                    "function": {
+                        "name": "discover_skills",
+                        "arguments": "{}",
+                    },
+                }]}}],
+            }
+            self.gateway_responses.append((
+                200,
+                b"data: " + json.dumps(call).encode() + b"\n\ndata: [DONE]\n\n",
+            ))
+
+        response = self.client.post("/chat/send/", {"message": "Discover skills repeatedly"})
+        events = [json.loads(chunk) for chunk in response.streaming_content]
+        text = "".join(event.get("text", "") for event in events)
+
+        self.assertIn("tool-call budget", text)
+        audit = ChatProcessingAudit.objects.latest("pk")
+        self.assertEqual(audit.error_code, "tool_budget_exhausted")
+        self.assertIn("new Chat message", audit.explanation)
+
     def test_legacy_document_skill_invocation_resolves_by_operation(self):
         from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
 
