@@ -46,6 +46,89 @@ class Conversation(models.Model):
     seen_through = models.DateTimeField(null=True, blank=True)
 
 
+class ConversationWorkspace(models.Model):
+    conversation = models.OneToOneField(
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="workspace",
+    )
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    revision = models.PositiveBigIntegerField(default=0)
+    byte_count = models.PositiveBigIntegerField(default=0)
+    file_count = models.PositiveIntegerField(default=0)
+    active_operation = models.CharField(max_length=64, blank=True, default="")
+    admission_open = models.BooleanField(default=True)
+    cleanup_pending = models.BooleanField(default=False)
+    storage_key = models.CharField(max_length=255, unique=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def storage_path(self):
+        from .conversation_workspaces import workspace_storage_path
+
+        return str(workspace_storage_path(self))
+
+    @property
+    def committed_root(self):
+        from pathlib import Path
+
+        return Path(self.storage_path) / "committed"
+
+    def prepare_candidate(self):
+        from .conversation_workspaces import prepare_workspace_candidate
+
+        return prepare_workspace_candidate(self)
+
+    def commit_candidate(self, owner, candidate, outcome):
+        from .conversation_workspaces import commit_workspace_candidate
+
+        return commit_workspace_candidate(self, owner, candidate, outcome)
+
+    def commit_file_change(self, owner, relative_path, payload, outcome):
+        from .conversation_workspaces import commit_file_change
+
+        return commit_file_change(self, owner, relative_path, payload, outcome)
+
+    def write_file(self, owner, relative_path, payload):
+        from .conversation_workspaces import write_workspace_file
+
+        return write_workspace_file(self, owner, relative_path, payload)
+
+    def read_file(self, relative_path):
+        from .conversation_workspaces import read_workspace_file
+
+        return read_workspace_file(self, relative_path)
+
+    def copy_imported_input(self, owner, name, payload):
+        from .conversation_workspaces import copy_workspace_input
+
+        return copy_workspace_input(self, owner, name, payload)
+
+
+class ConversationWorkspaceInput(models.Model):
+    workspace = models.ForeignKey(
+        ConversationWorkspace,
+        on_delete=models.CASCADE,
+        related_name="input_links",
+    )
+    chat_input = models.ForeignKey(
+        "ChatInput",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="workspace_links",
+    )
+    name = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("workspace", "name"),
+                name="unique_workspace_input_name",
+            ),
+        ]
+
+
 class ConversationEvent(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="events")
     content = models.CharField(max_length=255)
@@ -102,6 +185,10 @@ class ChatLimits(models.Model):
     unknown_context_window_tokens = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
     preserve_first_messages = models.PositiveSmallIntegerField(default=1)
     preserve_recent_messages = models.PositiveSmallIntegerField(default=3)
+    workspace_conversation_bytes = models.PositiveBigIntegerField(default=64 * 1024 * 1024)
+    workspace_conversation_files = models.PositiveIntegerField(default=1000)
+    workspace_account_bytes = models.PositiveBigIntegerField(default=512 * 1024 * 1024)
+    workspace_account_files = models.PositiveIntegerField(default=8000)
 
     class Meta:
         verbose_name_plural = "chat limits"

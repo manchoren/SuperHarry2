@@ -79,6 +79,7 @@ CHAT_MODEL = os.environ.get("CHAT_MODEL", "")
 AUTO_CHAT_MODEL = os.environ.get("AUTO_CHAT_MODEL", CHAT_MODEL)
 CSV_SPOOL = os.environ.get("CSV_SPOOL", "")
 SKILL_SPOOL = os.environ.get("SKILL_SPOOL", "")
+CONVERSATION_WORKSPACE_ROOT = os.environ.get("CONVERSATION_WORKSPACE_ROOT", "")
 inference_key_file = os.environ.get("OMNIROUTE_API_KEY_FILE")
 OMNIROUTE_API_KEY = (
     Path(inference_key_file).read_text(encoding="utf-8").strip()

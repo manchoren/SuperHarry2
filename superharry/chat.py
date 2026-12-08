@@ -34,6 +34,7 @@ from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
 from .text_skills import text_skill
+from .conversation_workspaces import close_workspace_admission
 
 
 _STREAM_CANCELLATION_CHECK = ContextVar("stream_cancellation_check", default=None)
@@ -824,6 +825,7 @@ def delete_conversation(request, conversation_id):
     conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
     if request.POST.get("confirmed") != "1":
         return JsonResponse({"error": "Confirm the conversation deletion first."}, status=400)
+    close_workspace_admission(request.user, conversation)
     return_to_id = request.POST.get("return_to_conversation")
     conversation.delete()
     if not return_to_id:

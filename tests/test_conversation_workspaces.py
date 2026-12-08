@@ -1,0 +1,155 @@
+import tempfile
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+
+from superharry.models import (
+    ChatInput,
+    ChatLimits,
+    Conversation,
+    ConversationWorkspace,
+    Message,
+)
+from superharry.conversation_workspaces import (
+    WorkspaceBusy,
+    WorkspaceDeletionClosed,
+    WorkspaceQuotaExceeded,
+    begin_workspace_operation,
+    close_workspace_admission,
+    provision_workspace,
+    recover_workspace,
+)
+
+
+class ConversationWorkspaceTests(TestCase):
+    def setUp(self):
+        ChatLimits.objects.update_or_create(
+            pk=1,
+            defaults={
+                "workspace_conversation_bytes": 64 * 1024 * 1024,
+                "workspace_conversation_files": 1000,
+                "workspace_account_bytes": 512 * 1024 * 1024,
+                "workspace_account_files": 8000,
+            },
+        )
+        self.owner = get_user_model().objects.create_user(
+            username="workspace-owner",
+            password="synthetic-password",
+        )
+        self.conversation = Conversation.objects.create(owner=self.owner, title="Workspace")
+
+    def test_lazy_owner_scoped_storage_and_persistence_across_restart(self):
+        self.assertFalse(ConversationWorkspace.objects.filter(conversation=self.conversation).exists())
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            base = Path(workspace.storage_path)
+            (base / "committed" / "working").mkdir(parents=True, exist_ok=True)
+            (base / "committed" / "working" / "script.py").write_text("print('ok')", encoding="utf-8")
+            workspace.commit_file_change(self.owner, "working/script.py", b"print('ok')", "success")
+
+            recovered = recover_workspace(self.owner, self.conversation)
+            self.assertEqual(recovered.revision, 1)
+            self.assertEqual(recovered.read_file("working/script.py"), b"print('ok')")
+
+    def test_read_only_input_and_owner_import(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.copy_imported_input(self.owner, "owned.txt", b"owned")
+            self.assertEqual(workspace.read_file("input/owned.txt"), b"owned")
+            with self.assertRaises(PermissionError):
+                workspace.write_file(self.owner, "input/owned.txt", b"changed")
+
+    def test_busy_result_for_overlapping_operations_and_failed_change_rolls_back(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            first = begin_workspace_operation(self.owner, self.conversation)
+            with self.assertRaises(WorkspaceBusy):
+                begin_workspace_operation(self.owner, self.conversation)
+            first.finish()
+
+            candidate = workspace.prepare_candidate()
+            (candidate / "working" / "kept.txt").write_text("previous", encoding="utf-8")
+            workspace.commit_candidate(self.owner, candidate, "complete")
+            bad = workspace.prepare_candidate()
+            (bad / "working" / "kept.txt").write_text("bad", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                workspace.commit_candidate(self.owner, bad, "failed")
+            self.assertEqual(workspace.read_file("working/kept.txt"), b"previous")
+
+    def test_conversation_and_account_quota_reduced_quota_allows_reduction(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            limits = ChatLimits.objects.get(pk=1)
+            limits.workspace_conversation_bytes = 10
+            limits.workspace_conversation_files = 2
+            limits.workspace_account_bytes = 10
+            limits.workspace_account_files = 2
+            limits.save(update_fields=("workspace_conversation_bytes", "workspace_conversation_files",
+                                       "workspace_account_bytes", "workspace_account_files"))
+
+            candidate = workspace.prepare_candidate()
+            (candidate / "working" / "small.txt").write_text("x", encoding="utf-8")
+            workspace.commit_candidate(self.owner, candidate, "complete")
+            with self.assertRaises(WorkspaceQuotaExceeded):
+                workspace.write_file(self.owner, "working/large.txt", b"x" * 11)
+
+            limits.workspace_conversation_bytes = 1
+            limits.workspace_account_bytes = 1
+            limits.save(update_fields=("workspace_conversation_bytes", "workspace_account_bytes"))
+            candidate = workspace.prepare_candidate()
+            (candidate / "working" / "small.txt").unlink()
+            workspace.commit_candidate(self.owner, candidate, "complete")
+
+    def test_account_quota_counts_concurrent_workspaces(self):
+        second = Conversation.objects.create(owner=self.owner, title="Second")
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            first = provision_workspace(self.owner, self.conversation)
+            candidate = first.prepare_candidate()
+            (candidate / "working" / "first.txt").write_text("123", encoding="utf-8")
+            first.commit_candidate(self.owner, candidate, "complete")
+            limits = ChatLimits.objects.get(pk=1)
+            limits.workspace_account_bytes = 3
+            limits.save(update_fields=("workspace_account_bytes",))
+            second_workspace = provision_workspace(self.owner, second)
+            with self.assertRaises(WorkspaceQuotaExceeded):
+                second_workspace.write_file(self.owner, "working/second.txt", b"1234")
+
+    def test_confirmed_deletion_closes_admission_and_recovery_cleans_staging(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.prepare_candidate()
+            close_workspace_admission(self.owner, self.conversation)
+            recovered = recover_workspace(self.owner, self.conversation)
+            self.assertFalse(recovered.admission_open)
+            self.assertFalse(recovered.committed_root.exists())
+            with self.assertRaises(WorkspaceDeletionClosed):
+                begin_workspace_operation(self.owner, self.conversation)
+
+    def test_attachment_removal_and_cross_owner_admission(self):
+        prompt = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.USER,
+            content="Use attached file",
+        )
+        attachment = ChatInput.objects.create(
+            owner=self.owner,
+            message=prompt,
+            name="source.txt",
+            media_type="text/plain",
+            payload=b"source",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            self.assertEqual(workspace.read_file("input/source.txt"), b"source")
+            attachment.delete()
+            recover_workspace(self.owner, self.conversation)
+            with self.assertRaises(FileNotFoundError):
+                workspace.read_file("input/source.txt")
+
+            other = get_user_model().objects.create_user(
+                username="workspace-intruder",
+                password="synthetic-password",
+            )
+            with self.assertRaises(WorkspaceDeletionClosed):
+                begin_workspace_operation(other, self.conversation)

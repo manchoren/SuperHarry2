@@ -1,0 +1,396 @@
+"""Owner-scoped persistent storage for conversation workspaces."""
+
+import shutil
+import uuid
+from pathlib import Path
+
+from django.conf import settings
+from django.db import transaction
+
+from .models import (
+    ChatLimits,
+    ChatInput,
+    Conversation,
+    ConversationWorkspace,
+    ConversationWorkspaceInput,
+)
+
+
+class WorkspaceError(Exception):
+    status = 409
+
+
+class WorkspaceBusy(WorkspaceError):
+    pass
+
+
+class WorkspaceDeletionClosed(WorkspaceError):
+    pass
+
+
+class WorkspaceQuotaExceeded(WorkspaceError):
+    pass
+
+
+def workspace_storage_path(workspace):
+    root = getattr(settings, "CONVERSATION_WORKSPACE_ROOT", "") or ""
+    if root:
+        base = Path(root)
+    elif getattr(settings, "SKILL_SPOOL", ""):
+        base = Path(settings.SKILL_SPOOL) / "workspaces"
+    else:
+        raise OSError("Conversation workspace storage is not configured.")
+    return base / str(workspace.owner_id) / str(workspace.conversation_id)
+
+
+def provision_workspace(owner, conversation):
+    if conversation.owner_id != owner.pk:
+        raise WorkspaceDeletionClosed("The conversation workspace is not owned by this account.")
+    workspace, _ = ConversationWorkspace.objects.get_or_create(
+        conversation=conversation,
+        defaults={
+            "owner": owner,
+            "storage_key": f"{owner.pk}:{conversation.pk}",
+        },
+    )
+    if workspace.owner_id != owner.pk:
+        raise WorkspaceDeletionClosed("The conversation workspace is not owned by this account.")
+    base = workspace_storage_path(workspace)
+    (base / "committed").mkdir(parents=True, exist_ok=True)
+    for area in ("input", "working", "output"):
+        (base / "committed" / area).mkdir(parents=True, exist_ok=True)
+    sync_attached_inputs(workspace)
+    recover_workspace(owner, conversation)
+    return workspace
+
+
+def _regular_usage(root):
+    if not root.exists():
+        return 0, 0
+    files = [path for path in root.rglob("*") if path.is_file()]
+    return sum(path.stat().st_size for path in files), len(files)
+
+
+def _limits():
+    limits = ChatLimits.objects.get(pk=1)
+    return (
+        limits.workspace_conversation_bytes,
+        limits.workspace_conversation_files,
+        limits.workspace_account_bytes,
+        limits.workspace_account_files,
+    )
+
+
+def _account_usage(owner_id, excluding_workspace=None):
+    total_bytes = 0
+    total_files = 0
+    workspaces = ConversationWorkspace.objects.filter(owner_id=owner_id)
+    if excluding_workspace is not None:
+        workspaces = workspaces.exclude(pk=excluding_workspace.pk)
+    for workspace in workspaces:
+        total_bytes += workspace.byte_count
+        total_files += workspace.file_count
+    return total_bytes, total_files
+
+
+def enforce_workspace_quota(workspace, candidate_root):
+    candidate_bytes, candidate_files = _regular_usage(candidate_root)
+    conversation_bytes, conversation_files, account_bytes, account_files = _limits()
+    if candidate_bytes > conversation_bytes:
+        raise WorkspaceQuotaExceeded(
+            f"Conversation workspace exceeds the {conversation_bytes} byte limit."
+        )
+    if candidate_files > conversation_files:
+        raise WorkspaceQuotaExceeded(
+            f"Conversation workspace exceeds the {conversation_files} file limit."
+        )
+    other_bytes, other_files = _account_usage(workspace.owner_id, workspace)
+    if other_bytes + candidate_bytes > account_bytes:
+        raise WorkspaceQuotaExceeded(
+            f"Account workspace storage exceeds the {account_bytes} byte limit."
+        )
+    if other_files + candidate_files > account_files:
+        raise WorkspaceQuotaExceeded(
+            f"Account workspace storage exceeds the {account_files} file limit."
+        )
+    return candidate_bytes, candidate_files
+
+
+class WorkspaceOperation:
+    def __init__(self, workspace, operation_id):
+        self.workspace = workspace
+        self.operation_id = operation_id
+        self.finished = False
+
+    def finish(self):
+        if self.finished:
+            return
+        with transaction.atomic():
+            workspace = ConversationWorkspace.objects.select_for_update().get(pk=self.workspace.pk)
+            if workspace.active_operation == self.operation_id:
+                workspace.active_operation = ""
+                workspace.save(update_fields=("active_operation",))
+                if not workspace.admission_open or workspace.cleanup_pending:
+                    shutil.rmtree(workspace_storage_path(workspace), ignore_errors=True)
+                    workspace.cleanup_pending = False
+                    workspace.save(update_fields=("cleanup_pending",))
+        self.finished = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.finish()
+
+
+def begin_workspace_operation(owner, conversation):
+    workspace = ConversationWorkspace.objects.filter(
+        conversation=conversation,
+        owner=owner,
+    ).first()
+    if workspace is None:
+        raise WorkspaceDeletionClosed("Workspace admission is closed.")
+    operation_id = uuid.uuid4().hex
+    with transaction.atomic():
+        current = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+        if not current.admission_open:
+            raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
+        if current.active_operation:
+            raise WorkspaceBusy("A conversation workspace operation is already active.")
+        current.active_operation = operation_id
+        current.save(update_fields=("active_operation",))
+    return WorkspaceOperation(current, operation_id)
+
+
+def close_workspace_admission(owner, conversation):
+    workspace = ConversationWorkspace.objects.filter(
+        conversation=conversation,
+        owner=owner,
+    ).first()
+    if workspace is None:
+        return None
+    with transaction.atomic():
+        workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+        workspace.admission_open = False
+        workspace.cleanup_pending = True
+        workspace.save(update_fields=("admission_open", "cleanup_pending"))
+    base = workspace_storage_path(workspace)
+    for name in ("staging", "previous"):
+        path = base / name
+        if path.exists():
+            shutil.rmtree(path, ignore_errors=True)
+    if not workspace.active_operation:
+        shutil.rmtree(base, ignore_errors=True)
+        workspace.cleanup_pending = False
+        workspace.save(update_fields=("cleanup_pending",))
+    return workspace
+
+
+def recover_workspace(owner, conversation):
+    workspace = ConversationWorkspace.objects.filter(
+        conversation=conversation,
+        owner=owner,
+    ).first()
+    if workspace is None:
+        return provision_workspace(owner, conversation)
+    base = workspace_storage_path(workspace)
+    staging = base / "staging"
+    previous = base / "previous"
+    committed = base / "committed"
+    if not workspace.admission_open:
+        for path in (staging, previous):
+            if path.exists():
+                shutil.rmtree(path, ignore_errors=True)
+        if not workspace.active_operation:
+            shutil.rmtree(base, ignore_errors=True)
+            workspace.cleanup_pending = False
+            workspace.save(update_fields=("cleanup_pending",))
+        return workspace
+    if staging.exists():
+        shutil.rmtree(staging, ignore_errors=True)
+    if previous.exists():
+        if not committed.exists():
+            previous.rename(committed)
+        else:
+            shutil.rmtree(previous, ignore_errors=True)
+    committed.mkdir(parents=True, exist_ok=True)
+    for area in ("input", "working", "output"):
+        (committed / area).mkdir(parents=True, exist_ok=True)
+    byte_count, file_count = _regular_usage(committed)
+    workspace.byte_count = byte_count
+    workspace.file_count = file_count
+    workspace.save(update_fields=("byte_count", "file_count"))
+    sync_attached_inputs(workspace)
+    return workspace
+
+
+def prepare_workspace_candidate(workspace):
+    base = workspace_storage_path(workspace)
+    staging = base / "staging"
+    candidate = staging / uuid.uuid4().hex
+    if candidate.exists():
+        shutil.rmtree(candidate)
+    candidate.mkdir(parents=True)
+    committed = base / "committed"
+    if committed.exists():
+        shutil.copytree(committed, candidate, dirs_exist_ok=True)
+    for area in ("input", "working", "output"):
+        (candidate / area).mkdir(parents=True, exist_ok=True)
+    return candidate
+
+
+def commit_workspace_candidate(workspace, owner, candidate, outcome):
+    if workspace.owner_id != owner.pk or workspace.conversation.owner_id != owner.pk:
+        raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
+    if not workspace.admission_open:
+        raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
+    if outcome not in {"complete", "success"}:
+        shutil.rmtree(candidate, ignore_errors=True)
+        raise ValueError("The workspace change was rejected.")
+    byte_count, file_count = enforce_workspace_quota(workspace, candidate)
+    base = workspace_storage_path(workspace)
+    committed = base / "committed"
+    previous = base / "previous"
+    if previous.exists():
+        shutil.rmtree(previous)
+    if committed.exists():
+        committed.rename(previous)
+    try:
+        candidate.rename(committed)
+    except Exception:
+        if previous.exists():
+            if committed.exists():
+                shutil.rmtree(committed)
+            previous.rename(committed)
+        raise
+    if previous.exists():
+        shutil.rmtree(previous)
+    workspace.revision += 1
+    workspace.byte_count = byte_count
+    workspace.file_count = file_count
+    workspace.save(update_fields=("revision", "byte_count", "file_count"))
+    return workspace
+
+
+def commit_file_change(workspace, owner, relative_path, payload, outcome):
+    candidate = prepare_workspace_candidate(workspace)
+    target = candidate / relative_path
+    if target.parent.name == "" or target.resolve().is_relative_to((candidate / "input").resolve()):
+        raise PermissionError("The input area is read-only.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+    return commit_workspace_candidate(workspace, owner, candidate, outcome)
+
+
+def write_workspace_file(workspace, owner, relative_path, payload):
+    if relative_path.startswith("input/") or relative_path == "input":
+        raise PermissionError("The input area is read-only.")
+    candidate = prepare_workspace_candidate(workspace)
+    target = candidate / relative_path
+    try:
+        target.resolve().relative_to(candidate.resolve())
+    except ValueError:
+        raise PermissionError("Workspace paths must remain inside the workspace.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+    return commit_workspace_candidate(workspace, owner, candidate, "complete")
+
+
+def read_workspace_file(workspace, relative_path):
+    base = workspace_storage_path(workspace)
+    target = (base / "committed" / relative_path).resolve()
+    try:
+        target.relative_to((base / "committed").resolve())
+    except ValueError:
+        raise PermissionError("Workspace paths must remain inside the workspace.")
+    if not target.is_file():
+        raise FileNotFoundError(relative_path)
+    return target.read_bytes()
+
+
+def _collision_name(directory, name):
+    candidate = directory / name
+    if not candidate.exists():
+        return name
+    path = Path(name)
+    index = 2
+    while True:
+        if path.suffix:
+            alternate = f"{path.stem} ({index}){path.suffix}"
+        else:
+            alternate = f"{path.name} ({index})"
+        if not (directory / alternate).exists():
+            return alternate
+        index += 1
+
+
+def copy_workspace_input(workspace, owner, name, payload):
+    if workspace.owner_id != owner.pk:
+        raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
+    candidate = prepare_workspace_candidate(workspace)
+    input_root = candidate / "input"
+    input_root.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(name).name
+    if not safe_name or safe_name in {".", ".."}:
+        raise ValueError("The input filename is invalid.")
+    resolved_name = _collision_name(input_root, safe_name)
+    (input_root / resolved_name).write_bytes(payload)
+    commit_workspace_candidate(workspace, owner, candidate, "complete")
+    ConversationWorkspaceInput.objects.update_or_create(
+        workspace=workspace,
+        name=resolved_name,
+        defaults={"chat_input": None},
+    )
+    return resolved_name
+
+
+def sync_attached_inputs(workspace):
+    """Add saved attachments for the conversation; removals do not affect working copies."""
+    base = workspace_storage_path(workspace)
+    input_root = base / "committed" / "input"
+    input_root.mkdir(parents=True, exist_ok=True)
+    conversation = workspace.conversation
+    attachments = ChatInput.objects.filter(
+        owner=workspace.owner,
+        message__conversation=conversation,
+    ).exclude(name="")
+    active_attachment_ids = set(attachments.values_list("pk", flat=True))
+    keep_names = set(
+        ConversationWorkspaceInput.objects.filter(
+            workspace=workspace,
+            chat_input__isnull=True,
+        ).values_list("name", flat=True)
+    )
+    keep_names.update(
+        ConversationWorkspaceInput.objects.filter(
+            workspace=workspace,
+            chat_input_id__in=active_attachment_ids,
+        ).values_list("name", flat=True)
+    )
+    for path in input_root.rglob("*"):
+        if path.is_file() and path.name not in keep_names:
+            path.unlink(missing_ok=True)
+    for link in ConversationWorkspaceInput.objects.filter(
+        workspace=workspace,
+        chat_input__isnull=False,
+    ).exclude(chat_input_id__in=active_attachment_ids):
+        (input_root / link.name).unlink(missing_ok=True)
+        link.delete()
+    for attachment in attachments:
+        existing = ConversationWorkspaceInput.objects.filter(
+            workspace=workspace,
+            chat_input=attachment,
+        ).first()
+        if existing is not None:
+            target = input_root / existing.name
+            if not target.exists():
+                target.write_bytes(bytes(attachment.payload))
+            continue
+        safe_name = Path(attachment.name).name
+        resolved_name = _collision_name(input_root, safe_name)
+        (input_root / resolved_name).write_bytes(bytes(attachment.payload))
+        ConversationWorkspaceInput.objects.update_or_create(
+            workspace=workspace,
+            chat_input=attachment,
+            defaults={"name": resolved_name},
+        )
