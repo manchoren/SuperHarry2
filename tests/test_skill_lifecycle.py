@@ -4,7 +4,14 @@ from tempfile import TemporaryDirectory
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from superharry.models import SkillPreparation, SkillRun, VmSkill
+from superharry.models import (
+    ChatInput,
+    Conversation,
+    Message,
+    SkillPreparation,
+    SkillRun,
+    VmSkill,
+)
 from superharry.models import SkillOutbox
 from superharry.skill_lifecycle import (
     LifecycleError,
@@ -13,11 +20,66 @@ from superharry.skill_lifecycle import (
     preparation_status,
     request_execution,
     request_preparation,
+    retry_execution,
     update_definition,
 )
 
 
 class SkillLifecycleStatusTests(TestCase):
+    def test_retry_execution_preserves_selection_revalidates_access_and_deduplicates(self):
+        owner = get_user_model().objects.create_user(username="retry-owner")
+        other = get_user_model().objects.create_user(username="retry-other")
+        conversation = Conversation.objects.create(owner=owner, title="Retry")
+        prompt = Message.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Convert this PDF",
+        )
+        reply = Message.objects.create(
+            conversation=conversation,
+            prompt=prompt,
+            role="assistant",
+            content="Running",
+            complete=False,
+        )
+        selected = ChatInput.objects.create(
+            owner=owner,
+            message=prompt,
+            name="document.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-synthetic",
+        )
+        original = SkillRun.objects.create(
+            owner=owner,
+            reply=reply,
+            skill_name="convert",
+            repository_skill=True,
+            execution_payload={
+                "runtime": "office-converter",
+                "operation": "run",
+                "input": '{"operation":"pdf-to-docx","parameters":{"dpi":150}}',
+            },
+            selected_input_ids=[selected.pk],
+            lifecycle_uncertain=True,
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            replacement = retry_execution(original, owner)
+            repeated = retry_execution(original, owner)
+
+            self.assertEqual(replacement.pk, repeated.pk)
+            self.assertEqual(replacement.reply_id, reply.pk)
+            self.assertEqual(replacement.execution_payload["input"], original.execution_payload["input"])
+            payload = SkillOutbox.objects.get(job_id=replacement.job_id).payload
+            self.assertEqual(payload["input_files"][0]["id"], selected.pk)
+            self.assertEqual(payload["input_files"][0]["name"], "document.pdf")
+
+            original.owner = other
+            original.save(update_fields=("owner",))
+            with self.assertRaises(LifecycleError) as denied:
+                retry_execution(original, owner)
+            self.assertEqual(denied.exception.status, 404)
+
     def test_definition_change_invalidates_a_completed_preparation(self):
         owner = get_user_model().objects.create_user(username="owner")
         skill = VmSkill.objects.create(

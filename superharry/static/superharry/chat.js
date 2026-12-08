@@ -914,14 +914,18 @@ function setupSkillArtifacts(container) {
         if (artifact.partial) row.append(document.createTextNode(" (partial result)"));
         container.append(row);
       });
-      if ((value.status === "failed" || value.status === "timeout") &&
+      if ((value.status === "failed" || value.status === "timeout" || value.uncertain) &&
           !container.closest("article")?.querySelector(".skill-failure")) {
         const notice = document.createElement("div");
         notice.className = "sh-notice sh-notice-error skill-failure";
         notice.setAttribute("role", "status");
         notice.setAttribute("aria-live", "polite");
         const label = document.createElement("strong");
-        label.textContent = value.status === "timeout" ? `Skill timed out: ${value.skill_name}` : `Skill failed: ${value.skill_name}`;
+        label.textContent = value.uncertain
+          ? `Skill outcome uncertain: ${value.skill_name}`
+          : value.status === "timeout"
+            ? `Skill timed out: ${value.skill_name}`
+            : `Skill failed: ${value.skill_name}`;
         notice.append(label);
         const reason = value.message || value.reason;
         if (reason) {
@@ -933,6 +937,26 @@ function setupSkillArtifacts(container) {
           link.href = value.result_url;
           link.textContent = "View recorded result";
           notice.append(link);
+        }
+        if (value.uncertain && value.retry_url) {
+          const retryForm = document.createElement("form");
+          retryForm.method = "post";
+          retryForm.action = value.retry_url;
+          retryForm.className = "chat-skill-retry";
+          const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]');
+          if (csrf) {
+            const csrfInput = document.createElement("input");
+            csrfInput.type = "hidden";
+            csrfInput.name = "csrfmiddlewaretoken";
+            csrfInput.value = csrf.value;
+            retryForm.append(csrfInput);
+          }
+          const button = document.createElement("button");
+          button.type = "submit";
+          button.className = "sh-button sh-button-secondary";
+          button.textContent = "Retry";
+          retryForm.append(button);
+          notice.append(document.createTextNode(" "), retryForm);
         }
         container.before(notice);
       }

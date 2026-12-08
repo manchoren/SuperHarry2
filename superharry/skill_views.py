@@ -38,9 +38,11 @@ from .skill_lifecycle import (
     delivery_state,
     delete_definition,
     execution_outcome,
+    execution_uncertain,
     preparation_status,
     request_preparation,
     request_execution,
+    retry_execution,
     run_status,
     run_is_current,
     update_definition,
@@ -923,6 +925,18 @@ def publish_browser_answer(job, outcome):
 
 @never_cache
 @login_required
+@require_POST
+def retry_run(request, job_id):
+    run = get_object_or_404(SkillRun, job_id=job_id, owner=request.user)
+    try:
+        replacement = retry_execution(run, request.user)
+    except LifecycleError as error:
+        return HttpResponse(str(error), status=error.status)
+    return redirect("skill-run-detail", job_id=replacement.job_id)
+
+
+@never_cache
+@login_required
 @require_safe
 def run_detail(request, job_id):
     job = get_object_or_404(SkillRun, job_id=job_id, owner=request.user)
@@ -994,6 +1008,9 @@ def artifact_status(request, job_id):
     return JsonResponse({
         "pending": pending or not job.artifacts_imported,
         "status": status,
+        "uncertain": execution_uncertain(job, directory),
+        "retry_url": reverse("skill-run-retry", args=(job.job_id,))
+        if execution_uncertain(job, directory) else None,
         "reason": outcome.get("reason") if outcome else None,
         "message": outcome.get("message") if outcome else None,
         "skill_name": job.skill_name,

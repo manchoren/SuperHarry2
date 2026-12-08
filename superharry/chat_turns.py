@@ -722,7 +722,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     identifier = uuid4()
                                     with transaction.atomic():
                                         job = SkillRun.objects.create(owner=submission.owner, reply=reply, skill_name="csv-summary", repository_skill=True,
-                                                                      job_id=identifier)
+                                                                      job_id=identifier,
+                                                                      execution_payload={key: value for key, value in payload.items() if key != "input_files"},
+                                                                      selected_input_ids=[selected.pk] if isinstance(selected, ChatInput) else [],
+                                                                      selected_artifact_ids=[selected.pk] if isinstance(selected, SkillArtifact) else [])
                                         SkillOutbox.objects.create(job_id=identifier, requested_by=submission.owner, execution=job, payload=payload)
                                         transaction.on_commit(lambda: dispatch_one(identifier))
                                         if scheduled:
@@ -761,6 +764,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                                 submission.owner,
                                                 args["input"],
                                                 selected_files=selected_files,
+                                                selected_input_ids=input_ids,
                                             )
                                             job.reply = reply
                                             job.save(update_fields=("reply",))
@@ -989,6 +993,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     with transaction.atomic():
                                         job = SkillRun.objects.create(owner=submission.owner, reply=reply, skill_name=args["name"], repository_skill=True,
                                             job_id=identifier, execution_payload=execution_payload,
+                                            selected_input_ids=input_ids,
                                             selected_artifact_ids=[item.pk for item in selected_files if isinstance(item, SkillArtifact)])
                                         SkillOutbox.objects.create(job_id=identifier, requested_by=submission.owner, execution=job, payload=payload,
                                                                    state="awaiting_consent" if browser_task else "pending")

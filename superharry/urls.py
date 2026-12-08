@@ -34,6 +34,7 @@ urlpatterns = [
     path("skills/<slug:name>/prepare/", skill_views.prepare, name="skill-prepare"),
     path("skills/<slug:name>/run/", skill_views.run, name="skill-run"),
     path("skill-runs/<uuid:job_id>/", skill_views.run_detail, name="skill-run-detail"),
+    path("skill-runs/<uuid:job_id>/retry/", skill_views.retry_run, name="skill-run-retry"),
     path("skill-runs/<uuid:job_id>/browser-decision/", skill_views.browser_task_decision, name="browser-task-decision"),
     path("skill-runs/<uuid:job_id>/browser-view/", skill_views.browser_view, name="browser-session-view"),
     path("skill-runs/<uuid:job_id>/browser-handoff/bridge/", skill_views.browser_handoff_bridge, name="browser-handoff-bridge"),
