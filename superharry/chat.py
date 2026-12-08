@@ -187,8 +187,8 @@ def available_chat_skills():
             if name not in names and (allowed == [] or runnable):
                 item = {"name": name, "purpose": definition["purpose"], "usage": definition["instructions"][:4000], "origin": "repository"}
                 if name == "convert":
-                    from .skill_jobs import spool
-                    item["worker_available"] = spool() is not None
+                    from .skill_jobs import spool, worker_available
+                    item["worker_available"] = worker_available(spool())
                 available.append(item)
         except (OSError, UnicodeError, ValueError):
             continue

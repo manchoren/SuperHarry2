@@ -207,9 +207,10 @@ def _queued_run_status(reply, owner, text):
         run = SkillRun.objects.filter(reply=reply, owner=owner).order_by("-pk").first()
     if run is None:
         return None
+    from .skill_lifecycle import run_status
     return {
         "job_id": str(run.job_id),
-        "status": "queued",
+        "status": run_status(run),
         "skill_name": run.skill_name,
         "result_url": reverse("skill-run-detail", args=(run.job_id,)),
         "status_url": reverse("skill-artifact-status", args=(run.job_id,)),

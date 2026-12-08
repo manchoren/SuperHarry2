@@ -4,6 +4,9 @@
 {% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'superharry/browser-session.css' %}">{% endblock %}
 {% block skill_content %}{% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
   <header class="sh-heading"><h1>Skill result: {{ job.skill_name }}</h1><span class="sh-status">{{ delivery }}</span></header>
+  {% if not outcome and run_status == "offline" %}
+    <p class="sh-notice sh-notice-error" role="status">Worker offline. This run remains queued and will start automatically when the worker recovers.</p>
+  {% endif %}
   {% if browser_consent_pending %}
     <section class="skill-panel" aria-labelledby="browser-consent-title">
       <h2 id="browser-consent-title">Approve public page reading?</h2>

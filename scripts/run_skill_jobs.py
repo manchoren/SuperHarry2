@@ -202,10 +202,31 @@ def cleanup_browser_handoff_bridge(identifier, request):
 def process_queue(spool, runtime_check=None, *, image=None, browser_image="superharry-skill-browser-worker:local",
                   converter_image="superharry-skill-converter-worker:local", package_handler=None,
                   public_resources=DEFAULT_PUBLIC_RESOURCES, mediator=None):
-    while _process_queue_once(spool, runtime_check=runtime_check, image=image, package_handler=package_handler,
-                              browser_image=browser_image, converter_image=converter_image,
-                              public_resources=public_resources, mediator=mediator):
-        pass
+    heartbeat = spool / ".skill-worker-heartbeat"
+    stopped = threading.Event()
+
+    def heartbeat_loop():
+        while not stopped.is_set():
+            try:
+                heartbeat.touch()
+            except OSError:
+                pass
+            stopped.wait(1)
+
+    heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
+    heartbeat_thread.start()
+    try:
+        try:
+            heartbeat.touch()
+        except OSError:
+            pass
+        while _process_queue_once(spool, runtime_check=runtime_check, image=image, package_handler=package_handler,
+                                  browser_image=browser_image, converter_image=converter_image,
+                                  public_resources=public_resources, mediator=mediator):
+            pass
+    finally:
+        stopped.set()
+        heartbeat_thread.join(timeout=2)
 
 
 def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image="superharry-skill-browser-worker:local",
@@ -884,8 +905,13 @@ def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=N
               converter_image="superharry-skill-converter-worker:local"):
     validate_runtime()
     with lock_spool(spool):
+        heartbeat = spool / ".skill-worker-heartbeat"
         recover_interrupted(spool)
         while True:
+            try:
+                heartbeat.touch()
+            except OSError:
+                pass
             process_queue(spool, runtime_check=validate_runtime, public_resources=public_resources, image=image,
                           browser_image=browser_image, converter_image=converter_image)
             if once:

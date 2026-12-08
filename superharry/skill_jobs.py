@@ -3,6 +3,7 @@ import hashlib
 import base64
 import json
 import re
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -20,10 +21,24 @@ from .models import ArtifactDelivery, ArtifactGroup, SkillArtifact, SkillOutbox,
 
 MAX_JOB_BYTES = 8 * 1024 * 1024
 MAX_RESULT_BYTES = 100 * 1024
+WORKER_HEARTBEAT_MAX_AGE_SECONDS = 15
 
 
 def spool():
     return Path(settings.SKILL_SPOOL) if settings.SKILL_SPOOL else None
+
+
+def worker_available(directory=None):
+    if directory is None:
+        directory = spool()
+    if directory is None:
+        return False
+    try:
+        heartbeat = directory / ".skill-worker-heartbeat"
+        age = time.time() - heartbeat.stat().st_mtime
+        return -5 <= age <= WORKER_HEARTBEAT_MAX_AGE_SECONDS
+    except OSError:
+        return False
 
 
 def pending_network_requests(directory, job_id):

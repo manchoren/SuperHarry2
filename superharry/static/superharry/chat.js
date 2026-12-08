@@ -885,6 +885,7 @@ function setupSkillArtifacts(container) {
       status.dataset.state = value.status || "queued";
       const statusLabels = {
         queued: "Queued",
+        offline: "Worker offline",
         running: "Running",
         complete: "Completed",
         failed: "Failed",

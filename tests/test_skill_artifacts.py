@@ -85,6 +85,7 @@ class SkillArtifactTests(TestCase):
         self.assertEqual(payload["status"], "queued")
 
         (Path(self.folder.name) / f"{self.run.job_id}.skill-running").write_text("{}")
+        (Path(self.folder.name) / ".skill-worker-heartbeat").write_text("alive", encoding="ascii")
         payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
         self.assertTrue(payload["pending"])
         self.assertEqual(payload["status"], "running")
@@ -101,6 +102,21 @@ class SkillArtifactTests(TestCase):
         payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
         self.assertFalse(payload["pending"])
         self.assertEqual(payload["status"], "failed")
+
+    def test_accepted_job_is_offline_when_worker_has_no_fresh_heartbeat(self):
+        root = Path(self.folder.name)
+        (root / f"{self.run.job_id}.skill-input").write_text(
+            json.dumps({"operation": "pdf_to_docx"}),
+            encoding="utf-8",
+        )
+
+        payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
+        self.assertTrue(payload["pending"])
+        self.assertEqual(payload["status"], "offline")
+
+        detail = self.client.get(f"/skill-runs/{self.run.job_id}/")
+        self.assertContains(detail, "Worker offline")
+        self.assertContains(detail, "remains queued")
 
     def test_imports_results_once_and_enforces_owner(self):
         self.write_result("complete")

@@ -1,8 +1,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 
 from superharry.models import (
     ChatInput,
@@ -21,8 +22,10 @@ from superharry.skill_lifecycle import (
     request_execution,
     request_preparation,
     retry_execution,
+    run_status,
     update_definition,
 )
+from superharry.skill_jobs import dispatch_one
 
 
 class SkillLifecycleStatusTests(TestCase):
@@ -79,6 +82,71 @@ class SkillLifecycleStatusTests(TestCase):
             with self.assertRaises(LifecycleError) as denied:
                 retry_execution(original, owner)
             self.assertEqual(denied.exception.status, 404)
+
+    def test_worker_availability_uses_a_fresh_heartbeat_independently_of_spool_configuration(self):
+        from superharry.skill_jobs import worker_available
+
+        with TemporaryDirectory() as directory:
+            spool = Path(directory)
+            self.assertFalse(worker_available(spool))
+
+            heartbeat = spool / ".skill-worker-heartbeat"
+            heartbeat.write_text("alive", encoding="ascii")
+            self.assertTrue(worker_available(spool))
+
+            stale = time.time() - 60
+            heartbeat.touch()
+            import os
+            os.utime(heartbeat, (stale, stale))
+            self.assertFalse(worker_available(spool))
+
+    def test_pending_run_is_offline_when_worker_heartbeat_is_stale(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="convert",
+            repository_skill=True,
+        )
+        SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=owner,
+            execution=run,
+            payload={"operation": "pdf_to_docx"},
+        )
+
+        with TemporaryDirectory() as directory:
+            spool = Path(directory)
+            self.assertEqual(run_status(run, spool), "offline")
+
+ 
+class SkillLifecycleRecoveryTests(TransactionTestCase):
+    def test_stopped_worker_preserves_input_and_restored_worker_recovers_original_run(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="convert",
+            repository_skill=True,
+        )
+        outbox = SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=owner,
+            execution=run,
+            payload={"operation": "pdf_to_docx", "input": "synthetic.pdf"},
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            spool = Path(directory)
+            self.assertTrue(dispatch_one(run.job_id))
+            self.assertFalse(SkillOutbox.objects.filter(pk=outbox.pk).exists())
+            self.assertTrue((spool / f"{run.job_id}.skill-input").is_file())
+            self.assertEqual(run_status(run, spool), "offline")
+
+            (spool / ".skill-worker-heartbeat").write_text("alive", encoding="ascii")
+            (spool / f"{run.job_id}.skill-result").write_text(
+                '{"status":"complete","output":"converted","generation":0}',
+                encoding="utf-8",
+            )
+            self.assertEqual(run_status(run, spool), "complete")
 
     def test_definition_change_invalidates_a_completed_preparation(self):
         owner = get_user_model().objects.create_user(username="owner")
