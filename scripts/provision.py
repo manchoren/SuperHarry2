@@ -221,6 +221,9 @@ def provision(directory, env_file, ollama_model=None):
         time.sleep(2)
     else:
         raise RuntimeError("Django did not finish provisioning.")
+    if env.get("SKILL_SPOOL_DIRECTORY"):
+        from scripts.deploy import integrate_windows_skill_worker
+        integrate_windows_skill_worker(env)
     statuses = ", ".join(f"{name}={value}" for name, value in values["provisioning"].items())
     local_route = values.get("localRoute") or "unavailable"
     print(f"Provider configuration: {statuses}; canonical route verified: {values['verified']}; Ollama={local_route}")
