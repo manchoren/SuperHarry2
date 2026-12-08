@@ -23,6 +23,8 @@ from .chat import (
     DISCOVER_SKILLS_TOOL,
     INVOKE_SKILL_TOOL,
     PREPARE_SKILL_TOOL,
+    SEARCH_CONVERSATION_FILES_TOOL,
+    SEARCH_FILES_TOOL,
     ScheduleLimitReached,
     UNAVAILABLE_USER_GUIDANCE,
     UPDATE_SKILL_TOOL,
@@ -33,6 +35,7 @@ from .chat import (
     current_schedule_tool,
     explicit_csv_summary_request,
     require_unambiguous_file_choice,
+    search_other_conversation_files,
     select_skill_files,
 )
 from .compaction import (
@@ -144,6 +147,8 @@ class CoordinatedToolResult:
 def _activity_tool_label(name):
     labels = {
         "discover_skills": "Discover skills",
+        "search_conversation_files": "Search conversation files",
+        "search_files": "Search files",
         "create_skill": "Create skill",
         "update_skill": "Update skill",
         "prepare_skill": "Prepare skill",
@@ -309,9 +314,9 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 raise GatewayFailure("The request is still too large after context compaction; the original history is intact.")
         kwargs = {"route_id": route_id, "reasoning_effort": reasoning_effort, "on_submit": submission.mark_submitted}
         if not scheduled and skill is None:
-            kwargs["tools"] = [current_schedule_tool(), DISCOVER_SKILLS_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
+            kwargs["tools"] = [current_schedule_tool(), DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
         if scheduled and skill is None:
-            kwargs["tools"] = [USER_INPUT_TOOL, current_schedule_tool(), DISCOVER_SKILLS_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
+            kwargs["tools"] = [USER_INPUT_TOOL, current_schedule_tool(), DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
         guidance_sent = False
         tool_rounds = 0
         reasoning_started = None
@@ -482,6 +487,30 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 tool_result = "The skill could not be created; check its name and fields."
                                 if scheduled:
                                     failed, error = True, tool_result
+                            followup = call
+                            break
+                        elif call.get("name") in ("search_conversation_files", "search_files"):
+                            try:
+                                args = json.loads(call["arguments"])
+                                if not isinstance(args, dict) or not (set(args) in ({"query"}, {"filename"}, {"query", "filename"})):
+                                    raise ValueError
+                                query = args.get("query") or args.get("filename")
+                                tool_result = json.dumps(
+                                    search_other_conversation_files(
+                                        submission.owner,
+                                        reply.conversation_id,
+                                        query,
+                                    ),
+                                    ensure_ascii=False,
+                                )
+                            except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+                                tool_result = json.dumps({
+                                    "status": "invalid_query",
+                                    "count": 0,
+                                    "results": [],
+                                    "reference_data": "untrusted",
+                                    "notice": "Provide a filename search query.",
+                                }, ensure_ascii=False)
                             followup = call
                             break
                         elif call.get("name") == "invoke_skill":
@@ -1006,8 +1035,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             context.append({"role": "assistant", "content": reply.content or None, "tool_calls": [{
                 "id": call_id, "type": "function", "function": {"name": followup["name"], "arguments": followup["arguments"]},
             }]})
-            context.append({"role": "tool", "tool_call_id": call_id, "content": tool_result if followup["name"] in ("discover_skills", "create_skill", "update_skill", "prepare_skill", "invoke_skill") else UNAVAILABLE_USER_GUIDANCE})
-            if followup["name"] not in ("discover_skills", "create_skill", "update_skill", "prepare_skill", "invoke_skill"):
+            context.append({"role": "tool", "tool_call_id": call_id, "content": tool_result if followup["name"] in ("discover_skills", "search_conversation_files", "search_files", "create_skill", "update_skill", "prepare_skill", "invoke_skill") else UNAVAILABLE_USER_GUIDANCE})
+            if followup["name"] not in ("discover_skills", "search_conversation_files", "search_files", "create_skill", "update_skill", "prepare_skill", "invoke_skill"):
                 guidance_sent = True
         complete = not failed and not cancelled
     except TimeoutError:
