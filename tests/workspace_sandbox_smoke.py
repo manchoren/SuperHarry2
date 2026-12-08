@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from uuid import uuid4
 
 from scripts.workspace_sandbox import run_workspace_command, workspace_container_name
 
@@ -12,6 +13,9 @@ test_jobs = []
 
 
 def run(candidate, command, timeout=10, cancelled=None, job_id=None):
+    if job_id is None:
+        job_id = uuid4()
+    test_jobs.append(job_id)
     result = run_workspace_command(
         candidate,
         command,
@@ -19,8 +23,6 @@ def run(candidate, command, timeout=10, cancelled=None, job_id=None):
         cancelled=cancelled,
         job_id=job_id,
     )
-    if job_id is not None:
-        test_jobs.append(job_id)
     return result
 
 

@@ -339,12 +339,19 @@ def commit_workspace_candidate(workspace, owner, candidate, outcome):
                 shutil.rmtree(committed)
             previous.rename(committed)
         raise
+    try:
+        workspace.revision += 1
+        workspace.byte_count = byte_count
+        workspace.file_count = file_count
+        workspace.save(update_fields=("revision", "byte_count", "file_count"))
+    except Exception:
+        if committed.exists():
+            shutil.rmtree(committed)
+        if previous.exists():
+            previous.rename(committed)
+        raise
     if previous.exists():
         shutil.rmtree(previous)
-    workspace.revision += 1
-    workspace.byte_count = byte_count
-    workspace.file_count = file_count
-    workspace.save(update_fields=("revision", "byte_count", "file_count"))
     return workspace
 
 

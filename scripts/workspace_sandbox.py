@@ -115,7 +115,7 @@ def run_workspace_command(candidate, command, timeout=30, cancelled=None,
         watcher = threading.Thread(target=watch_cancellation, daemon=True)
         watcher.start()
         try:
-            stdout, _ = process.communicate(timeout=timeout)
+            stdout, _ = process.communicate(timeout=timeout + 2)
         except subprocess.TimeoutExpired:
             process.kill()
             process.communicate(timeout=5)

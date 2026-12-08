@@ -594,7 +594,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 timeout = args.get("timeout", 30)
                                 if (type(timeout) is not int or not 1 <= timeout <= 150):
                                     raise ValueError
-                                if workspace_turn_budget_seconds <= 0:
+                                if workspace_turn_budget_seconds < 1:
                                     tool_result = json.dumps({
                                         "status": "failed",
                                         "reason": "turn_budget_exhausted",
@@ -608,7 +608,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     }, ensure_ascii=False)
                                     followup = call
                                     break
-                                timeout = min(timeout, max(1, int(workspace_turn_budget_seconds)))
+                                timeout = min(timeout, workspace_turn_budget_seconds)
                                 from .conversation_workspaces import (
                                     WorkspaceBusy,
                                     WorkspaceDeletionClosed,
