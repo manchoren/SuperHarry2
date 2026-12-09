@@ -1903,6 +1903,10 @@ def execute_coordinated_turn(
                             yield {"reasoning": reasoning}
                         continue
                     if "tool_call" in event:
+                        if not cancellation_check():
+                            cancelled = True
+                            complete = False
+                            break
                         if tool_handler is None:
                             raise ValueError("The requested tool is unavailable.")
                         call = event["tool_call"]
@@ -2012,9 +2016,13 @@ def execute_coordinated_turn(
     finally:
         with transaction.atomic():
             if not _submission_can_continue(submission):
-                cancelled = True
-                complete = False
-                outcome = ChatTurnOutcome("cancelled")
+                if complete:
+                    cancelled = False
+                    outcome = ChatTurnOutcome("complete")
+                else:
+                    cancelled = True
+                    complete = False
+                    outcome = ChatTurnOutcome("cancelled")
             persisted_reply = Message.objects.select_for_update().filter(
                 pk=reply.pk
             ).first()
@@ -2037,7 +2045,7 @@ def execute_coordinated_turn(
                             )
                             finalized_activity.append({**row, "state": "complete", "duration_ms": duration_ms})
                         else:
-                            finalized_activity.append({**row, "state": "interrupted"})
+                            finalized_activity.append({**row, "state": "cancelled" if cancelled else "interrupted"})
                         activity_changed = True
                     else:
                         finalized_activity.append(row)

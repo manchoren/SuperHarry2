@@ -187,6 +187,8 @@ pre { overflow-x: auto; }
 .context-doughnut::before { content: ""; width: 1rem; height: 1rem; border-radius: 50%; background: conic-gradient(var(--accent) var(--context-used, 0%), var(--border, #cbd5e1) 0); }
 .selected-skill-label { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
 .message-header { display: flex; align-items: center; gap: .55rem; min-height: 2rem; margin-bottom: .55rem; }
+.sh-attempt-cancelled { display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: auto; color: var(--muted); font-size: .875rem; font-weight: 650; }
+.sh-attempt-cancelled .sh-icon { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; }
 .assistant-activity { display: grid; gap: .35rem; margin: 0 0 .55rem; max-width: 100%; color: var(--text); font-size: .8125rem; }
 .assistant-activity-group, .assistant-activity-notices, .assistant-activity-reasoning { width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface-soft); }
 .assistant-activity-group summary, .assistant-activity-notices summary, .assistant-activity-reasoning { display: flex; align-items: center; gap: .45rem; min-height: 2.25rem; padding: .35rem .65rem; color: var(--text); }

@@ -22,7 +22,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from .gateway import GatewayFailure, available_route_catalog, available_routes
 from .gateway_worker import read_gateway_stream
@@ -689,6 +689,11 @@ def page(request, conversation_id=None):
         from .skill_lifecycle import execution_outcome, execution_uncertain
         for message in history:
             message.activity_groups = saved_activity_groups(message.activity)
+            message.cancelled_attempt = (
+                message.role == Message.Role.ASSISTANT
+                and hasattr(message, "chatsubmission")
+                and message.chatsubmission.cancel_requested_at is not None
+            )
             failures = []
             if message.role == "assistant":
                 for run in message.skill_runs.all():
@@ -781,6 +786,12 @@ def page(request, conversation_id=None):
     reasoning_options = selected_option.get("efforts", [])
     route_id = conversation_route_id(model_selection)
     context = context_state(conversation, model_selection, route_id, route_catalog, limits)
+    active_submission = ChatSubmission.objects.filter(owner=request.user, active=True).select_related("reply").first()
+    active_submission_for_conversation = (
+        active_submission
+        if conversation is None or (active_submission and active_submission.reply and active_submission.reply.conversation_id == conversation.pk)
+        else None
+    )
     return render(request, "chat.html", {
         "conversations": conversations,
         "conversation": conversation,
@@ -802,6 +813,17 @@ def page(request, conversation_id=None):
         "available_skills": available_skills,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
+        "active_submission_key": active_submission_for_conversation.key if active_submission_for_conversation else None,
+        "active_submission_cancelling": (
+            active_submission_for_conversation.cancel_requested_at is not None
+            if active_submission_for_conversation
+            else False
+        ),
+        "active_submission_cancel_url": (
+            reverse("chat-submission-cancel", args=(active_submission_for_conversation.key,))
+            if active_submission_for_conversation
+            else None
+        ),
         "schedules": Schedule.objects.filter(owner=request.user, conversation=conversation).annotate(
             running=Exists(ScheduleOccurrence.objects.filter(schedule_id=OuterRef("pk"), status__in=("claimed", "running")))
         ) if conversation else (),
@@ -957,6 +979,53 @@ def conversation_status(request):
 
 @never_cache
 @login_required
+@require_http_methods(["GET", "POST"])
+def cancel_submission(request, submission_key):
+    submission = get_object_or_404(
+        ChatSubmission.objects.select_related("reply", "reply__conversation"),
+        key=submission_key,
+        owner=request.user,
+    )
+    reply = submission.reply
+    if request.method == "GET":
+        if reply is not None and reply.complete:
+            if submission.active:
+                submission.active = False
+                submission.save(update_fields=("active",))
+            return JsonResponse({"status": "complete"})
+        if not submission.active:
+            if submission.cancel_requested_at:
+                return JsonResponse({"status": "cancelled"})
+            return JsonResponse({"status": "failed"})
+        return JsonResponse({"status": "cancelling"})
+
+    with transaction.atomic():
+        submission = ChatSubmission.objects.select_for_update().select_related("reply", "reply__conversation").get(pk=submission.pk)
+        reply = submission.reply
+
+        if reply is not None and reply.complete:
+            if submission.active:
+                submission.active = False
+                submission.save(update_fields=("active",))
+            return JsonResponse({"status": "complete"})
+        if submission.active is False:
+            status = "cancelled" if submission.cancel_requested_at else ("complete" if reply and reply.complete else "failed")
+            return JsonResponse({"status": status})
+
+        if submission.cancel_requested_at is None:
+            submission.cancel_requested_at = timezone.now()
+            submission.save(update_fields=("cancel_requested_at",))
+
+        if reply is not None:
+            close_workspace_admission(request.user, reply.conversation)
+            from .skill_lifecycle import cancel_reply_runs
+            cancel_reply_runs(reply)
+
+    return JsonResponse({"status": "cancelling"})
+
+
+@never_cache
+@login_required
 @require_POST
 def mark_conversation_seen(request, conversation_id):
     conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
@@ -1085,6 +1154,9 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
                 yield None
             elif isinstance(event, ChatTurnOutcome):
                 audit = ChatProcessingAudit.objects.filter(submission=submission).order_by("-created_at", "-pk").first()
+                if event.status == "cancelled":
+                    yield json.dumps({"cancelled": True}) + "\n"
+                    continue
                 if event.status in ("failed", "interrupted", "cancelled", "timeout"):
                     yield json.dumps({
                         "error": audit.explanation if audit and audit.explanation else event.error,

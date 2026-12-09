@@ -11,7 +11,7 @@ from superharry.chat_turns import (
     execute_coordinated_turn,
 )
 from superharry.gateway import GatewayFailure
-from superharry.models import ChatSubmission, Conversation, Message, VmSkill
+from superharry.models import ChatSubmission, Conversation, Message, SkillRun, VmSkill
 
 
 class CoordinatedTurnTests(TestCase):
@@ -448,6 +448,57 @@ class CoordinatedTurnTests(TestCase):
         self.submission.reply.conversation.delete()
 
         execution.close()
+
+    def test_repeated_reply_run_cancellation_does_not_raise_lifecycle_generation(self):
+        run = SkillRun.objects.create(
+            owner=self.submission.owner,
+            reply=self.submission.reply,
+            skill_name="demo",
+            lifecycle="cancelled",
+            lifecycle_generation=3,
+        )
+        from superharry.skill_lifecycle import cancel_reply_runs
+
+        cancel_reply_runs(self.submission.reply)
+        cancel_reply_runs(self.submission.reply)
+
+        run.refresh_from_db()
+        self.assertEqual(run.lifecycle_generation, 3)
+
+    def test_cancellation_before_tool_dispatch_prevents_handler_and_reports_cancelled(self):
+        called = False
+
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": '{"name":"demo","input":"must not run"}',
+                }
+            }
+
+        def tool_handler(call):
+            nonlocal called
+            called = True
+            return CoordinatedToolResult("continue", "unexpected")
+
+        execution = execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Cancel before tool"}],
+            gateway=gateway,
+            tool_handler=tool_handler,
+        )
+        next(execution)
+        self.submission.cancel_requested_at = timezone.now()
+        self.submission.save(update_fields=("cancel_requested_at",))
+
+        outcomes = list(execution)
+        self.assertFalse(called)
+        self.assertIn(ChatTurnOutcome("cancelled"), outcomes)
+        self.submission.refresh_from_db()
+        self.assertIsNotNone(self.submission.cancellation_confirmed_at)
 
     def test_cancellation_is_an_observable_final_outcome(self):
         execution = execute_coordinated_turn(

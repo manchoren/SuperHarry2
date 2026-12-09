@@ -20,6 +20,7 @@
     <symbol id="icon-audit" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 10h6m-6 5h6"/></symbol>
     <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="icon-send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8-3-8Zm3 8h15"/></symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="icon-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5-2 3 3 0 0 0-4 4 3 3 0 0 0 0 5 3 3 0 0 0 1 5 3 3 0 0 0 5 3h3Zm0 0a3 3 0 0 1 5-2 3 3 0 0 1 4 4 3 3 0 0 1 0 5 3 3 0 0 1-1 5 3 3 0 0 1-5 3h-3ZM8 7v3m0 4v3m8-10v3m0 4v3M8 12h4m4 0h-4"/></symbol>
   </svg>
 
@@ -85,6 +86,7 @@
             <article class="sh-message sh-message-user"><p class="sh-message-label">You</p><p class="message-skill-mentions"><span>Skills:</span> <span class="skill-mention">/Summarize</span></p><p>Summarize inventory and flag items below target.</p></article>
             <article class="sh-message">
               <p class="sh-message-label">SuperHarry</p>
+              <span class="sh-attempt-cancelled" role="status" aria-label="Cancelled"><svg class="sh-icon" aria-hidden="true"><use href="#icon-x"/></svg><span>Cancelled</span></span>
               <div class="assistant-activity" aria-label="Assistant attempt activity">
                 <details class="assistant-activity-group assistant-activity-notices">
                   <summary><svg class="sh-icon" aria-hidden="true"><use href="#icon-skill"/></svg><span>2 informational notices</span></summary>
@@ -153,7 +155,7 @@
                 </div>
                 <label class="sh-field" for="example-reasoning">Reasoning <input id="example-reasoning" type="range" min="0" max="3" step="1" value="1"><output>Standard</output></label>
               </div></details>
-              <button class="sh-button sh-button-primary sh-send" type="button"><svg class="sh-icon"><use href="#icon-send"/></svg> Send</button>
+              <button class="sh-button sh-button-primary sh-send" type="button">Cancel</button>
             </div>
           </div>
           <p class="sh-muted sh-memory-state">New conversation · Memory is on by default. Turn it off before sending if you prefer.</p>
