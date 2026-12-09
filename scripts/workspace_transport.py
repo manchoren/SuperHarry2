@@ -133,7 +133,13 @@ def _post(path, body, timeout):
             if len(raw) > MAX_REQUEST:
                 return _failed("uncertain_worker_result")
             parsed = json.loads(raw)
-            return parsed if isinstance(parsed, dict) else _failed("invalid_worker_result")
+            if not isinstance(parsed, dict):
+                return _failed("invalid_worker_result")
+            if parsed.get("status") not in {"complete", "failed", "timeout", "cancelled"}:
+                return _failed("invalid_worker_result")
+            if not isinstance(parsed.get("reason", ""), str):
+                return _failed("invalid_worker_result")
+            return parsed
     except urllib.error.HTTPError as error:
         try:
             parsed = json.loads(error.read(MAX_REQUEST + 1))
@@ -147,8 +153,14 @@ def _post(path, body, timeout):
         return _failed("uncertain_worker_result")
     except TimeoutError:
         return _failed("uncertain_worker_result")
-    except (urllib.error.URLError, OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return _failed("uncertain_worker_result")
+    except urllib.error.URLError:
+        return _failed("worker_unavailable")
+    except json.JSONDecodeError:
+        return _failed("invalid_worker_result")
+    except UnicodeDecodeError:
+        return _failed("invalid_worker_result")
+    except OSError:
+        return _failed("worker_unavailable")
 
 
 def run_workspace_transport(candidate, command, timeout, cancelled,

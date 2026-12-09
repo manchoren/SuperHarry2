@@ -351,6 +351,89 @@ class ConversationWorkspaceTests(TestCase):
             )
             self.assertEqual(result["reason"], "image_unavailable")
 
+    def test_stopped_private_worker_transport_is_normalized_as_unavailable(self):
+        from scripts.workspace_transport import run_workspace_transport
+
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory)
+            for area in ("input", "working", "output"):
+                (candidate / area).mkdir()
+            with override_settings(
+                WORKSPACE_WORKER_URL="http://127.0.0.1:1",
+                WORKSPACE_WORKER_TOKEN="synthetic-worker-token",
+            ):
+                result = run_workspace_transport(
+                    candidate,
+                    "python3 -c \"print('down')\"",
+                    10,
+                    threading.Event(),
+                    workspace_identity="workspace-down",
+                    operation_id="operation-down",
+                    committed_revision=0,
+                )
+        self.assertEqual(result["reason"], "worker_unavailable")
+
+    def test_malformed_private_worker_response_is_distinct_from_unavailable(self):
+        import json
+        from scripts.workspace_transport import run_workspace_transport
+
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory)
+            for area in ("input", "working", "output"):
+                (candidate / area).mkdir()
+            with override_settings(
+                WORKSPACE_WORKER_URL="http://127.0.0.1:8081",
+                WORKSPACE_WORKER_TOKEN="synthetic-worker-token",
+            ), patch(
+                "scripts.workspace_transport.urllib.request.urlopen",
+                side_effect=json.JSONDecodeError("bad response", "x", 0),
+            ):
+                result = run_workspace_transport(
+                    candidate,
+                    "python3 -c \"print('malformed')\"",
+                    10,
+                    threading.Event(),
+                    workspace_identity="workspace-malformed",
+                    operation_id="operation-malformed",
+                    committed_revision=0,
+                )
+        self.assertEqual(result["reason"], "invalid_worker_result")
+
+    def test_malformed_private_worker_dict_is_rejected_as_invalid_result(self):
+        from scripts.workspace_transport import run_workspace_transport
+
+        class MalformedResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+            def read(self, size):
+                return b'{}'
+
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory)
+            for area in ("input", "working", "output"):
+                (candidate / area).mkdir()
+            with override_settings(
+                WORKSPACE_WORKER_URL="http://127.0.0.1:8081",
+                WORKSPACE_WORKER_TOKEN="synthetic-worker-token",
+            ), patch(
+                "scripts.workspace_transport.urllib.request.urlopen",
+                return_value=MalformedResponse(),
+            ):
+                result = run_workspace_transport(
+                    candidate,
+                    "python3 -c \"print('malformed')\"",
+                    10,
+                    threading.Event(),
+                    workspace_identity="workspace-malformed-dict",
+                    operation_id="operation-malformed-dict",
+                    committed_revision=0,
+                )
+        self.assertEqual(result["reason"], "invalid_worker_result")
+
     def test_conversation_and_account_quota_reduced_quota_allows_reduction(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
             workspace = provision_workspace(self.owner, self.conversation)

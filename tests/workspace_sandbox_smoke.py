@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 import os
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -51,12 +52,19 @@ def main():
         (candidate / "input" / "source.txt").write_text("readonly-source", encoding="utf-8")
 
         shared_job = uuid4()
+        image_before = subprocess.check_output(
+            ["docker", "image", "inspect", "-f", "{{.Id}}", "superharry-workspace-worker:local"],
+            text=True,
+            timeout=15,
+        ).strip()
+        cold_started = time.perf_counter()
         result = run(
             candidate,
             "python3 -c \"from pathlib import Path; print(Path('/work/input/source.txt').read_text()); Path('/work/output/result.txt').write_text('saved')\"",
             timeout=10,
             job_id=shared_job,
         )
+        cold_elapsed = time.perf_counter() - cold_started
         assert result["status"] == "complete", result
         assert result["stdout"].strip() == "readonly-source", result
         assert (candidate / "output" / "result.txt").read_text(encoding="utf-8") == "saved"
@@ -71,21 +79,25 @@ def main():
             timeout=15,
         ).strip()
 
+        warm_started = time.perf_counter()
         result = run(
             candidate,
             "python3 -c \"open('/work/input/source.txt','w').write('changed')\"",
             timeout=10,
             job_id=shared_job,
         )
+        warm_readonly_elapsed = time.perf_counter() - warm_started
         assert result["status"] == "failed", result
         assert (candidate / "input" / "source.txt").read_text(encoding="utf-8") == "readonly-source"
 
+        warm_started = time.perf_counter()
         result = run(
             candidate,
             "python3 -c \"import socket; socket.create_connection(('192.0.2.1',80),timeout=1)\"",
             timeout=10,
             job_id=shared_job,
         )
+        warm_offline_elapsed = time.perf_counter() - warm_started
         assert result["status"] == "failed", result
         final_container = subprocess.check_output(
             ["docker", "inspect", "-f", "{{.Id}}", workspace_container_name(shared_job)],
@@ -99,6 +111,19 @@ def main():
         ).strip()
         assert first_container == final_container, (first_container, final_container)
         assert first_started == final_started, (first_started, final_started)
+        image_after = subprocess.check_output(
+            ["docker", "image", "inspect", "-f", "{{.Id}}", "superharry-workspace-worker:local"],
+            text=True,
+            timeout=15,
+        ).strip()
+        assert image_before == image_after
+        print(
+            "Workspace Docker reuse evidence: "
+            f"container={first_container} cold={cold_elapsed:.3f}s "
+            f"warm_readonly={warm_readonly_elapsed:.3f}s "
+            f"warm_offline={warm_offline_elapsed:.3f}s "
+            "three_sequential_calls=true one_start=true no_pull=true no_build=true"
+        )
 
         result = run(
             candidate,
@@ -174,8 +199,13 @@ def main():
 
             thread = threading.Thread(target=hold_active)
             thread.start()
-            threading.Event().wait(0.3)
+            for _ in range(50):
+                if _container_exists(workspace_container_name(active_job)):
+                    break
+                threading.Event().wait(0.1)
+            assert _container_exists(workspace_container_name(active_job))
             busy = run(candidate, "python3 -c \"print('busy')\"", timeout=10)
+            assert "reason" in busy, busy
             assert busy["reason"] == "worker_busy", busy
             thread.join(timeout=12)
             assert active_result["value"]["status"] == "complete", active_result
