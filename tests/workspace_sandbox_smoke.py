@@ -6,7 +6,11 @@ import threading
 from pathlib import Path
 from uuid import uuid4
 
-from scripts.workspace_sandbox import run_workspace_command, workspace_container_name
+from scripts.workspace_sandbox import (
+    remove_workspace_container,
+    run_workspace_command,
+    workspace_container_name,
+)
 
 
 test_jobs = []
@@ -33,19 +37,32 @@ def main():
             (candidate / area).mkdir()
         (candidate / "input" / "source.txt").write_text("readonly-source", encoding="utf-8")
 
+        shared_job = uuid4()
         result = run(
             candidate,
             "python3 -c \"from pathlib import Path; print(Path('/work/input/source.txt').read_text()); Path('/work/output/result.txt').write_text('saved')\"",
             timeout=10,
+            job_id=shared_job,
         )
         assert result["status"] == "complete", result
         assert result["stdout"].strip() == "readonly-source", result
         assert (candidate / "output" / "result.txt").read_text(encoding="utf-8") == "saved"
+        first_container = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.Id}}", workspace_container_name(shared_job)],
+            text=True,
+            timeout=15,
+        ).strip()
+        first_started = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.State.StartedAt}}", workspace_container_name(shared_job)],
+            text=True,
+            timeout=15,
+        ).strip()
 
         result = run(
             candidate,
             "python3 -c \"open('/work/input/source.txt','w').write('changed')\"",
             timeout=10,
+            job_id=shared_job,
         )
         assert result["status"] == "failed", result
         assert (candidate / "input" / "source.txt").read_text(encoding="utf-8") == "readonly-source"
@@ -54,8 +71,38 @@ def main():
             candidate,
             "python3 -c \"import socket; socket.create_connection(('192.0.2.1',80),timeout=1)\"",
             timeout=10,
+            job_id=shared_job,
         )
         assert result["status"] == "failed", result
+        final_container = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.Id}}", workspace_container_name(shared_job)],
+            text=True,
+            timeout=15,
+        ).strip()
+        final_started = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.State.StartedAt}}", workspace_container_name(shared_job)],
+            text=True,
+            timeout=15,
+        ).strip()
+        assert first_container == final_container, (first_container, final_container)
+        assert first_started == final_started, (first_started, final_started)
+
+        result = run(
+            candidate,
+            "python3 -c \"import subprocess; subprocess.Popen(['sh','-c','sleep 60']); print('child-started')\"",
+            timeout=10,
+            job_id=shared_job,
+        )
+        assert result["status"] == "complete", result
+        assert result["stdout"].strip() == "child-started", result
+        result = run(
+            candidate,
+            "python3 -c \"print('descendants-clean')\"",
+            timeout=10,
+            job_id=shared_job,
+        )
+        assert result["status"] == "complete", result
+        assert result["stdout"].strip() == "descendants-clean", result
 
         result = run(
             candidate,
@@ -91,6 +138,9 @@ def main():
         assert result["status"] == "complete", result
         assert result["truncated"] is True, result
         assert len(result["stdout"].encode("utf-8")) <= 8192, result
+
+    for job_id in test_jobs:
+        remove_workspace_container(job_id)
 
     containers = subprocess.check_output(
         ["docker", "ps", "-a", "--filter", "name=superharry-workspace-", "--format", "{{.Names}}"],
