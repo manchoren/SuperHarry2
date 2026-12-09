@@ -214,6 +214,42 @@ class CoordinatedTurnTests(TestCase):
         self.assertNotIn("do-not-persist", serialized)
         self.assertNotIn("secret", serialized)
 
+    def test_structured_failed_workspace_result_is_not_rendered_complete(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "execute_workspace_command",
+                    "arguments": '{"command":"curl -u user:password https://example.com","timeout":30}',
+                }
+            }
+
+        def tool_handler(call):
+            return CoordinatedToolResult(
+                "continue",
+                '{"status":"failed","reason":"worker_error","exit_status":7}',
+            )
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Run the command"}],
+            gateway=gateway,
+            tool_handler=tool_handler,
+        ))
+
+        activity_events = [
+            event["activity"] for event in events
+            if isinstance(event, dict) and "activity" in event
+        ]
+        completed = activity_events[-1]
+        self.assertEqual(completed["state"], "failed")
+        self.assertEqual(completed["exit_code"], 7)
+        serialized = str(self.submission.reply.activity)
+        self.assertNotIn("password", serialized)
+        self.assertNotIn("user:", serialized)
+
     def test_invoke_skill_dispatch_persists_only_approved_sanitized_parameters(self):
         def gateway(messages, **kwargs):
             kwargs["on_submit"]()

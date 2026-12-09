@@ -204,6 +204,21 @@ def _sanitize_sandbox_command(command):
         "Bearer <redacted>",
         sanitized,
     )
+    sanitized = re.sub(
+        r"(?i)(--password(?:=|\s+))[^\s]+",
+        r"\1<redacted>",
+        sanitized,
+    )
+    sanitized = re.sub(
+        r"(?i)(?:^|\s)-u\s+[^\s]+:[^\s]+",
+        " -u <redacted>",
+        sanitized,
+    )
+    sanitized = re.sub(
+        r"(?i)(https?://)[^/@\s]+:[^/@\s]+@",
+        r"\1<redacted>@",
+        sanitized,
+    )
     return sanitized[:32768]
 
 
@@ -211,6 +226,20 @@ def _sanitize_sensitive_text(value):
     if not isinstance(value, str):
         return ""
     return _sanitize_sandbox_command(value).replace("\n", " ").strip()[:2000]
+
+
+def _approved_result_url(value):
+    if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
+        return ""
+    if "?" in value or "#" in value:
+        return ""
+    if re.fullmatch(r"/skill-runs/[0-9a-fA-F-]+/?", value):
+        return value
+    if re.fullmatch(r"/workspace(?:/[A-Za-z0-9._-]+){1,4}/?", value):
+        return value
+    if re.fullmatch(r"/chat/(?:1[0-9]{0,15}|[2-9][0-9]{0,14})/(?:files|artifacts)(?:/[A-Za-z0-9._-]+)?/?", value):
+        return value
+    return ""
 
 
 def _tool_dispatch_details(call):
@@ -321,7 +350,7 @@ def _tool_result_details(call, tool_result):
         if not result_url:
             candidate = payload.get("result_url")
             if isinstance(candidate, str) and candidate.startswith("/"):
-                result_url = candidate
+                result_url = _approved_result_url(candidate)
     if tool_result.error and not outcome:
         outcome = tool_result.error[:200]
     outcome = _sanitize_sensitive_text(outcome)
@@ -1847,7 +1876,17 @@ def execute_coordinated_turn(
                         tool_result = tool_handler(call)
                         if not isinstance(tool_result, CoordinatedToolResult):
                             raise ValueError("The tool returned an invalid outcome.")
-                        tool_state = "failed" if tool_result.status in ("failed", "timeout", "cancelled", "interrupted") else ("queued" if "queued" in tool_result.text.casefold() else "complete")
+                        try:
+                            structured_result = json.loads(tool_result.text)
+                        except (json.JSONDecodeError, TypeError):
+                            structured_result = None
+                        structured_status = structured_result.get("status") if isinstance(structured_result, dict) else None
+                        if tool_result.status in ("failed", "timeout", "cancelled", "interrupted") or structured_status in ("failed", "timeout", "cancelled", "interrupted"):
+                            tool_state = "failed"
+                        elif tool_result.status == "queued" or structured_status in ("queued", "pending") or "queued" in tool_result.text.casefold():
+                            tool_state = "queued"
+                        else:
+                            tool_state = "complete"
                         result_details = _tool_result_details(call, tool_result)
                         tool_outcome = {
                             "kind": "tool",
