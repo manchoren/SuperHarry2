@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -315,12 +316,27 @@ def run_playwright_session(request):
 
 
 def run_workspace_command(request):
+    workspace_keys = {
+        "operation", "workspace_identity", "operation_id", "committed_revision",
+        "command", "execution_timeout", "deadline",
+    }
     if (not isinstance(request, dict)
-            or set(request) != {"operation", "command", "execution_timeout"}
+            or set(request) != workspace_keys
             or request["operation"] != "workspace-command"
+            or not isinstance(request["workspace_identity"], str)
+            or not request["workspace_identity"].strip()
+            or len(request["workspace_identity"]) > 256
+            or not isinstance(request["operation_id"], str)
+            or not request["operation_id"].strip()
+            or len(request["operation_id"]) > 256
+            or not isinstance(request["committed_revision"], int)
+            or isinstance(request["committed_revision"], bool)
+            or request["committed_revision"] < 0
             or not isinstance(request["command"], str)
             or not request["command"].strip()
-            or len(request["command"].encode("utf-8")) > 32 * 1024):
+            or len(request["command"].encode("utf-8")) > 32 * 1024
+            or not isinstance(request["deadline"], (int, float))
+            or isinstance(request["deadline"], bool)):
         sys.stdout.write(json.dumps({
             "status": "failed", "reason": "invalid_request",
             "stdout": "", "stderr": "", "exit_status": None,
@@ -344,6 +360,63 @@ def run_workspace_command(request):
     stderr_parts = []
     truncated = threading.Event()
 
+    def process_group_alive(pgid):
+        try:
+            for entry in os.listdir("/proc"):
+                if not entry.isdigit():
+                    continue
+                try:
+                    stat_text = Path("/proc", entry, "stat").read_text(encoding="ascii")
+                    fields = stat_text.rsplit(")", 1)[1].strip().split()
+                    state = fields[0]
+                    process_group = int(fields[2])
+                    if process_group == pgid and state != "Z":
+                        return True
+                except (OSError, ValueError, IndexError):
+                    continue
+        except OSError:
+            return True
+        return False
+
+    def kill_foreign_descendants(self_pid):
+        found = False
+        try:
+            for entry in os.listdir("/proc"):
+                if not entry.isdigit():
+                    continue
+                pid = int(entry)
+                if pid in (1, self_pid):
+                    continue
+                try:
+                    stat_text = Path("/proc", entry, "stat").read_text(encoding="ascii")
+                    fields = stat_text.rsplit(")", 1)[1].strip().split()
+                    state = fields[0]
+                    if state != "Z":
+                        found = True
+                        os.kill(pid, 9)
+                except (OSError, ValueError, IndexError, ProcessLookupError):
+                    continue
+        except OSError:
+            return False
+        time.sleep(0.05)
+        try:
+            for entry in os.listdir("/proc"):
+                if not entry.isdigit():
+                    continue
+                pid = int(entry)
+                if pid in (1, self_pid):
+                    continue
+                try:
+                    stat_text = Path("/proc", entry, "stat").read_text(encoding="ascii")
+                    fields = stat_text.rsplit(")", 1)[1].strip().split()
+                    if fields[0] != "Z":
+                        return True
+                except (OSError, ValueError, IndexError):
+                    continue
+        except OSError:
+            return True
+        return False
+
     def drain(stream, parts):
         kept = 0
         while True:
@@ -364,6 +437,7 @@ def run_workspace_command(request):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            start_new_session=True,
             env={
                 "PATH": "/usr/bin:/bin:/usr/local/bin",
                 "HOME": "/tmp",
@@ -379,17 +453,37 @@ def run_workspace_command(request):
         try:
             exit_status = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
+            try:
+                os.killpg(process.pid, 15)
+                process.wait(timeout=2)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                pass
+            try:
+                os.killpg(process.pid, 9)
+                process.wait(timeout=5)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                pass
             exit_status = None
             timed_out = True
         else:
             timed_out = False
         stdout_thread.join(timeout=5)
         stderr_thread.join(timeout=5)
+        try:
+            os.killpg(process.pid, 9)
+        except (ProcessLookupError, PermissionError):
+            pass
+        foreign_found = kill_foreign_descendants(os.getpid())
+        cleanup_verified = not process_group_alive(process.pid) and not foreign_found
         stdout = b"".join(stdout_parts).decode("utf-8", "replace")
         stderr = b"".join(stderr_parts).decode("utf-8", "replace")
-        if timed_out:
+        if not cleanup_verified:
+            result = {
+                "status": "failed", "reason": "cleanup_unverified",
+                "stdout": stdout, "stderr": stderr, "exit_status": None,
+                "truncated": truncated.is_set(), "timed_out": False, "cancelled": False,
+            }
+        elif timed_out:
             result = {
                 "status": "timeout", "reason": "execution_timeout",
                 "stdout": stdout, "stderr": stderr, "exit_status": None,

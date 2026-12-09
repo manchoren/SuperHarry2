@@ -1,22 +1,206 @@
-"""Run one conversation workspace command in a disposable Docker container."""
+"""Execute commands in reusable offline workspace containers."""
 
+from dataclasses import dataclass
+from datetime import datetime
+import hashlib
 import json
+import shutil
+import stat
 import subprocess
+import tempfile
 import threading
+import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
 
 MAX_REQUEST = 32 * 1024
 MAX_WORKER_OUTPUT = 64 * 1024
+MAX_CANDIDATE_BYTES = 64 * 1024 * 1024
+MAX_CANDIDATE_FILES = 1000
+MAX_COMMAND_SECONDS = 150
+WORKSPACE_IMAGE = "superharry-workspace-worker:local"
+_CONTAINERS = {}
+_CONTAINER_LOCK = threading.Lock()
+_WORKSPACE_EXECUTION_LOCKS = {}
+_WORKSPACE_EXECUTION_LOCKS_LOCK = threading.Lock()
+
+
+def _opaque_id(value, label):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if len(value) > 256 or value != value.strip():
+        return None
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        return None
+    if "/" in value or "\\" in value or value in {".", ".."}:
+        return None
+    return value
+
+
+def _container_name(identity):
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+    return f"superharry-workspace-{digest}"
 
 
 def workspace_container_name(job_id):
-    return f"superharry-workspace-{UUID(str(job_id)).hex}"
+    try:
+        opaque = str(UUID(str(job_id)))
+    except (TypeError, ValueError, AttributeError):
+        opaque = str(job_id)
+    return _container_name(opaque)
+
+
+def _failed(reason, cancelled=False, timed_out=False):
+    return {
+        "status": "cancelled" if cancelled else ("timeout" if timed_out else "failed"),
+        "reason": reason,
+        "stdout": "",
+        "stderr": "",
+        "exit_status": None,
+        "truncated": False,
+        "timed_out": timed_out,
+        "cancelled": cancelled,
+    }
+
+
+def _validate_candidate(candidate):
+    candidate = Path(candidate)
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_dir():
+        return None
+    areas = {}
+    total_bytes = 0
+    total_files = 0
+    for area_name in ("input", "working", "output"):
+        area = resolved / area_name
+        if not area.exists():
+            areas[area_name] = area
+            continue
+        if area.is_symlink() or not area.is_dir():
+            return None
+        areas[area_name] = area
+        for root, directories, names in __import__("os").walk(area, followlinks=False):
+            root_path = Path(root)
+            directories[:] = [
+                name for name in directories
+                if not (root_path / name).is_symlink()
+                and stat.S_ISDIR((root_path / name).lstat().st_mode)
+                and (root_path / name).resolve(strict=True).is_relative_to(resolved)
+            ]
+            for name in names:
+                path = root_path / name
+                try:
+                    mode = path.lstat().st_mode
+                    if not stat.S_ISREG(mode):
+                        return None
+                    payload_size = path.stat().st_size
+                    path.resolve(strict=True).relative_to(resolved)
+                except (OSError, RuntimeError, ValueError):
+                    return None
+                total_files += 1
+                total_bytes += payload_size
+                if total_files > MAX_CANDIDATE_FILES or total_bytes > MAX_CANDIDATE_BYTES:
+                    return None
+    return resolved
+
+
+def _clean_directory(directory):
+    if directory.exists():
+        shutil.rmtree(directory)
+    directory.mkdir(parents=True)
+
+
+def _stage_candidate(staging, candidate):
+    candidate = _validate_candidate(candidate)
+    if candidate is None:
+        return False
+    for area_name in ("input", "working", "output"):
+        target = staging / area_name
+        _clean_directory(target)
+        source = candidate / area_name
+        if source.exists():
+            for item in source.iterdir():
+                destination = target / item.name
+                if item.is_symlink() or not item.is_dir() and not item.is_file():
+                    return False
+                if item.is_dir():
+                    shutil.copytree(item, destination, symlinks=False)
+                else:
+                    shutil.copy2(item, destination)
+    return True
+
+
+def _validate_staged_results(staging):
+    total_bytes = 0
+    total_files = 0
+    for area_name in ("working", "output"):
+        area = staging / area_name
+        for root, directories, names in __import__("os").walk(area, followlinks=False):
+            root_path = Path(root)
+            directories[:] = [
+                name for name in directories
+                if not (root_path / name).is_symlink()
+                and stat.S_ISDIR((root_path / name).lstat().st_mode)
+            ]
+            for name in names:
+                path = root_path / name
+                try:
+                    mode = path.lstat().st_mode
+                    if not stat.S_ISREG(mode):
+                        return False
+                    payload_size = path.stat().st_size
+                    path.resolve(strict=True).relative_to(staging.resolve())
+                except (OSError, RuntimeError, ValueError):
+                    return False
+                total_files += 1
+                total_bytes += payload_size
+                if total_files > MAX_CANDIDATE_FILES or total_bytes > MAX_CANDIDATE_BYTES:
+                    return False
+    return True
+
+
+def _copy_back(staging, candidate):
+    if not _validate_staged_results(staging):
+        return False
+    for area_name in ("working", "output"):
+        source = staging / area_name
+        target = candidate / area_name
+        _clean_directory(target)
+        for item in source.iterdir():
+            destination = target / item.name
+            if item.is_dir():
+                shutil.copytree(item, destination, symlinks=False)
+            elif item.is_file():
+                shutil.copy2(item, destination)
+    return True
+
+
+def _inspect_running(name):
+    try:
+        result = subprocess.run(
+            ["docker", "inspect", "--format={{.State.Running}}", name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+            text=True,
+        )
+        return result.returncode == 0 and result.stdout.strip().lower() == "true"
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def remove_workspace_container(job_id):
     name = workspace_container_name(job_id)
+    with _CONTAINER_LOCK:
+        record = _CONTAINERS.pop(str(job_id), None)
+        if record:
+            staging = record["staging"]
+            shutil.rmtree(staging, ignore_errors=True)
     try:
         subprocess.run(
             ["docker", "rm", "-f", name],
@@ -25,54 +209,68 @@ def remove_workspace_container(job_id):
             timeout=15,
             check=False,
         )
-        remaining = subprocess.run(
-            ["docker", "ps", "-a", "--format", "{{.Names}}"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=15,
-            check=True,
-            text=True,
-        )
-        return name not in remaining.stdout.splitlines()
+        return not _inspect_running(name)
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def run_workspace_command(candidate, command, timeout=30, cancelled=None,
-                          job_id=None, image="superharry-workspace-worker:local"):
-    candidate = Path(candidate)
-    if not isinstance(command, str) or not command.strip() or len(command.encode("utf-8")) > MAX_REQUEST:
-        return {
-            "status": "failed", "reason": "invalid_command",
-            "stdout": "", "stderr": "", "exit_status": None,
-            "truncated": False, "timed_out": False, "cancelled": False,
-        }
-    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0.1 <= timeout <= 150:
-        return {
-            "status": "failed", "reason": "invalid_timeout",
-            "stdout": "", "stderr": "", "exit_status": None,
-            "truncated": False, "timed_out": False, "cancelled": False,
-        }
+@dataclass(frozen=True)
+class WorkspaceCommandRequest:
+    workspace_identity: str
+    operation_id: str
+    committed_revision: int
+    candidate: object
+    command: str
+    deadline: object
+    cancellation: object
+    image: str = WORKSPACE_IMAGE
 
-    job_id = uuid4() if job_id is None else UUID(str(job_id))
-    name = workspace_container_name(job_id)
-    areas = {
-        "input": candidate / "input",
-        "working": candidate / "working",
-        "output": candidate / "output",
-    }
-    for area in areas.values():
-        area.mkdir(parents=True, exist_ok=True)
 
-    payload = json.dumps({
-        "operation": "workspace-command",
-        "command": command,
-        "execution_timeout": timeout,
-    }, ensure_ascii=True).encode("utf-8")
+def _deadline_seconds(deadline):
+    if isinstance(deadline, datetime):
+        deadline = deadline.timestamp()
+    if not isinstance(deadline, (int, float)) or isinstance(deadline, bool):
+        return None
+    now = time.time()
+    remaining = deadline - now if deadline > now + 1 else deadline
+    if not 0.1 <= remaining <= MAX_COMMAND_SECONDS:
+        return None
+    return float(remaining)
 
-    docker_command = [
-        "docker", "run", "--rm", "--interactive", "--pull=never",
+
+def _start_container(name, staging, identity, image):
+    if _inspect_running(name):
+        expected_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        try:
+            inspected = subprocess.run(
+                ["docker", "inspect", "--format={{json .Config.Labels}}|{{json .Mounts}}", name],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+                text=True,
+            )
+            if inspected.returncode == 0:
+                label_text, mounts_text = inspected.stdout.strip().split("|", 1)
+                labels = json.loads(label_text)
+                mounts = json.loads(mounts_text)
+                mounted_sources = {Path(mount["Source"]).resolve() for mount in mounts if isinstance(mount, dict)}
+                if (labels.get("superharry.workspace.sha256") == expected_hash
+                        and staging.resolve() in mounted_sources):
+                    return True
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
+            pass
+        subprocess.run(
+            ["docker", "rm", "-f", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+    command = [
+        "docker", "create", "--pull=never",
         "--name", name,
+        "--entrypoint", "/bin/sh",
         "--network=none", "--ipc=none",
         "--cpus=0.5", "--memory=128m", "--memory-swap=128m",
         "--pids-limit=32",
@@ -80,18 +278,134 @@ def run_workspace_command(candidate, command, timeout=30, cancelled=None,
         "--security-opt=no-new-privileges",
         "--user=10001:10001", "--log-driver=none",
         "--tmpfs=/tmp:rw,nosuid,nodev,size=16m,mode=1777",
-        "--tmpfs=/work:rw,nosuid,nodev,size=16m,mode=1777",
-        "--mount", f"type=bind,source={areas['input'].resolve()},target=/work/input,readonly",
-        "--mount", f"type=bind,source={areas['working'].resolve()},target=/work/working",
-        "--mount", f"type=bind,source={areas['output'].resolve()},target=/work/output",
+        "--mount", f"type=bind,source={staging.resolve()},target=/work",
+        "--mount", f"type=bind,source={(staging/'input').resolve()},target=/work/input,readonly",
         "--env", "PATH=/usr/bin:/bin:/usr/local/bin",
         "--env", "HOME=/tmp",
         "--env", "TMPDIR=/tmp",
+        "--label", f"superharry.workspace.sha256={hashlib.sha256(identity.encode('utf-8')).hexdigest()}",
         image,
+        "-c", "exec sleep infinity",
     ]
+    try:
+        created = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+            check=False,
+        )
+        if created.returncode != 0:
+            return False
+        started = subprocess.run(
+            ["docker", "start", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+        return started.returncode == 0 and _inspect_running(name)
+    except (OSError, subprocess.SubprocessError):
+        return False
 
+
+def _discard_container(name, staging):
+    try:
+        subprocess.run(
+            ["docker", "rm", "-f", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+    shutil.rmtree(staging, ignore_errors=True)
+
+
+def _run_workspace_operation_locked(workspace_identity, operation_id, committed_revision,
+                                    candidate, command, deadline, cancellation):
+    identity = _opaque_id(workspace_identity, "workspace_identity")
+    if identity is None:
+        return _failed("invalid_workspace_identity")
+    operation = _opaque_id(operation_id, "operation_id")
+    if operation is None:
+        return _failed("invalid_operation_id")
+    if not isinstance(committed_revision, int) or isinstance(committed_revision, bool) or committed_revision < 0:
+        return _failed("invalid_committed_revision")
+    if not isinstance(command, str) or not command.strip() or len(command.encode("utf-8")) > MAX_REQUEST:
+        return _failed("invalid_command")
+    if not isinstance(cancellation, threading.Event):
+        return _failed("invalid_cancellation")
+    candidate = _validate_candidate(candidate)
+    if candidate is None:
+        return _failed("invalid_candidate")
+
+    if isinstance(deadline, datetime):
+        deadline_epoch = deadline.timestamp()
+    elif isinstance(deadline, (int, float)) and not isinstance(deadline, bool):
+        deadline_epoch = float(deadline)
+        if deadline_epoch <= time.time() + 1:
+            deadline_epoch = time.time() + deadline_epoch
+    else:
+        return _failed("invalid_deadline")
+    remaining = deadline_epoch - time.time()
+    if not 0.1 <= remaining <= MAX_COMMAND_SECONDS:
+        return _failed("invalid_deadline")
+
+    name = _container_name(identity)
+    with _CONTAINER_LOCK:
+        record = _CONTAINERS.get(identity)
+        if record is None:
+            staging = Path(tempfile.mkdtemp(prefix=f"workspace-{name}-"))
+            for area_name in ("input", "working", "output"):
+                (staging / area_name).mkdir()
+            record = {"name": name, "staging": staging, "image": WORKSPACE_IMAGE}
+            _CONTAINERS[identity] = record
+        elif record["name"] != name:
+            return _failed("workspace_container_conflict")
+        staging = record["staging"]
+
+    if not _start_container(name, staging, identity, record["image"]):
+        with _CONTAINER_LOCK:
+            _CONTAINERS.pop(identity, None)
+        shutil.rmtree(staging, ignore_errors=True)
+        return _failed("container_start_failed")
+
+    if not _stage_candidate(staging, candidate):
+        _discard_container(name, staging)
+        with _CONTAINER_LOCK:
+            _CONTAINERS.pop(identity, None)
+        return _failed("invalid_candidate")
+
+    payload = json.dumps({
+        "operation": "workspace-command",
+        "workspace_identity": identity,
+        "operation_id": operation,
+        "committed_revision": committed_revision,
+        "command": command,
+        "execution_timeout": remaining,
+        "deadline": deadline_epoch,
+    }, ensure_ascii=True).encode("utf-8")
+
+    docker_command = [
+        "docker", "exec", "-i", name,
+        "/usr/bin/python3", "-EsB", "/skill_worker.py",
+    ]
     process = None
-    cancellation = threading.Event() if cancelled is None else cancelled
+    stopped = threading.Event()
+
+    def watch_cancellation():
+        while not stopped.is_set():
+            if cancellation.is_set():
+                stopped.set()
+                try:
+                    process.kill()
+                except (OSError, AttributeError):
+                    pass
+                return
+            stopped.wait(0.05)
+
     try:
         process = subprocess.Popen(
             docker_command,
@@ -102,70 +416,64 @@ def run_workspace_command(candidate, command, timeout=30, cancelled=None,
         process.stdin.write(payload + b"\n")
         process.stdin.flush()
         process.stdin.close()
-        stopped = threading.Event()
-
-        def watch_cancellation():
-            while not stopped.is_set():
-                if cancellation.is_set():
-                    process.kill()
-                    stopped.set()
-                    return
-                stopped.wait(0.05)
-
         watcher = threading.Thread(target=watch_cancellation, daemon=True)
         watcher.start()
         try:
-            stdout, _ = process.communicate(timeout=timeout + 2)
+            stdout, stderr = process.communicate(timeout=remaining + 2)
         except subprocess.TimeoutExpired:
             process.kill()
             process.communicate(timeout=5)
             stopped.set()
             watcher.join(timeout=1)
-            remove_workspace_container(job_id)
-            return {
-                "status": "timeout", "reason": "execution_timeout",
-                "stdout": "", "stderr": "", "exit_status": None,
-                "truncated": False, "timed_out": True, "cancelled": False,
-            }
+            _discard_container(name, staging)
+            with _CONTAINER_LOCK:
+                _CONTAINERS.pop(identity, None)
+            return _failed("execution_timeout", timed_out=True)
         stopped.set()
         watcher.join(timeout=1)
         if cancellation.is_set():
-            remove_workspace_container(job_id)
-            return {
-                "status": "cancelled", "reason": "cancelled",
-                "stdout": "", "stderr": "", "exit_status": None,
-                "truncated": False, "timed_out": False, "cancelled": True,
-            }
+            _discard_container(name, staging)
+            with _CONTAINER_LOCK:
+                _CONTAINERS.pop(identity, None)
+            return _failed("cancelled", cancelled=True)
         if len(stdout) > MAX_WORKER_OUTPUT:
-            return {
-                "status": "failed", "reason": "worker_output_limit",
-                "stdout": "", "stderr": "", "exit_status": None,
-                "truncated": True, "timed_out": False, "cancelled": False,
-            }
+            _discard_container(name, staging)
+            with _CONTAINER_LOCK:
+                _CONTAINERS.pop(identity, None)
+            bounded = _failed("worker_output_limit")
+            bounded["truncated"] = True
+            return bounded
+        result = None
         for line in stdout.splitlines():
-            if not line.strip():
-                continue
             try:
-                result = json.loads(line)
+                parsed = json.loads(line)
             except (json.JSONDecodeError, UnicodeDecodeError):
                 continue
-            if not isinstance(result, dict):
-                continue
-            required = {"status", "stdout", "stderr", "exit_status", "truncated", "timed_out", "cancelled"}
-            if required.issubset(result):
-                if result["status"] in ("complete", "failed", "timeout", "cancelled"):
-                    return result
-        return {
-            "status": "failed", "reason": "invalid_worker_result",
-            "stdout": "", "stderr": "", "exit_status": None,
-            "truncated": False, "timed_out": False, "cancelled": False,
-        }
+            if isinstance(parsed, dict):
+                required = {"status", "stdout", "stderr", "exit_status", "truncated", "timed_out", "cancelled"}
+                if required.issubset(parsed) and parsed["status"] in ("complete", "failed", "timeout", "cancelled"):
+                    result = parsed
+                    break
+        if result is None:
+            result = _failed("invalid_worker_result")
+        if result.get("reason") in ("cleanup_unverified", "worker_output_limit"):
+            _discard_container(name, staging)
+            with _CONTAINER_LOCK:
+                _CONTAINERS.pop(identity, None)
+        if result["status"] == "complete":
+            if not _copy_back(staging, candidate):
+                _discard_container(name, staging)
+                with _CONTAINER_LOCK:
+                    _CONTAINERS.pop(identity, None)
+                return _failed("invalid_candidate")
+        for area_name in ("input", "working", "output"):
+            _clean_directory(staging / area_name)
+        return result
     except (OSError, ValueError, subprocess.SubprocessError):
-        return {
-            "status": "failed", "reason": "execution_failed",
-            "stdout": "", "stderr": "", "exit_status": None,
-            "truncated": False, "timed_out": False, "cancelled": False,
-        }
+        _discard_container(name, staging)
+        with _CONTAINER_LOCK:
+            _CONTAINERS.pop(identity, None)
+        return _failed("execution_failed")
     finally:
         if process is not None and process.poll() is None:
             process.kill()
@@ -173,4 +481,44 @@ def run_workspace_command(candidate, command, timeout=30, cancelled=None,
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
-        remove_workspace_container(job_id)
+
+
+def run_workspace_operation(workspace_identity, operation_id, committed_revision,
+                            candidate, command, deadline, cancellation,
+                            image=None):
+    del image
+    identity = _opaque_id(workspace_identity, "workspace_identity")
+    if identity is None:
+        return _failed("invalid_workspace_identity")
+    with _WORKSPACE_EXECUTION_LOCKS_LOCK:
+        execution_lock = _WORKSPACE_EXECUTION_LOCKS.setdefault(identity, threading.RLock())
+    with execution_lock:
+        return _run_workspace_operation_locked(
+            workspace_identity,
+            operation_id,
+            committed_revision,
+            candidate,
+            command,
+            deadline,
+            cancellation,
+        )
+
+
+def run_workspace_command(candidate, command, timeout=30, cancelled=None,
+                          job_id=None, image=None):
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0.1 <= timeout <= MAX_COMMAND_SECONDS:
+        return _failed("invalid_timeout")
+    identity = str(job_id if job_id is not None else uuid4())
+    operation_id = uuid4().hex
+    cancellation = cancelled if isinstance(cancelled, threading.Event) else threading.Event()
+    return run_workspace_operation(
+        workspace_identity=identity,
+        operation_id=operation_id,
+        committed_revision=0,
+        candidate=candidate,
+        command=command,
+        deadline=time.time() + timeout,
+        cancellation=cancellation,
+        image=image,
+    )
+
