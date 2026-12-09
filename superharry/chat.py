@@ -988,12 +988,15 @@ def cancel_submission(request, submission_key):
     )
     reply = submission.reply
     if request.method == "GET":
+        if reply is not None and reply.complete:
+            if submission.active:
+                submission.active = False
+                submission.save(update_fields=("active",))
+            return JsonResponse({"status": "complete"})
         if not submission.active:
             if submission.cancel_requested_at:
                 return JsonResponse({"status": "cancelled"})
-            return JsonResponse({"status": "complete" if reply and reply.complete else "failed"})
-        if reply is not None and reply.complete:
-            return JsonResponse({"status": "complete"})
+            return JsonResponse({"status": "failed"})
         return JsonResponse({"status": "cancelling"})
 
     with transaction.atomic():

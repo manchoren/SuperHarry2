@@ -449,6 +449,41 @@ class CoordinatedTurnTests(TestCase):
 
         execution.close()
 
+    def test_cancellation_before_tool_dispatch_prevents_handler_and_reports_cancelled(self):
+        called = False
+
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": '{"name":"demo","input":"must not run"}',
+                }
+            }
+
+        def tool_handler(call):
+            nonlocal called
+            called = True
+            return CoordinatedToolResult("continue", "unexpected")
+
+        execution = execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Cancel before tool"}],
+            gateway=gateway,
+            tool_handler=tool_handler,
+        )
+        next(execution)
+        self.submission.cancel_requested_at = timezone.now()
+        self.submission.save(update_fields=("cancel_requested_at",))
+
+        outcomes = list(execution)
+        self.assertFalse(called)
+        self.assertIn(ChatTurnOutcome("cancelled"), outcomes)
+        self.submission.refresh_from_db()
+        self.assertIsNotNone(self.submission.cancellation_confirmed_at)
+
     def test_cancellation_is_an_observable_final_outcome(self):
         execution = execute_coordinated_turn(
             self.submission,

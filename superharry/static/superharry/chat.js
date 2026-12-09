@@ -770,6 +770,32 @@ function restoreComposerSend() {
   input.readOnly = false;
 }
 
+function startComposerCancellationPolling(button, cancelUrl) {
+  if (!cancelUrl) return;
+  if (!composerCancellationPoll) {
+    composerCancellationPoll = window.setInterval(async () => {
+      try {
+        const response = await fetch(cancelUrl, {cache: "no-store"});
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.status === "cancelled") {
+          const articles = document.querySelectorAll("#messages article");
+          markAttemptCancelled(articles[articles.length - 1]);
+          statusMessage.textContent = "Assistant attempt cancelled.";
+          restoreComposerSend();
+        } else if (data.status === "complete") {
+          statusMessage.textContent = "Assistant attempt complete.";
+          restoreComposerSend();
+        } else if (data.status === "failed") {
+          restoreComposerSend();
+        }
+      } catch {
+        // The attempt remains cancellable after transient status failures.
+      }
+    }, 250);
+  }
+}
+
 async function requestComposerCancel(button) {
   const cancelUrl = button.dataset.cancelUrl;
   if (!cancelUrl) return;
@@ -798,20 +824,7 @@ async function requestComposerCancel(button) {
     return;
   }
   composerAbortController?.abort();
-  if (!composerCancellationPoll) {
-    composerCancellationPoll = window.setInterval(async () => {
-      try {
-        const response = await fetch(cancelUrl, {cache: "no-store"});
-        if (!response.ok) return;
-        const data = await response.json();
-        if (data.status === "cancelled" || data.status === "complete" || data.status === "failed") {
-          restoreComposerSend();
-        }
-      } catch {
-        // The attempt remains cancellable after transient status failures.
-      }
-    }, 250);
-  }
+  startComposerCancellationPolling(button, cancelUrl);
 }
 
 function switchComposerToCancel(button, submissionKey) {
@@ -828,6 +841,9 @@ if (composer) {
   const initialCancelButton = composer.querySelector(".sh-cancel-attempt");
   if (initialCancelButton) {
     initialCancelButton.onclick = () => requestComposerCancel(initialCancelButton);
+    if (initialCancelButton.textContent.trim() === "Cancelling…") {
+      startComposerCancellationPolling(initialCancelButton, initialCancelButton.dataset.cancelUrl);
+    }
   }
 }
 

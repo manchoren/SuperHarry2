@@ -69,8 +69,8 @@ class ChatTests(TestCase):
             prompt=prompt,
             role=Message.Role.ASSISTANT,
             content="Completed answer",
-            complete=True,
-            in_progress=False,
+            complete=False,
+            in_progress=True,
         )
         submission = ChatSubmission.objects.create(
             owner=self.user,
@@ -78,12 +78,18 @@ class ChatTests(TestCase):
             fingerprint="completed-race",
             active=True,
         )
-
         response = self.client.post(f"/chat/submissions/{submission.key}/cancel/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["status"], "complete")
+        self.assertEqual(response.json()["status"], "cancelling")
+        reply.complete = True
+        reply.in_progress = False
+        reply.save(update_fields=("complete", "in_progress"))
+        status = self.client.get(f"/chat/submissions/{submission.key}/cancel/")
+        self.assertEqual(status.status_code, 200)
+        self.assertEqual(status.json()["status"], "complete")
         submission.refresh_from_db()
-        self.assertIsNone(submission.cancel_requested_at)
+        self.assertIsNotNone(submission.cancel_requested_at)
+        self.assertFalse(submission.active)
 
     def test_chat_renders_recorded_skill_failure_beside_reply(self):
         from superharry.models import Conversation, Message, SkillRun
