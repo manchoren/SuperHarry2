@@ -137,6 +137,10 @@ compactContext?.addEventListener("click", async () => {
       history.append(notice);
     }
   } catch (error) {
+    if (!response) {
+      if (sendingMessage) composerSubmissionState = "rejected";
+      markRejectedOptimisticMessage(optimisticUser);
+    }
     statusMessage.textContent = error.message;
     compactContext.disabled = !wasEnabled;
   }
@@ -403,9 +407,10 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
-function appendMessage(role, text) {
+function appendMessage(role, text, state = null) {
   const article = document.createElement("article");
   article.className = `sh-message${role === "You" ? " sh-message-user" : ""}`;
+  if (state) article.dataset.state = state;
   const header = document.createElement("header");
   header.className = "message-header";
   const label = document.createElement("strong");
@@ -810,6 +815,16 @@ function continueWithFirstConversation(location) {
   }
 }
 
+function markRejectedOptimisticMessage(message) {
+  if (!message) return;
+  message.dataset.state = "rejected";
+  if (message.querySelector(".message-send-state")) return;
+  const failed = document.createElement("small");
+  failed.className = "message-send-state";
+  failed.textContent = "Send failed — text kept in the composer; edit and resend.";
+  message.append(failed);
+}
+
 async function submitChat(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -847,7 +862,9 @@ async function submitChat(event) {
     data.delete("attachment");
     window.chatFilePond.getFiles().forEach((item) => data.append("attachment", item.file, item.filename));
   }
+  let optimisticUser = null;
   if (sendingMessage) {
+    optimisticUser = appendMessage("You", String(data.get("message") || "").trim(), "sending").parentElement;
     updateHighlights();
     closeSkillSuggestions();
   }
@@ -859,20 +876,30 @@ async function submitChat(event) {
     response = await fetch(form.action, { method: "POST", body: data });
     if (!response.ok) {
       if (sendingMessage) composerSubmissionState = "rejected";
+      markRejectedOptimisticMessage(optimisticUser);
       const error = await response.json().catch(() => ({}));
       const diagnostic = error.diagnostic_id ? ` Diagnostic ID: ${error.diagnostic_id}.` : "";
       throw new Error((error.error || "Your message could not be sent.") + diagnostic);
     }
-    const location = response.headers.get("Location");
+    if (sendingMessage && optimisticUser) optimisticUser.dataset.state = "accepted";
+    const conversationId = response.headers.get("X-Conversation-Id");
+    const location = response.headers.get("Location")
+      || (conversationId ? `/chat/${conversationId}/` : null);
     if (sendingMessage) {
       composerReplayPayload = cloneFormData(data);
       composerSubmissionSignature = composerSignature(form);
       clearComposerAfterPersistence(form);
       refreshConversationAttachments(location);
     }
+    if (sendingMessage && location) {
+      composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
+    }
+    if (location && firstMessage) {
+      continueWithFirstConversation(location);
+    }
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
-      if (firstMessage) continueWithFirstConversation(location);
+      if (optimisticUser) optimisticUser.dataset.state = "accepted";
       if (sendingMessage) refreshContextControls();
       return;
     }
@@ -880,7 +907,7 @@ async function submitChat(event) {
       throw new Error("Sign in again to continue.");
     }
     if (sendingMessage) {
-      appendMessage("You", data.get("message"));
+      if (optimisticUser) optimisticUser.dataset.state = "accepted";
       input.value = "";
       updateHighlights();
     }
@@ -895,11 +922,6 @@ async function submitChat(event) {
         throw error;
       }
       throw error;
-    }
-    if (location) {
-      if (firstMessage) {
-        continueWithFirstConversation(location);
-      }
     }
     if (sendingMessage) refreshContextControls();
     if (sendingMessage) composerSubmissionState = "accepted";
