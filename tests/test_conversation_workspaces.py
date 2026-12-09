@@ -1,5 +1,6 @@
 import tempfile
 import threading
+import hashlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -128,6 +129,35 @@ class ConversationWorkspaceTests(TestCase):
             with self.assertRaises(PermissionError):
                 workspace.write_file(self.owner, "input/owned.txt", b"changed")
 
+    def test_complete_runner_cannot_modify_read_only_input(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.copy_imported_input(self.owner, "owned.txt", b"owned")
+
+            def tampering_runner(candidate, command, timeout, cancelled):
+                (candidate / "input" / "owned.txt").write_bytes(b"tampered")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 tamper.py",
+                timeout=10,
+                runner=tampering_runner,
+            )
+            self.assertEqual(result["reason"], "invalid_candidate")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 1)
+            self.assertEqual(workspace.read_file("input/owned.txt"), b"owned")
+
     def test_existing_and_new_attachments_stage_in_input_without_source_changes(self):
         existing_prompt = Message.objects.create(
             conversation=self.conversation,
@@ -181,6 +211,146 @@ class ConversationWorkspaceTests(TestCase):
                 workspace.commit_candidate(self.owner, bad, "failed")
             self.assertEqual(workspace.read_file("working/kept.txt"), b"previous")
 
+    def test_dispatch_contract_carries_safe_identity_operation_and_committed_revision(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            seen = {}
+
+            def runner(candidate, command, timeout, cancelled, **kwargs):
+                seen.update(kwargs)
+                (candidate / "working" / "dispatched.txt").write_bytes(b"dispatched")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 dispatched.py",
+                timeout=10,
+                runner=runner,
+            )
+            self.assertEqual(result["status"], "complete")
+            self.assertRegex(seen["workspace_identity"], r"^[A-Za-z0-9_-]+$")
+            self.assertRegex(seen["operation_id"], r"^[A-Za-z0-9_-]+$")
+            self.assertEqual(seen["committed_revision"], 0)
+
+    def test_stale_and_cancellation_after_dispatch_preserve_revision(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            stale_seen = {}
+
+            def stale_runner(candidate, command, timeout, cancelled, **kwargs):
+                stale_seen.update(kwargs)
+                (candidate / "working" / "stale.txt").write_bytes(b"stale")
+                type(workspace).objects.filter(pk=workspace.pk).update(revision=1)
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 stale.py",
+                timeout=10,
+                runner=stale_runner,
+            )
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["reason"], "stale_worker_result")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 1)
+            with self.assertRaises(FileNotFoundError):
+                workspace.read_file("working/stale.txt")
+
+            workspace.revision = 0
+            workspace.save(update_fields=("revision",))
+            cancelled = threading.Event()
+
+            def cancelled_runner(candidate, command, timeout, cancelled_event):
+                (candidate / "working" / "late.txt").write_bytes(b"late")
+                cancelled_event.set()
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 late.py",
+                timeout=10,
+                cancelled=cancelled,
+                runner=cancelled_runner,
+            )
+            self.assertEqual(result["status"], "cancelled")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 0)
+            with self.assertRaises(FileNotFoundError):
+                workspace.read_file("working/late.txt")
+
+    def test_worker_and_image_unavailable_are_distinct_normalized_results(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            provision_workspace(self.owner, self.conversation)
+
+            def unavailable_runner(candidate, command, timeout, cancelled):
+                return {
+                    "status": "failed",
+                    "reason": "worker_unavailable",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": None,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 unavailable.py",
+                timeout=10,
+                runner=unavailable_runner,
+            )
+            self.assertEqual(result["reason"], "worker_unavailable")
+
+            def missing_image_runner(candidate, command, timeout, cancelled):
+                return {
+                    "status": "failed",
+                    "reason": "image_unavailable",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": None,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 missing.py",
+                timeout=10,
+                runner=missing_image_runner,
+            )
+            self.assertEqual(result["reason"], "image_unavailable")
+
     def test_conversation_and_account_quota_reduced_quota_allows_reduction(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
             workspace = provision_workspace(self.owner, self.conversation)
@@ -218,6 +388,40 @@ class ConversationWorkspaceTests(TestCase):
             second_workspace = provision_workspace(self.owner, second)
             with self.assertRaises(WorkspaceQuotaExceeded):
                 second_workspace.write_file(self.owner, "working/second.txt", b"1234")
+
+    def test_runner_quota_rejection_preserves_revision_and_previous_file(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.commit_file_change(self.owner, "working/kept.txt", b"kept", "complete")
+            limits = ChatLimits.objects.get(pk=1)
+            limits.workspace_conversation_bytes = 4
+            limits.save(update_fields=("workspace_conversation_bytes",))
+
+            def oversized_runner(candidate, command, timeout, cancelled):
+                (candidate / "working" / "large.txt").write_bytes(b"x" * 5)
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 large.py",
+                timeout=10,
+                runner=oversized_runner,
+            )
+            self.assertEqual(result["reason"], "workspace_quota")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 1)
+            self.assertEqual(workspace.read_file("working/kept.txt"), b"kept")
+            with self.assertRaises(FileNotFoundError):
+                workspace.read_file("working/large.txt")
 
     def test_confirmed_deletion_closes_admission_and_recovery_cleans_staging(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
@@ -571,6 +775,32 @@ class ConversationWorkspaceTests(TestCase):
             retry_pending_workspace_artifacts(self.owner, self.conversation)
             self.assertEqual(SkillArtifact.objects.filter(run__reply=reply, name="pending.txt").count(), 1)
             self.assertEqual(WorkspaceArtifactDelivery.objects.filter(workspace=workspace, state="pending").count(), 0)
+
+    def test_stale_pending_delivery_is_not_republished_after_output_changes(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Changed pending output",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.commit_file_change(self.owner, "output/report.txt", b"old", "complete")
+            WorkspaceArtifactDelivery.objects.create(
+                workspace=workspace,
+                reply=reply,
+                relative_path="report.txt",
+                md5=hashlib.md5(b"old").hexdigest(),
+                revision=workspace.revision,
+                payload=b"old",
+                state="pending",
+            )
+            workspace.commit_file_change(self.owner, "output/report.txt", b"new", "complete")
+
+            retry_pending_workspace_artifacts(self.owner, self.conversation)
+
+            self.assertFalse(SkillArtifact.objects.filter(run__reply=reply, name="report.txt").exists())
+            delivery = WorkspaceArtifactDelivery.objects.get(workspace=workspace, relative_path="report.txt")
+            self.assertEqual(delivery.state, "superseded")
 
     def test_conversation_deletion_suppresses_pending_output_delivery(self):
         reply = Message.objects.create(

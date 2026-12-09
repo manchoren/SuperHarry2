@@ -80,6 +80,11 @@ AUTO_CHAT_MODEL = os.environ.get("AUTO_CHAT_MODEL", CHAT_MODEL)
 CSV_SPOOL = os.environ.get("CSV_SPOOL", "")
 SKILL_SPOOL = os.environ.get("SKILL_SPOOL", "")
 CONVERSATION_WORKSPACE_ROOT = os.environ.get("CONVERSATION_WORKSPACE_ROOT", "")
+WORKSPACE_WORKER_URL = os.environ.get("WORKSPACE_WORKER_URL", "")
+WORKSPACE_WORKER_TOKEN = os.environ.get("WORKSPACE_WORKER_TOKEN", "")
+workspace_worker_token_file = os.environ.get("WORKSPACE_WORKER_TOKEN_FILE")
+if workspace_worker_token_file:
+    WORKSPACE_WORKER_TOKEN = Path(workspace_worker_token_file).read_text(encoding="utf-8").strip()
 inference_key_file = os.environ.get("OMNIROUTE_API_KEY_FILE")
 OMNIROUTE_API_KEY = (
     Path(inference_key_file).read_text(encoding="utf-8").strip()

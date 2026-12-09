@@ -13,6 +13,16 @@ COPY superharry/skill_files.py /skill_files.py
 USER app
 ENTRYPOINT ["/usr/bin/python3", "-EsB", "/skill_worker.py"]
 
+FROM python-base AS workspace-worker-host
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends docker-cli \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY scripts/ scripts/
+COPY skill_worker.py /skill_worker.py
+COPY superharry/ /app/superharry/
+ENTRYPOINT ["/usr/bin/python3", "-EsB", "-m", "scripts.workspace_worker"]
+
 FROM python-base AS skill-worker
 COPY requirements-skill.txt /requirements-skill.txt
 RUN /opt/venv/bin/pip install --no-cache-dir --only-binary=:all: -r /requirements-skill.txt
