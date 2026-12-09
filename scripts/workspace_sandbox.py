@@ -443,6 +443,8 @@ def _copy_candidate_to_container(name, staging):
             return False
         for area_name in ("input", "working", "output"):
             source = staging / area_name
+            if not any(source.iterdir()):
+                continue
             copied = subprocess.run(
                 ["docker", "cp", f"{source}/.", f"{name}:/work/{area_name}/"],
                 stdout=subprocess.DEVNULL,
