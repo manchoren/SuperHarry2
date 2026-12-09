@@ -526,6 +526,9 @@ function renderLiveActivity(activity, rows) {
         `${toolActionRows.length} tool action${toolActionRows.length === 1 ? "" : "s"}${toolActionRows.filter(item => item.state === "failed").length ? ` · ${toolActionRows.filter(item => item.state === "failed").length} failed` : ""}`;
       for (const action of toolActionRows) {
         const item = document.createElement("li");
+        item.className = "assistant-activity-action";
+        const heading = document.createElement("div");
+        heading.className = "assistant-activity-action-heading";
         const label = document.createElement("span");
         label.textContent = action.label;
         const state = document.createElement("span");
@@ -534,13 +537,40 @@ function renderLiveActivity(activity, rows) {
         if (action.url) {
           const link = document.createElement("a");
           link.href = action.url;
-          link.textContent = "Queued; view run";
+          link.textContent = action.state === "queued" ? "Queued; view run" : "View result";
           state.append(link);
         } else {
           state.textContent = action.state === "interrupted" ? "Interrupted" : action.state[0].toUpperCase() + action.state.slice(1);
         }
         state.dataset.state = action.state;
-        item.append(label, state);
+        heading.append(label, state);
+        item.append(heading);
+        if (action.operation || action.outcome || action.exit_code != null || action.parameters) {
+          const details = document.createElement("dl");
+          details.className = "assistant-activity-details";
+          const appendDetail = (name, value) => {
+            const row = document.createElement("div");
+            const term = document.createElement("dt");
+            term.textContent = name;
+            const description = document.createElement("dd");
+            description.textContent = String(value);
+            row.append(term, description);
+            details.append(row);
+          };
+          if (action.operation) appendDetail("Operation", action.operation);
+          if (action.parameters && typeof action.parameters === "object") {
+            for (const [name, value] of Object.entries(action.parameters)) {
+              if (name === "command") appendDetail("Command", value);
+              else if (name === "timeout") appendDetail("Timeout", value);
+              else if (name === "input_ids") appendDetail("Input IDs", value);
+              else if (name === "artifact_ids") appendDetail("Artifact IDs", value);
+              else appendDetail(name.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()), value);
+            }
+          }
+          if (action.outcome) appendDetail("Outcome", action.outcome);
+          if (action.exit_code != null) appendDetail("Exit code", action.exit_code);
+          item.append(details);
+        }
         toolActions.append(item);
       }
     } else if (row.kind === "notice") {

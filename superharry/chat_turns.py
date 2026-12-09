@@ -152,7 +152,169 @@ class CoordinatedToolResult:
     status: str
     text: str = ""
     error: str = ""
+    operation: str = ""
+    parameters: dict | None = None
+    outcome: str = ""
+    exit_code: int | None = None
+    result_url: str = ""
 
+
+_SENSITIVE_PARAMETER_MARKERS = (
+    "password",
+    "secret",
+    "token",
+    "credential",
+    "authorization",
+    "cookie",
+    "api_key",
+    "apikey",
+)
+
+
+def _sensitive_key(key):
+    lowered = str(key).casefold().replace("-", "_")
+    return any(marker in lowered for marker in _SENSITIVE_PARAMETER_MARKERS)
+
+
+def _sanitize_sandbox_command(command):
+    if not isinstance(command, str):
+        return ""
+    sanitized = re.sub(
+        r"(?i)\b(password|secret|token|credential|authorization|api[_-]?key|apikey)\b\s*(?:=|:)\s*[^\s]+",
+        r"\1=<redacted>",
+        command,
+    )
+    sanitized = re.sub(
+        r"(?i)(--(?:password|secret|token|credential|api[_-]?key)|-p)\s+[\"']?[^\s\"']+",
+        r"\1 <redacted>",
+        sanitized,
+    )
+    sanitized = re.sub(
+        r"(?i)\b([A-Z][A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|CREDENTIAL|API_KEY))=([^\s]+)",
+        r"\1=<redacted>",
+        sanitized,
+    )
+    return sanitized[:32768]
+
+
+def _tool_dispatch_details(call):
+    name = call.get("name") or ""
+    parameters = {}
+    try:
+        raw = json.loads(call.get("arguments") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+
+    allowed = {
+        "execute_workspace_command": {"command", "timeout"},
+        "invoke_skill": {"name", "input_ids", "artifact_ids"},
+        "search_conversation_files": {"query"},
+        "search_files": {"filename", "query", "use"},
+        "create_skill": {"name", "purpose", "dependencies"},
+        "update_skill": {"name", "purpose", "dependencies"},
+        "prepare_skill": {"name", "entrypoint"},
+        "request_user_input": {"question"},
+        "create_schedule": {"prompt", "due_at", "timezone", "repetition", "input_ids", "preferred_model"},
+        "schedule": {"prompt", "due_at", "timezone", "repetition", "input_ids", "preferred_model"},
+    }.get(name, set())
+    for key in allowed:
+        value = raw.get(key)
+        if value is None or _sensitive_key(key):
+            continue
+        if name == "execute_workspace_command" and key == "command":
+            value = _sanitize_sandbox_command(value)
+        elif isinstance(value, str):
+            value = value[:2000]
+        elif isinstance(value, list):
+            value = value[:5]
+        if value is not None:
+            parameters[key] = value
+
+    operation = ""
+    if name == "execute_workspace_command":
+        operation = parameters.get("command", "")
+    elif name == "invoke_skill":
+        operation = parameters.get("name", "")
+        if parameters.get("input"):
+            operation = f"{operation}: {parameters['input']}" if operation else parameters["input"]
+    elif name == "search_conversation_files":
+        operation = parameters.get("query", "")
+    elif name == "search_files":
+        operation = parameters.get("query") or parameters.get("filename") or parameters.get("use") or ""
+    elif name == "create_skill" or name == "update_skill":
+        operation = parameters.get("name", "")
+    elif name == "prepare_skill":
+        operation = parameters.get("name", "")
+    elif name == "create_schedule" or name == "schedule":
+        operation = parameters.get("prompt", "")
+    return {"parameters": parameters, "operation": operation[:2000]}
+
+
+def _concise_tool_outcome(tool_result):
+    if isinstance(tool_result.text, str):
+        text = tool_result.text.strip()
+    else:
+        text = ""
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        payload = None
+    if isinstance(payload, dict):
+        status = payload.get("status")
+        reason = payload.get("reason")
+        if status == "complete":
+            return "Completed successfully"
+        if status == "cancelled" or payload.get("cancelled"):
+            return "Cancelled"
+        if status == "timeout" or payload.get("timed_out"):
+            return "Timed out"
+        if status == "failed":
+            return f"Failed: {reason}"[:200] if isinstance(reason, str) and reason else "Failed"
+        if status in {"queued", "pending"}:
+            return "Queued"
+    if tool_result.status in {"failed", "timeout", "cancelled", "interrupted"}:
+        if tool_result.status == "timeout":
+            return "Timed out"
+        if tool_result.status == "cancelled":
+            return "Cancelled"
+        if tool_result.status == "interrupted":
+            return "Interrupted"
+        return "Failed"
+    if tool_result.status == "continue":
+        if "queued" in text.casefold() or "waiting" in text.casefold():
+            return "Queued"
+        return "Completed"
+    return ""
+
+
+def _tool_result_details(call, tool_result):
+    details = _tool_dispatch_details(call)
+    outcome = tool_result.outcome or _concise_tool_outcome(tool_result)
+    exit_code = tool_result.exit_code
+    result_url = tool_result.result_url
+    operation = tool_result.operation or details["operation"]
+    try:
+        payload = json.loads(tool_result.text)
+    except (json.JSONDecodeError, TypeError):
+        payload = None
+    if isinstance(payload, dict):
+        if exit_code is None and type(payload.get("exit_status")) is int:
+            exit_code = payload["exit_status"]
+        if not result_url:
+            candidate = payload.get("result_url")
+            if isinstance(candidate, str) and candidate.startswith("/"):
+                result_url = candidate
+    if tool_result.error and not outcome:
+        outcome = tool_result.error[:200]
+    details.update({
+        "operation": operation,
+        "outcome": outcome,
+        "exit_code": exit_code,
+        "url": result_url,
+    })
+    return details
 
 def _activity_tool_label(name):
     labels = {
@@ -467,7 +629,16 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                             _update_activity(reply, reasoning_row)
                             yield {"activity": reasoning_row}
                             reasoning_started = None
-                        tool_row = {"kind": "tool", "label": tool_label, "state": "running"}
+                        dispatch_details = _tool_dispatch_details(call)
+                        tool_row = {
+                            "kind": "tool",
+                            "label": tool_label,
+                            "state": "running",
+                        }
+                        if dispatch_details["parameters"]:
+                            tool_row["parameters"] = dispatch_details["parameters"]
+                        if dispatch_details["operation"]:
+                            tool_row["operation"] = dispatch_details["operation"]
                         _update_activity(reply, tool_row)
                         yield {"activity": tool_row}
                         text_seen = False
@@ -1305,11 +1476,30 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 tool_state = "failed"
             else:
                 tool_state = "complete"
-            tool_outcome = {"kind": "tool", "label": tool_label, "state": tool_state}
+            dispatch_details = _tool_dispatch_details(followup)
+            result_details = _tool_result_details(
+                followup,
+                CoordinatedToolResult(tool_state, tool_result),
+            )
+            tool_outcome = {
+                "kind": "tool",
+                "label": tool_label,
+                "state": tool_state,
+            }
+            if dispatch_details["parameters"]:
+                tool_outcome["parameters"] = dispatch_details["parameters"]
+            if result_details["operation"]:
+                tool_outcome["operation"] = result_details["operation"]
+            if result_details["outcome"] and tool_state != "queued":
+                tool_outcome["outcome"] = result_details["outcome"]
+            if result_details["exit_code"] is not None:
+                tool_outcome["exit_code"] = result_details["exit_code"]
             if tool_state == "queued":
                 run_url = _queued_activity_url(reply, submission.owner, tool_result)
                 if run_url:
                     tool_outcome["url"] = run_url
+            elif result_details["url"]:
+                tool_outcome["url"] = result_details["url"]
             _update_activity(reply, tool_outcome)
             yield {"activity": tool_outcome}
             if tool_state == "queued":
@@ -1614,7 +1804,16 @@ def execute_coordinated_turn(
                             _update_activity(reply, reasoning_row)
                             yield {"activity": reasoning_row}
                             reasoning_started = None
-                        tool_row = {"kind": "tool", "label": tool_label, "state": "running"}
+                        dispatch_details = _tool_dispatch_details(call)
+                        tool_row = {
+                            "kind": "tool",
+                            "label": tool_label,
+                            "state": "running",
+                        }
+                        if dispatch_details["parameters"]:
+                            tool_row["parameters"] = dispatch_details["parameters"]
+                        if dispatch_details["operation"]:
+                            tool_row["operation"] = dispatch_details["operation"]
                         _update_activity(reply, tool_row)
                         yield {"activity": tool_row}
                         text_seen = False
@@ -1622,11 +1821,26 @@ def execute_coordinated_turn(
                         if not isinstance(tool_result, CoordinatedToolResult):
                             raise ValueError("The tool returned an invalid outcome.")
                         tool_state = "failed" if tool_result.status in ("failed", "timeout", "cancelled", "interrupted") else ("queued" if "queued" in tool_result.text.casefold() else "complete")
-                        tool_outcome = {"kind": "tool", "label": tool_label, "state": tool_state}
+                        result_details = _tool_result_details(call, tool_result)
+                        tool_outcome = {
+                            "kind": "tool",
+                            "label": tool_label,
+                            "state": tool_state,
+                        }
+                        if result_details["parameters"]:
+                            tool_outcome["parameters"] = result_details["parameters"]
+                        if result_details["operation"]:
+                            tool_outcome["operation"] = result_details["operation"]
+                        if result_details["outcome"] and tool_state != "queued":
+                            tool_outcome["outcome"] = result_details["outcome"]
+                        if result_details["exit_code"] is not None:
+                            tool_outcome["exit_code"] = result_details["exit_code"]
                         if tool_state == "queued":
                             run_url = _queued_activity_url(reply, submission.owner, tool_result.text)
                             if run_url:
                                 tool_outcome["url"] = run_url
+                        elif result_details["url"]:
+                            tool_outcome["url"] = result_details["url"]
                         _update_activity(reply, tool_outcome)
                         yield {"activity": tool_outcome}
                         if tool_state == "queued":

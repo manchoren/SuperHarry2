@@ -163,6 +163,57 @@ class CoordinatedTurnTests(TestCase):
             }],
         )
 
+    def test_workspace_tool_dispatch_persists_approved_details_and_outcome(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "execute_workspace_command",
+                    "arguments": '{"command":"printf ok","timeout":30,"secret":"do-not-persist"}',
+                }
+            }
+
+        def tool_handler(call):
+            return CoordinatedToolResult(
+                "continue",
+                "Workspace command completed.",
+                operation="printf ok",
+                parameters={"command": "printf ok", "timeout": 30},
+                outcome="Completed successfully",
+                exit_code=0,
+                result_url="/workspace/results/example/",
+            )
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Run printf"}],
+            gateway=gateway,
+            tool_handler=tool_handler,
+        ))
+
+        activity_events = [
+            event["activity"] for event in events
+            if isinstance(event, dict) and "activity" in event
+        ]
+        self.assertEqual(
+            [(row["label"], row["state"]) for row in activity_events],
+            [("Execute workspace command", "running"), ("Execute workspace command", "complete")],
+        )
+        running, completed = activity_events
+        self.assertEqual(running["operation"], "printf ok")
+        self.assertEqual(running["parameters"], {"command": "printf ok", "timeout": 30})
+        self.assertEqual(completed["operation"], "printf ok")
+        self.assertEqual(completed["outcome"], "Completed successfully")
+        self.assertEqual(completed["exit_code"], 0)
+        self.assertEqual(completed["url"], "/workspace/results/example/")
+
+        self.submission.reply.refresh_from_db()
+        serialized = str(self.submission.reply.activity)
+        self.assertNotIn("do-not-persist", serialized)
+        self.assertNotIn("secret", serialized)
+
     def test_early_close_marks_running_tool_activity_interrupted(self):
         def gateway(messages, **kwargs):
             kwargs["on_submit"]()
