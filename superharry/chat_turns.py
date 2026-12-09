@@ -2016,9 +2016,13 @@ def execute_coordinated_turn(
     finally:
         with transaction.atomic():
             if not _submission_can_continue(submission):
-                cancelled = True
-                complete = False
-                outcome = ChatTurnOutcome("cancelled")
+                if complete:
+                    cancelled = False
+                    outcome = ChatTurnOutcome("complete")
+                else:
+                    cancelled = True
+                    complete = False
+                    outcome = ChatTurnOutcome("cancelled")
             persisted_reply = Message.objects.select_for_update().filter(
                 pk=reply.pk
             ).first()

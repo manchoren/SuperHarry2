@@ -1015,17 +1015,8 @@ def cancel_submission(request, submission_key):
 
         if reply is not None:
             close_workspace_admission(request.user, reply.conversation)
-            from .models import SkillOutbox, SkillRun
-            active_runs = SkillRun.objects.filter(
-                reply=reply,
-                owner=request.user,
-                lifecycle__in=("", "queued", "running", "preparing"),
-            )
-            for run in active_runs:
-                run.lifecycle = "cancelled"
-                run.lifecycle_generation += 1
-                run.save(update_fields=("lifecycle", "lifecycle_generation"))
-                SkillOutbox.objects.filter(job_id=run.job_id).delete()
+            from .skill_lifecycle import cancel_reply_runs
+            cancel_reply_runs(reply)
 
     return JsonResponse({"status": "cancelling"})
 

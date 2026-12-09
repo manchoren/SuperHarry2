@@ -579,6 +579,29 @@ def retry_execution(run, requested_by):
         return replacement
 
 
+def cancel_reply_runs(reply):
+    directory = spool()
+    identifiers = []
+    runs = SkillRun.objects.filter(
+        reply=reply,
+        lifecycle__in=("", "queued", "running", "preparing"),
+    )
+    for run in runs:
+        outcome = result(directory, run.job_id)
+        if outcome and outcome.get("generation", 0) >= run.lifecycle_generation:
+            continue
+        uncertainty = run.lifecycle_uncertain or bool(
+            directory and (directory / f"{run.job_id}.skill-external").exists()
+        )
+        run.lifecycle = "cancelled"
+        run.lifecycle_generation += 1
+        run.lifecycle_uncertain = uncertainty
+        run.save(update_fields=("lifecycle", "lifecycle_generation", "lifecycle_uncertain"))
+        SkillOutbox.objects.filter(job_id=run.job_id).delete()
+        identifiers.append(run.job_id)
+    return identifiers
+
+
 def cancel_account_work(account, *, include_shared_skills=False):
     directory = spool()
     identifiers = []

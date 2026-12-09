@@ -782,6 +782,18 @@ async function requestComposerCancel(button) {
       headers: token ? {"X-CSRFToken": token} : {},
     });
     if (!response.ok) return;
+    const data = await response.json();
+    if (data.status !== "cancelling") {
+      if (data.status === "cancelled") {
+        const articles = document.querySelectorAll("#messages article");
+        markAttemptCancelled(articles[articles.length - 1]);
+        statusMessage.textContent = "Assistant attempt cancelled.";
+      } else {
+        statusMessage.textContent = "Assistant attempt complete.";
+      }
+      restoreComposerSend();
+      return;
+    }
   } catch {
     return;
   }
@@ -1051,6 +1063,7 @@ async function submitChat(event) {
         markAttemptCancelled(output.parentElement);
         statusMessage.textContent = "Assistant attempt cancelled.";
         restoreComposerSend();
+        return;
       } else if (outcome === "complete") {
         restoreComposerSend();
       }
