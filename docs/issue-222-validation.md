@@ -4,6 +4,7 @@
 
 - Local checkout: `C:\SuperHarry2-worktrees\issue-222`
 - Branch: `copilot/issue-222-verify-workspace-flow`
+- Tested revision: `1c48a7830540badd7287953c5c0605be871b199f`
 - Docker Desktop: 4.100.1
 - Docker Engine: 29.9.3
 - runc: 1.5.3
