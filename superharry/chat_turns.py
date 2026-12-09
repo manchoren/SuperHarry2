@@ -194,7 +194,23 @@ def _sanitize_sandbox_command(command):
         r"\1=<redacted>",
         sanitized,
     )
+    sanitized = re.sub(
+        r"(?i)\b(cookie|authorization)\s*:\s*[^,;]+",
+        r"\1: <redacted>",
+        sanitized,
+    )
+    sanitized = re.sub(
+        r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+",
+        "Bearer <redacted>",
+        sanitized,
+    )
     return sanitized[:32768]
+
+
+def _sanitize_sensitive_text(value):
+    if not isinstance(value, str):
+        return ""
+    return _sanitize_sandbox_command(value).replace("\n", " ").strip()[:2000]
 
 
 def _tool_dispatch_details(call):
@@ -209,7 +225,7 @@ def _tool_dispatch_details(call):
 
     allowed = {
         "execute_workspace_command": {"command", "timeout"},
-        "invoke_skill": {"name", "input_ids", "artifact_ids"},
+        "invoke_skill": {"name", "input", "input_ids", "artifact_ids", "action_request"},
         "search_conversation_files": {"query"},
         "search_files": {"filename", "query", "use"},
         "create_skill": {"name", "purpose", "dependencies"},
@@ -226,7 +242,7 @@ def _tool_dispatch_details(call):
         if name == "execute_workspace_command" and key == "command":
             value = _sanitize_sandbox_command(value)
         elif isinstance(value, str):
-            value = value[:2000]
+            value = _sanitize_sensitive_text(value)
         elif isinstance(value, list):
             value = value[:5]
         if value is not None:
@@ -271,7 +287,7 @@ def _concise_tool_outcome(tool_result):
         if status == "timeout" or payload.get("timed_out"):
             return "Timed out"
         if status == "failed":
-            return f"Failed: {reason}"[:200] if isinstance(reason, str) and reason else "Failed"
+            return _sanitize_sensitive_text(f"Failed: {reason}")[:200] if isinstance(reason, str) and reason else "Failed"
         if status in {"queued", "pending"}:
             return "Queued"
     if tool_result.status in {"failed", "timeout", "cancelled", "interrupted"}:
@@ -308,6 +324,8 @@ def _tool_result_details(call, tool_result):
                 result_url = candidate
     if tool_result.error and not outcome:
         outcome = tool_result.error[:200]
+    outcome = _sanitize_sensitive_text(outcome)
+    operation = _sanitize_sensitive_text(operation)
     details.update({
         "operation": operation,
         "outcome": outcome,
@@ -1470,8 +1488,17 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 yield {"activity": reasoning_row}
                 reasoning_started = None
             lowered_result = tool_result.casefold()
-            if "queued" in lowered_result or "waiting" in lowered_result:
+            try:
+                structured_result = json.loads(tool_result)
+            except (json.JSONDecodeError, TypeError):
+                structured_result = None
+            structured_status = structured_result.get("status") if isinstance(structured_result, dict) else None
+            if structured_status in {"queued", "pending"} or "queued" in lowered_result or "waiting" in lowered_result:
                 tool_state = "queued"
+            elif structured_status in {"failed", "timeout", "cancelled"}:
+                tool_state = "failed"
+            elif structured_status == "complete":
+                tool_state = "complete"
             elif any(marker in lowered_result for marker in ("could not", "cannot", "unavailable", "invalid", "failed")):
                 tool_state = "failed"
             else:

@@ -214,6 +214,42 @@ class CoordinatedTurnTests(TestCase):
         self.assertNotIn("do-not-persist", serialized)
         self.assertNotIn("secret", serialized)
 
+    def test_invoke_skill_dispatch_persists_only_approved_sanitized_parameters(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": '{"name":"csv-summary","input":"Summarize sales.csv","action_request":"Attach the report","input_ids":[7],"secret":"do-not-persist"}',
+                }
+            }
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Summarize the file"}],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult("continue", "Completed."),
+        ))
+
+        running = next(
+            event["activity"] for event in events
+            if isinstance(event, dict)
+            and isinstance(event.get("activity"), dict)
+            and event["activity"].get("state") == "running"
+        )
+        self.assertEqual(running["operation"], "csv-summary: Summarize sales.csv")
+        self.assertEqual(running["parameters"], {
+            "name": "csv-summary",
+            "input": "Summarize sales.csv",
+            "action_request": "Attach the report",
+            "input_ids": [7],
+        })
+        serialized = str(self.submission.reply.activity)
+        self.assertNotIn("do-not-persist", serialized)
+        self.assertNotIn("secret", serialized)
+
     def test_early_close_marks_running_tool_activity_interrupted(self):
         def gateway(messages, **kwargs):
             kwargs["on_submit"]()
@@ -470,7 +506,7 @@ class CoordinatedTurnTests(TestCase):
             yield {
                 "tool_call": {
                     "name": "invoke_skill",
-                    "arguments": '{"input":"raw input","private":"raw output"}',
+                    "arguments": '{"private":"raw output"}',
                 }
             }
 
