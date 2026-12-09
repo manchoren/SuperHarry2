@@ -373,6 +373,32 @@ class ConversationWorkspaceTests(TestCase):
                 )
         self.assertEqual(result["reason"], "worker_unavailable")
 
+    def test_malformed_private_worker_response_is_distinct_from_unavailable(self):
+        import json
+        from scripts.workspace_transport import run_workspace_transport
+
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory)
+            for area in ("input", "working", "output"):
+                (candidate / area).mkdir()
+            with override_settings(
+                WORKSPACE_WORKER_URL="http://127.0.0.1:8081",
+                WORKSPACE_WORKER_TOKEN="synthetic-worker-token",
+            ), patch(
+                "scripts.workspace_transport.urllib.request.urlopen",
+                side_effect=json.JSONDecodeError("bad response", "x", 0),
+            ):
+                result = run_workspace_transport(
+                    candidate,
+                    "python3 -c \"print('malformed')\"",
+                    10,
+                    threading.Event(),
+                    workspace_identity="workspace-malformed",
+                    operation_id="operation-malformed",
+                    committed_revision=0,
+                )
+        self.assertEqual(result["reason"], "invalid_worker_result")
+
     def test_conversation_and_account_quota_reduced_quota_allows_reduction(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
             workspace = provision_workspace(self.owner, self.conversation)

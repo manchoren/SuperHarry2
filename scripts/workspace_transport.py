@@ -149,7 +149,11 @@ def _post(path, body, timeout):
         return _failed("uncertain_worker_result")
     except urllib.error.URLError:
         return _failed("worker_unavailable")
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except json.JSONDecodeError:
+        return _failed("invalid_worker_result")
+    except UnicodeDecodeError:
+        return _failed("invalid_worker_result")
+    except OSError:
         return _failed("worker_unavailable")
 
 

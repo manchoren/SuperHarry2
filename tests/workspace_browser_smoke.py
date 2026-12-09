@@ -375,7 +375,38 @@ try:
         )
         assert separate_name != container_name
 
-        close_workspace_admission(regular, conversation)
+        separate_container_before = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.Id}}", separate_name],
+            text=True,
+            timeout=15,
+        ).strip()
+
+        subprocess.run(
+            ["docker", "rm", "-f", separate_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+
+        deletion_status = regular_page.evaluate(
+            """async (conversationId) => {
+                const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+                const body = new URLSearchParams({confirmed: "1", return_to_conversation: ""});
+                const response = await fetch(`/chat/${conversationId}/delete/`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "X-CSRFToken": match ? decodeURIComponent(match[1]) : "",
+                    },
+                    body,
+                });
+                return response.status;
+            }""",
+            conversation.pk,
+        )
+        assert deletion_status in {200, 302}, deletion_status
+        assert not Conversation.objects.filter(pk=conversation.pk).exists()
         removal = subprocess.run(
             ["docker", "container", "inspect", container_name],
             stdout=subprocess.DEVNULL,
@@ -383,14 +414,7 @@ try:
             timeout=15,
             check=False,
         )
-        if removal.returncode == 0:
-            subprocess.run(
-                ["docker", "rm", "-f", container_name],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=15,
-                check=False,
-            )
+        assert removal.returncode != 0
 
         worker_server.shutdown()
         worker_server.server_close()
@@ -420,6 +444,17 @@ try:
         )
         assert restarted["status"] == "complete", restarted
         assert restarted["stdout"].strip() == "committed-after-separate-chat", restarted
+        restarted_name = (
+            "superharry-workspace-"
+            + hashlib.sha256(separate_identity.encode("utf-8")).hexdigest()[:20]
+        )
+        restarted_container = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.Id}}", restarted_name],
+            text=True,
+            timeout=15,
+        ).strip()
+        assert restarted_container
+        assert restarted_container != separate_container_before
         close_workspace_admission(regular, separate)
         subprocess.run(
             ["docker", "rm", "-f", separate_name],
