@@ -4,7 +4,7 @@
 
 - Local checkout: `C:\SuperHarry2-worktrees\issue-222`
 - Branch: `copilot/issue-222-verify-workspace-flow`
-- Tested revision: `1c48a7830540badd7287953c5c0605be871b199f`
+- Tested revision: `3ec864cb1e9a01b17dfd48f93dc6cf4e2c68839e`
 - Docker Desktop: 4.100.1
 - Docker Engine: 29.9.3
 - runc: 1.5.3
@@ -72,6 +72,18 @@ The Django recovery service was restarted and recovered HTTP availability:
 docker restart superharry2-django-1
 Django restart health: HTTP 200
 superharry2-django-1 Up 3 seconds
+```
+
+The scheduler and Django containers were restarted together and remained reachable:
+
+```text
+docker restart superharry2-scheduler-1
+docker restart superharry2-django-1
+scheduler/Django HTTP 200
+superharry2-scheduler-1 Up 7 seconds
+superharry2-django-1 Up 5 seconds
+python -m tests.workspace_sandbox_smoke
+Workspace sandbox smoke passed.
 ```
 
 ## Deployment evidence
