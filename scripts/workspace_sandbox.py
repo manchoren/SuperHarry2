@@ -400,6 +400,10 @@ def _start_container(name, staging, identity, image):
             "--mount", f"type=bind,source={staging.resolve()},target=/work",
             "--mount", f"type=bind,source={(staging/'input').resolve()},target=/work/input,readonly",
         ]
+    else:
+        command[command.index(image)-2:command.index(image)-2] = [
+            "--tmpfs=/work:rw,nosuid,nodev,size=64m,mode=1777",
+        ]
     try:
         created = subprocess.run(
             command,
