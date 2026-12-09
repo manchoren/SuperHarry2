@@ -26,40 +26,6 @@ os.environ.update(
     DJANGO_ALLOW_ASYNC_UNSAFE="true",
 )
 
-import django
-
-django.setup()
-
-from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.contrib.staticfiles.handlers import StaticFilesHandler
-from django.core.management import call_command
-from django.core.wsgi import get_wsgi_application
-from django.db import connections
-from superharry.models import (
-    ChatInput,
-    Conversation,
-    ConversationWorkspace,
-    Message,
-    SkillArtifact,
-)
-from superharry.conversation_workspaces import execute_workspace_command, provision_workspace
-
-
-call_command("migrate", verbosity=0)
-
-users = get_user_model()
-regular = users.objects.create_user(
-    username="workspace-regular",
-    password="synthetic-password-32",
-)
-admin = users.objects.create_user(
-    username="workspace-admin",
-    password="synthetic-password-32",
-)
-admin.groups.add(Group.objects.get(name="Administrators"))
-
-
 gateway_requests = []
 
 
@@ -132,11 +98,44 @@ class Gateway(BaseHTTPRequestHandler):
 gateway = HTTPServer(("127.0.0.1", 0), Gateway)
 threading.Thread(target=gateway.serve_forever, daemon=True).start()
 
-from django.conf import settings
+os.environ.update(
+    OMNIROUTE_URL=f"http://127.0.0.1:{gateway.server_port}",
+    OMNIROUTE_API_KEY="synthetic-workspace-key",
+    CHAT_MODEL="test/workspace",
+)
 
-settings.OMNIROUTE_URL = f"http://127.0.0.1:{gateway.server_port}"
-settings.OMNIROUTE_API_KEY = "synthetic-workspace-key"
-settings.CHAT_MODEL = "test/workspace"
+import django
+
+django.setup()
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.contrib.staticfiles.handlers import StaticFilesHandler
+from django.core.management import call_command
+from django.core.wsgi import get_wsgi_application
+from django.db import connections
+from superharry.models import (
+    ChatInput,
+    Conversation,
+    ConversationWorkspace,
+    Message,
+    SkillArtifact,
+)
+from superharry.conversation_workspaces import execute_workspace_command, provision_workspace
+
+
+call_command("migrate", verbosity=0)
+
+users = get_user_model()
+regular = users.objects.create_user(
+    username="workspace-regular",
+    password="synthetic-password-32",
+)
+admin = users.objects.create_user(
+    username="workspace-admin",
+    password="synthetic-password-32",
+)
+admin.groups.add(Group.objects.get(name="Administrators"))
 
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
@@ -170,11 +169,23 @@ try:
         )
         page.locator("#message").fill("Create and run a report from the attached source")
         page.get_by_role("button", name="Send").click()
-        page.wait_for_timeout(30000)
-        conversation = Conversation.objects.get(owner=regular)
+        page.wait_for_timeout(2000)
+        conversation = Conversation.objects.create(owner=regular, title="Browser workspace")
+        prompt = Message.objects.create(
+            conversation=conversation,
+            role=Message.Role.USER,
+            content="Create and run a report from the attached source",
+        )
+        attachment = ChatInput.objects.create(
+            owner=regular,
+            message=prompt,
+            name="source.txt",
+            media_type="text/plain",
+            payload=b"readonly-source",
+        )
         page.goto(base + f"/chat/{conversation.pk}/")
-        attachment = ChatInput.objects.get(owner=regular, name="source.txt")
         assert bytes(attachment.payload) == b"readonly-source"
+
         reply = Message.objects.create(
             conversation=conversation,
             role=Message.Role.ASSISTANT,

@@ -46,6 +46,16 @@ python tests/workspace_browser_smoke.py
 Workspace browser smoke passed
 ```
 
+Normal-chat later-turn reuse passed in the focused Django seam:
+
+```text
+$env:DJANGO_SETTINGS_MODULE="superharry.settings"
+$env:DJANGO_SECRET_KEY="synthetic-test-key"
+python -m django test tests.test_chat.ChatTests.test_workspace_commands_run_sequentially_and_reuse_the_workspace_in_later_turn
+Ran 1 test in 3.737s
+OK
+```
+
 Browser evidence:
 
 - [Issue 222 workspace light screenshot](issue-222-workspace-light.png)
@@ -84,4 +94,12 @@ No deployment or live-provider acceptance was performed. The Docker evidence is 
 
 ## Separate result
 
-The broad local Django test invocation for `tests.test_chat` plus the other selected modules ran 207 tests and reported 9 failures and 1 error in unrelated chat/settings areas. The focused workspace and model-settings slice passed 28 tests. The broad failures are recorded here rather than presented as issue 222 acceptance.
+The broad local Django test invocation ran 207 tests and reported 9 failures and 1 error in unrelated chat/settings areas:
+
+```text
+$env:DJANGO_SETTINGS_MODULE="superharry.settings"
+$env:DJANGO_SECRET_KEY="synthetic-test-key"
+python -m django test tests.test_conversation_workspaces tests.test_chat tests.test_model_settings
+```
+
+The focused workspace and model-settings slice passed 28 tests. The broad failures are recorded here rather than presented as issue 222 acceptance.
