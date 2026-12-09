@@ -1,8 +1,10 @@
 import tempfile
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import DatabaseError
 from django.test import TestCase, override_settings
 
 from superharry.models import (
@@ -11,6 +13,8 @@ from superharry.models import (
     Conversation,
     ConversationWorkspace,
     Message,
+    SkillArtifact,
+    WorkspaceArtifactDelivery,
 )
 from superharry.conversation_workspaces import (
     WorkspaceBusy,
@@ -19,8 +23,10 @@ from superharry.conversation_workspaces import (
     begin_workspace_operation,
     close_workspace_admission,
     execute_workspace_command,
+    publish_workspace_outputs,
     provision_workspace,
     recover_workspace,
+    retry_pending_workspace_artifacts,
 )
 
 
@@ -374,3 +380,232 @@ class ConversationWorkspaceTests(TestCase):
             )
             with self.assertRaises(WorkspaceDeletionClosed):
                 begin_workspace_operation(other, self.conversation)
+
+    def test_successful_commands_publish_changed_outputs_as_distinct_versions(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Workspace reply",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            provision_workspace(self.owner, self.conversation)
+
+            def runner_for(payload, output_name="report.txt"):
+                def runner(candidate, command, timeout, cancelled):
+                    output = candidate / "output"
+                    output.mkdir(parents=True, exist_ok=True)
+                    (output / output_name).write_bytes(payload)
+                    return {
+                        "status": "complete",
+                        "stdout": "created",
+                        "stderr": "",
+                        "exit_status": 0,
+                        "truncated": False,
+                        "timed_out": False,
+                        "cancelled": False,
+                    }
+                return runner
+
+            execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "create-a",
+                timeout=10,
+                runner=runner_for(b"A"),
+                reply=reply,
+            )
+            execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "create-a-again",
+                timeout=10,
+                runner=runner_for(b"A"),
+                reply=reply,
+            )
+            execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "create-b",
+                timeout=10,
+                runner=runner_for(b"B"),
+                reply=reply,
+            )
+            execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "create-a-final",
+                timeout=10,
+                runner=runner_for(b"A"),
+                reply=reply,
+            )
+
+            versions = list(
+                SkillArtifact.objects.filter(run__reply=reply, name="report.txt")
+                .order_by("pk")
+            )
+            self.assertEqual([bytes(item.payload) for item in versions], [b"A", b"B", b"A"])
+            self.assertEqual(
+                len(set(bytes(item.payload) for item in versions)),
+                2,
+            )
+            workspace = ConversationWorkspace.objects.get(conversation=self.conversation)
+            self.assertEqual(
+                workspace.published_output_versions,
+                {"report.txt": "7fc56270e7a70fa81a5935b72eacbe29"},
+            )
+
+    def test_rename_and_removal_preserve_prior_downloads_and_republish_readded_bytes(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Outputs",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+
+            def runner(candidate, command, timeout, cancelled):
+                output = candidate / "output"
+                output.mkdir(parents=True, exist_ok=True)
+                for path in output.iterdir():
+                    if path.is_file() or path.is_symlink():
+                        path.unlink(missing_ok=True)
+                if command == "rename":
+                    (output / "new.txt").write_bytes(b"renamed")
+                elif command == "remove":
+                    pass
+                else:
+                    (output / "old.txt").write_bytes(b"original")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            execute_workspace_command(self.owner, self.conversation, "create", reply=reply, runner=runner)
+            execute_workspace_command(self.owner, self.conversation, "rename", reply=reply, runner=runner)
+            execute_workspace_command(self.owner, self.conversation, "remove", reply=reply, runner=runner)
+            execute_workspace_command(self.owner, self.conversation, "create", reply=reply, runner=runner)
+
+            artifacts = list(SkillArtifact.objects.filter(run__reply=reply).order_by("pk"))
+            self.assertEqual([artifact.name for artifact in artifacts], ["old.txt", "new.txt", "old.txt"])
+            self.assertEqual([bytes(artifact.payload) for artifact in artifacts], [b"original", b"renamed", b"original"])
+            for artifact in artifacts:
+                self.assertTrue(bytes(artifact.payload))
+
+    def test_outside_output_symlinks_and_limits_are_not_published(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Restricted outputs",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            outside = Path(root).parent / "outside-artifact.txt"
+            outside.write_bytes(b"outside")
+            self.addCleanup(outside.unlink, missing_ok=True)
+
+            def runner(candidate, command, timeout, cancelled):
+                output = candidate / "output"
+                output.mkdir(parents=True, exist_ok=True)
+                (output / "link.txt").symlink_to(outside)
+                (output / "one.txt").write_bytes(b"x")
+                (output / "two.txt").write_bytes(b"y")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            with override_settings(SKILL_OUTPUT_MAX_COUNT=1):
+                execute_workspace_command(self.owner, self.conversation, "limited", reply=reply, runner=runner)
+            self.assertFalse(SkillArtifact.objects.filter(run__reply=reply).exists())
+
+    def test_pending_delivery_retries_without_replaying_command_and_deduplicates(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Pending output",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+
+            def runner(candidate, command, timeout, cancelled):
+                output = candidate / "output"
+                output.mkdir(parents=True, exist_ok=True)
+                (output / "pending.txt").write_bytes(b"snapshot")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            with patch(
+                "superharry.conversation_workspaces.retry_pending_workspace_artifacts",
+                side_effect=DatabaseError("synthetic delivery failure"),
+            ):
+                execute_workspace_command(
+                    self.owner,
+                    self.conversation,
+                    "produce-once",
+                    reply=reply,
+                    runner=runner,
+                )
+
+            pending = WorkspaceArtifactDelivery.objects.filter(workspace=workspace, state="pending")
+            self.assertEqual(pending.count(), 1)
+            self.assertEqual(bytes(pending.get().payload), b"snapshot")
+
+            retry_pending_workspace_artifacts(self.owner, self.conversation)
+            retry_pending_workspace_artifacts(self.owner, self.conversation)
+            self.assertEqual(SkillArtifact.objects.filter(run__reply=reply, name="pending.txt").count(), 1)
+            self.assertEqual(WorkspaceArtifactDelivery.objects.filter(workspace=workspace, state="pending").count(), 0)
+
+    def test_conversation_deletion_suppresses_pending_output_delivery(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Deleted output",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+
+            def runner(candidate, command, timeout, cancelled):
+                output = candidate / "output"
+                output.mkdir(parents=True, exist_ok=True)
+                (output / "deleted.txt").write_bytes(b"deleted")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            with patch(
+                "superharry.conversation_workspaces.retry_pending_workspace_artifacts",
+                side_effect=DatabaseError("synthetic publication failure"),
+            ):
+                execute_workspace_command(
+                    self.owner,
+                    self.conversation,
+                    "produce",
+                    reply=reply,
+                    runner=runner,
+                )
+            self.assertTrue(WorkspaceArtifactDelivery.objects.filter(workspace=workspace).exists())
+            self.conversation.delete()
+            self.assertFalse(WorkspaceArtifactDelivery.objects.filter(workspace_id=workspace.pk).exists())

@@ -3,10 +3,14 @@
 import shutil
 import threading
 import uuid
+import hashlib
+import os
+import stat
 from pathlib import Path
 
 from django.conf import settings
-from django.db import transaction
+from django.db import DatabaseError, transaction
+from django.utils import timezone
 
 from .models import (
     ChatLimits,
@@ -14,6 +18,12 @@ from .models import (
     Conversation,
     ConversationWorkspace,
     ConversationWorkspaceInput,
+    ArtifactDelivery,
+    ArtifactGroup,
+    Message,
+    SkillArtifact,
+    SkillRun,
+    WorkspaceArtifactDelivery,
 )
 
 
@@ -206,7 +216,161 @@ def begin_workspace_operation(owner, conversation):
     return WorkspaceOperation(current, operation_id)
 
 
-def execute_workspace_command(owner, conversation, command, timeout=30, cancelled=None, runner=None):
+def _regular_output_files(workspace):
+    output = (workspace.committed_root / "output").resolve()
+    if not output.exists():
+        return []
+    files = []
+    for root, directories, names in os.walk(output, followlinks=False):
+        directories[:] = [
+            name for name in directories
+            if not (Path(root) / name).is_symlink()
+        ]
+        for name in names:
+            path = Path(root) / name
+            try:
+                if not stat.S_ISREG(path.lstat().st_mode):
+                    continue
+                resolved = path.resolve(strict=True)
+                if not resolved.is_relative_to(output):
+                    continue
+                relative = resolved.relative_to(output).as_posix()
+                if not relative or len(relative.encode("utf-8")) > 255:
+                    continue
+                payload = resolved.read_bytes()
+            except (OSError, RuntimeError):
+                continue
+            files.append((relative, payload))
+    return sorted(files, key=lambda item: item[0])
+
+
+def retry_pending_workspace_artifacts(owner, conversation):
+    workspace = ConversationWorkspace.objects.filter(
+        conversation=conversation,
+        owner=owner,
+    ).first()
+    if workspace is None or not workspace.admission_open:
+        return 0
+    published = 0
+    pending = list(
+        WorkspaceArtifactDelivery.objects.filter(
+            workspace=workspace,
+            state="pending",
+        ).order_by("revision", "pk")
+    )
+    for delivery in pending:
+        try:
+            if not delivery.reply_id or delivery.reply.conversation_id != conversation.pk:
+                continue
+            with transaction.atomic():
+                workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+                if not workspace.admission_open or workspace.conversation_id != conversation.pk:
+                    continue
+                versions = dict(workspace.published_output_versions or {})
+                if versions.get(delivery.relative_path) == delivery.md5:
+                    delivery.state = "published"
+                    delivery.save(update_fields=("state",))
+                    continue
+                run = SkillRun.objects.create(
+                    owner=owner,
+                    reply=delivery.reply,
+                    skill_name="workspace-command",
+                    repository_skill=True,
+                    artifacts_imported=True,
+                )
+                key = hashlib.sha256(delivery.relative_path.casefold().encode("utf-8")).hexdigest()
+                group, _ = ArtifactGroup.objects.get_or_create(
+                    owner=owner,
+                    conversation=conversation,
+                    automatic_key=key,
+                    defaults={"name": delivery.relative_path},
+                )
+                artifact = SkillArtifact.objects.create(
+                    run=run,
+                    group=group,
+                    name=delivery.relative_path,
+                    payload=bytes(delivery.payload),
+                    updated_at=timezone.now(),
+                )
+                ArtifactDelivery.objects.create(
+                    run=run,
+                    artifact=artifact,
+                    name=delivery.relative_path,
+                )
+                delivery.run = run
+                delivery.artifact = artifact
+                delivery.state = "published"
+                delivery.save(update_fields=("run", "artifact", "state"))
+                versions[delivery.relative_path] = delivery.md5
+                workspace.published_output_versions = versions
+                workspace.save(update_fields=("published_output_versions",))
+                published += 1
+        except (DatabaseError, OSError, ValueError, TypeError, KeyError):
+            continue
+    return published
+
+
+def publish_workspace_outputs(owner, conversation, reply=None, workspace=None):
+    if workspace is None:
+        workspace = ConversationWorkspace.objects.filter(
+            conversation=conversation,
+            owner=owner,
+        ).first()
+    if workspace is None or not workspace.admission_open:
+        return 0
+    if reply is None:
+        reply = (
+            Message.objects.filter(
+                conversation=conversation,
+                role=Message.Role.ASSISTANT,
+            ).order_by("-pk").first()
+        )
+    files = _regular_output_files(workspace)
+    max_count = min(5, max(0, int(getattr(settings, "SKILL_OUTPUT_MAX_COUNT", 5))))
+    max_bytes = min(2 * 1024 * 1024, max(0, int(getattr(settings, "SKILL_OUTPUT_MAX_BYTES", 2 * 1024 * 1024))))
+    if len(files) > max_count or sum(len(payload) for _, payload in files) > max_bytes:
+        return 0
+
+    present = {relative for relative, _ in files}
+    versions = dict(workspace.published_output_versions or {})
+    changed = []
+    for relative, payload in files:
+        md5 = hashlib.md5(payload).hexdigest()
+        already_pending = WorkspaceArtifactDelivery.objects.filter(
+            workspace=workspace,
+            relative_path=relative,
+            md5=md5,
+            state="pending",
+        ).exists()
+        if versions.get(relative) != md5 and not already_pending:
+            changed.append((relative, md5, payload))
+
+    removed = sorted(set(versions) - present)
+    if removed:
+        for relative in removed:
+            versions.pop(relative, None)
+        workspace.published_output_versions = versions
+        workspace.save(update_fields=("published_output_versions",))
+
+    for relative, md5, payload in changed:
+        try:
+            WorkspaceArtifactDelivery.objects.update_or_create(
+                workspace=workspace,
+                relative_path=relative,
+                md5=md5,
+                revision=workspace.revision,
+                defaults={
+                    "reply": reply,
+                    "payload": payload,
+                    "state": "pending",
+                },
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return retry_pending_workspace_artifacts(owner, conversation)
+
+
+def execute_workspace_command(owner, conversation, command, timeout=30, cancelled=None, runner=None, reply=None):
     """Execute one command against a private candidate and commit it only on success."""
     if not isinstance(command, str) or not command.strip() or len(command.encode("utf-8")) > 32 * 1024:
         return {
@@ -300,6 +464,10 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
                     "cancelled": True,
                 })
             candidate = None
+            try:
+                publish_workspace_outputs(owner, conversation, reply=reply, workspace=workspace)
+            except (DatabaseError, OSError, ValueError, TypeError, KeyError, WorkspaceDeletionClosed):
+                pass
             return bound_workspace_result(result)
         shutil.rmtree(candidate, ignore_errors=True)
         candidate = None

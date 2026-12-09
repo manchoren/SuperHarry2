@@ -61,6 +61,7 @@ class ConversationWorkspace(models.Model):
     cleanup_pending = models.BooleanField(default=False)
     storage_key = models.CharField(max_length=255, unique=True)
     updated_at = models.DateTimeField(auto_now=True)
+    published_output_versions = models.JSONField(default=dict)
 
     @property
     def storage_path(self):
@@ -303,6 +304,48 @@ class ArtifactDelivery(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("run", "name"), name="unique_artifact_delivery_name")]
+
+
+class WorkspaceArtifactDelivery(models.Model):
+    workspace = models.ForeignKey(
+        ConversationWorkspace,
+        on_delete=models.CASCADE,
+        related_name="artifact_deliveries",
+    )
+    reply = models.ForeignKey(
+        "Message",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="workspace_artifact_deliveries",
+    )
+    run = models.ForeignKey(
+        SkillRun,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="workspace_artifact_deliveries",
+    )
+    artifact = models.ForeignKey(
+        SkillArtifact,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="workspace_delivery",
+    )
+    relative_path = models.CharField(max_length=255)
+    md5 = models.CharField(max_length=32)
+    revision = models.PositiveBigIntegerField()
+    payload = models.BinaryField()
+    state = models.CharField(max_length=16, default="pending")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("workspace", "relative_path", "md5", "revision"),
+                name="unique_workspace_output_delivery",
+            ),
+        ]
 
 
 class FileAccessAudit(models.Model):
