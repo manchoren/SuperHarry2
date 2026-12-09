@@ -7,6 +7,7 @@ services:
     environment:
       WORKSPACE_WORKER_HOST: 0.0.0.0
       WORKSPACE_WORKER_PORT: 8081
+      WORKSPACE_WORKER_IN_CONTAINER: "1"
       WORKSPACE_WORKER_TOKEN_FILE: /run/secrets/workspace_worker_token
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

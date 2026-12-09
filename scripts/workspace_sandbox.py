@@ -329,6 +329,7 @@ class WorkspaceCommandRequest:
 
 
 def _start_container(name, staging, identity, image):
+    container_managed = bool(__import__("os").environ.get("WORKSPACE_WORKER_IN_CONTAINER"))
     if _inspect_running(name):
         expected_hash = hashlib.sha256(identity.encode("utf-8")).hexdigest()
         try:
@@ -345,10 +346,10 @@ def _start_container(name, staging, identity, image):
                 labels = json.loads(label_text)
                 mounts = json.loads(mounts_text)
                 mounted_sources = {Path(mount["Source"]).resolve() for mount in mounts if isinstance(mount, dict)}
-                if (labels.get("superharry.workspace.owner") == "superharry"
+                if (labels.get("superharry.workspace.sha256") == expected_hash
+                        and labels.get("superharry.workspace.owner") == "superharry"
                         and labels.get("superharry.workspace.identity.sha256") == expected_hash
-                        and labels.get("superharry.workspace.sha256") == expected_hash
-                        and staging.resolve() in mounted_sources):
+                        and (container_managed or staging.resolve() in mounted_sources)):
                     return True
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
             pass
@@ -384,8 +385,6 @@ def _start_container(name, staging, identity, image):
         "--security-opt=no-new-privileges",
         "--user=10001:10001", "--log-driver=none",
         "--tmpfs=/tmp:rw,nosuid,nodev,size=16m,mode=1777",
-        "--mount", f"type=bind,source={staging.resolve()},target=/work",
-        "--mount", f"type=bind,source={(staging/'input').resolve()},target=/work/input,readonly",
         "--env", "PATH=/usr/bin:/bin:/usr/local/bin",
         "--env", "HOME=/tmp",
         "--env", "TMPDIR=/tmp",
@@ -396,6 +395,11 @@ def _start_container(name, staging, identity, image):
         image,
         "-c", "exec sleep infinity",
     ]
+    if not container_managed:
+        command[command.index(image)-2:command.index(image)-2] = [
+            "--mount", f"type=bind,source={staging.resolve()},target=/work",
+            "--mount", f"type=bind,source={(staging/'input').resolve()},target=/work/input,readonly",
+        ]
     try:
         created = subprocess.run(
             command,
@@ -414,6 +418,66 @@ def _start_container(name, staging, identity, image):
             check=False,
         )
         return started.returncode == 0 and _inspect_running(name)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _copy_candidate_to_container(name, staging):
+    if not __import__("os").environ.get("WORKSPACE_WORKER_IN_CONTAINER"):
+        return True
+    try:
+        cleared = subprocess.run(
+            ["docker", "exec", name, "/bin/sh", "-c",
+             "rm -rf /work/input /work/working /work/output; mkdir -p /work/input /work/working /work/output"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        if cleared.returncode != 0:
+            return False
+        for area_name in ("input", "working", "output"):
+            source = staging / area_name
+            copied = subprocess.run(
+                ["docker", "cp", f"{source}/.", f"{name}:/work/{area_name}/"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+            if copied.returncode != 0:
+                return False
+        subprocess.run(
+            ["docker", "exec", name, "/bin/sh", "-c",
+             "chmod 0555 /work/input; find /work/input -type d -exec chmod 0555 {} +; find /work/input -type f -exec chmod 0444 {} +"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _copy_container_results_to_staging(name, staging):
+    if not __import__("os").environ.get("WORKSPACE_WORKER_IN_CONTAINER"):
+        return True
+    try:
+        for area_name in ("working", "output"):
+            target = staging / area_name
+            shutil.rmtree(target, ignore_errors=True)
+            target.mkdir()
+            copied = subprocess.run(
+                ["docker", "cp", f"{name}:/work/{area_name}/.", f"{target}/"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+            if copied.returncode != 0:
+                return False
+        return True
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -563,6 +627,11 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
         with _CONTAINER_LOCK:
             _CONTAINERS.pop(identity, None)
         return _failed("invalid_candidate")
+    if not _copy_candidate_to_container(name, staging):
+        _discard_container(name, staging)
+        with _CONTAINER_LOCK:
+            _CONTAINERS.pop(identity, None)
+        return _failed("cleanup_unverified")
 
     payload = json.dumps({
         "operation": "workspace-command",
@@ -653,6 +722,11 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
             with _CONTAINER_LOCK:
                 _CONTAINERS.pop(identity, None)
         if result["status"] == "complete":
+            if not _copy_container_results_to_staging(name, staging):
+                _discard_container(name, staging)
+                with _CONTAINER_LOCK:
+                    _CONTAINERS.pop(identity, None)
+                return _failed("cleanup_unverified")
             if not _copy_back(staging, candidate):
                 _discard_container(name, staging)
                 with _CONTAINER_LOCK:
