@@ -451,7 +451,7 @@ def _copy_candidate_to_container(name, staging):
                 check=False,
             )
             if copied.returncode != 0:
-                print("workspace candidate transfer failed: copy", flush=True)
+                print(f"workspace candidate transfer failed: copy:{area_name}", flush=True)
                 return False
         subprocess.run(
             ["docker", "exec", name, "/bin/sh", "-c",
