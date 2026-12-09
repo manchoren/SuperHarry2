@@ -14,7 +14,7 @@
 
 ## Tested revision and commands
 
-The first implementation revision was `5f7adb0`. The post-rebase and review-fix revision is recorded by the branch head that follows this document.
+The implementation revision is `5f7adb0`; the review-fix and validation revision is `0af83ce`.
 
 ```powershell
 $env:DJANGO_SETTINGS_MODULE="superharry.settings"
@@ -28,17 +28,17 @@ python tests/workspace_browser_smoke.py
 
 ## Docker and browser outcomes
 
-- Focused workspace unit and contract tests passed: 34 tests, 1 skipped.
+- Focused workspace unit and contract tests passed: 35 tests, 1 skipped.
 - Post-rebase Docker smoke passed on bounded rerun: same container ID across three sequential calls, one start, no image pull or build.
 - Browser smoke passed: attached synthetic input, intermediate script reuse, and downloadable `report.txt` versions.
 - Downloaded bytes were verified as `readonly-source` and `readonly-source-revised`.
 - Browser smoke observed cold/warm timings without benchmark enforcement:
-  - Final cold: 2.387 seconds
-  - Warm: 1.633 seconds and 1.665 seconds
+  - Final cold: 2.927 seconds
+  - Warm: 1.726 seconds and 1.562 seconds
 - Docker smoke observed cold/warm timings without benchmark enforcement:
-  - Cold: 2.697 seconds
-  - Warm readonly: 1.614 seconds
-  - Warm offline: 1.495 seconds
+  - Final passing rerun cold: 2.074 seconds
+  - Warm readonly: 1.603 seconds
+  - Warm offline: 1.416 seconds
 
 ## Acceptance mapping
 
