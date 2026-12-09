@@ -593,10 +593,16 @@ def cancel_reply_runs(reply):
         uncertainty = run.lifecycle_uncertain or bool(
             directory and (directory / f"{run.job_id}.skill-external").exists()
         )
-        run.lifecycle = "cancelled"
-        run.lifecycle_generation += 1
-        run.lifecycle_uncertain = uncertainty
-        run.save(update_fields=("lifecycle", "lifecycle_generation", "lifecycle_uncertain"))
+        fields = []
+        if run.lifecycle != "cancelled":
+            run.lifecycle = "cancelled"
+            run.lifecycle_generation += 1
+            fields.extend(("lifecycle", "lifecycle_generation"))
+        if uncertainty != run.lifecycle_uncertain:
+            run.lifecycle_uncertain = uncertainty
+            fields.append("lifecycle_uncertain")
+        if fields:
+            run.save(update_fields=fields)
         SkillOutbox.objects.filter(job_id=run.job_id).delete()
         identifiers.append(run.job_id)
     return identifiers

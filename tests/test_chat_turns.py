@@ -11,7 +11,7 @@ from superharry.chat_turns import (
     execute_coordinated_turn,
 )
 from superharry.gateway import GatewayFailure
-from superharry.models import ChatSubmission, Conversation, Message, VmSkill
+from superharry.models import ChatSubmission, Conversation, Message, SkillRun, VmSkill
 
 
 class CoordinatedTurnTests(TestCase):
@@ -448,6 +448,22 @@ class CoordinatedTurnTests(TestCase):
         self.submission.reply.conversation.delete()
 
         execution.close()
+
+    def test_repeated_reply_run_cancellation_does_not_raise_lifecycle_generation(self):
+        run = SkillRun.objects.create(
+            owner=self.submission.owner,
+            reply=self.submission.reply,
+            skill_name="demo",
+            lifecycle="cancelled",
+            lifecycle_generation=3,
+        )
+        from superharry.skill_lifecycle import cancel_reply_runs
+
+        cancel_reply_runs(self.submission.reply)
+        cancel_reply_runs(self.submission.reply)
+
+        run.refresh_from_db()
+        self.assertEqual(run.lifecycle_generation, 3)
 
     def test_cancellation_before_tool_dispatch_prevents_handler_and_reports_cancelled(self):
         called = False
