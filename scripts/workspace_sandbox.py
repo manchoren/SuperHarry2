@@ -223,19 +223,6 @@ class WorkspaceCommandRequest:
     command: str
     deadline: object
     cancellation: object
-    image: str = WORKSPACE_IMAGE
-
-
-def _deadline_seconds(deadline):
-    if isinstance(deadline, datetime):
-        deadline = deadline.timestamp()
-    if not isinstance(deadline, (int, float)) or isinstance(deadline, bool):
-        return None
-    now = time.time()
-    remaining = deadline - now if deadline > now + 1 else deadline
-    if not 0.1 <= remaining <= MAX_COMMAND_SECONDS:
-        return None
-    return float(remaining)
 
 
 def _start_container(name, staging, identity, image):
@@ -260,6 +247,20 @@ def _start_container(name, staging, identity, image):
                     return True
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
             pass
+        subprocess.run(
+            ["docker", "rm", "-f", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+    elif subprocess.run(
+        ["docker", "container", "inspect", name],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+        check=False,
+    ).returncode == 0:
         subprocess.run(
             ["docker", "rm", "-f", name],
             stdout=subprocess.DEVNULL,
@@ -321,6 +322,9 @@ def _discard_container(name, staging):
     except (OSError, subprocess.SubprocessError):
         pass
     shutil.rmtree(staging, ignore_errors=True)
+    if staging.exists():
+        return False
+    return not _inspect_running(name)
 
 
 def _run_workspace_operation_locked(workspace_identity, operation_id, committed_revision,
@@ -345,8 +349,6 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
         deadline_epoch = deadline.timestamp()
     elif isinstance(deadline, (int, float)) and not isinstance(deadline, bool):
         deadline_epoch = float(deadline)
-        if deadline_epoch <= time.time() + 1:
-            deadline_epoch = time.time() + deadline_epoch
     else:
         return _failed("invalid_deadline")
     remaining = deadline_epoch - time.time()
@@ -425,16 +427,20 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
             process.communicate(timeout=5)
             stopped.set()
             watcher.join(timeout=1)
-            _discard_container(name, staging)
+            cleanup_verified = _discard_container(name, staging)
             with _CONTAINER_LOCK:
                 _CONTAINERS.pop(identity, None)
+            if not cleanup_verified:
+                return _failed("cleanup_unverified")
             return _failed("execution_timeout", timed_out=True)
         stopped.set()
         watcher.join(timeout=1)
         if cancellation.is_set():
-            _discard_container(name, staging)
+            cleanup_verified = _discard_container(name, staging)
             with _CONTAINER_LOCK:
                 _CONTAINERS.pop(identity, None)
+            if not cleanup_verified:
+                return _failed("cleanup_unverified")
             return _failed("cancelled", cancelled=True)
         if len(stdout) > MAX_WORKER_OUTPUT:
             _discard_container(name, staging)
