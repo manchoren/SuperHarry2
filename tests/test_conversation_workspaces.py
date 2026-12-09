@@ -1,5 +1,6 @@
 import tempfile
 import threading
+import hashlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -127,6 +128,35 @@ class ConversationWorkspaceTests(TestCase):
             self.assertEqual(workspace.read_file("input/owned.txt"), b"owned")
             with self.assertRaises(PermissionError):
                 workspace.write_file(self.owner, "input/owned.txt", b"changed")
+
+    def test_complete_runner_cannot_modify_read_only_input(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.copy_imported_input(self.owner, "owned.txt", b"owned")
+
+            def tampering_runner(candidate, command, timeout, cancelled):
+                (candidate / "input" / "owned.txt").write_bytes(b"tampered")
+                return {
+                    "status": "complete",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 tamper.py",
+                timeout=10,
+                runner=tampering_runner,
+            )
+            self.assertEqual(result["reason"], "invalid_candidate")
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 1)
+            self.assertEqual(workspace.read_file("input/owned.txt"), b"owned")
 
     def test_existing_and_new_attachments_stage_in_input_without_source_changes(self):
         existing_prompt = Message.objects.create(
@@ -745,6 +775,32 @@ class ConversationWorkspaceTests(TestCase):
             retry_pending_workspace_artifacts(self.owner, self.conversation)
             self.assertEqual(SkillArtifact.objects.filter(run__reply=reply, name="pending.txt").count(), 1)
             self.assertEqual(WorkspaceArtifactDelivery.objects.filter(workspace=workspace, state="pending").count(), 0)
+
+    def test_stale_pending_delivery_is_not_republished_after_output_changes(self):
+        reply = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.ASSISTANT,
+            content="Changed pending output",
+        )
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.commit_file_change(self.owner, "output/report.txt", b"old", "complete")
+            WorkspaceArtifactDelivery.objects.create(
+                workspace=workspace,
+                reply=reply,
+                relative_path="report.txt",
+                md5=hashlib.md5(b"old").hexdigest(),
+                revision=workspace.revision,
+                payload=b"old",
+                state="pending",
+            )
+            workspace.commit_file_change(self.owner, "output/report.txt", b"new", "complete")
+
+            retry_pending_workspace_artifacts(self.owner, self.conversation)
+
+            self.assertFalse(SkillArtifact.objects.filter(run__reply=reply, name="report.txt").exists())
+            delivery = WorkspaceArtifactDelivery.objects.get(workspace=workspace, relative_path="report.txt")
+            self.assertEqual(delivery.state, "superseded")
 
     def test_conversation_deletion_suppresses_pending_output_delivery(self):
         reply = Message.objects.create(

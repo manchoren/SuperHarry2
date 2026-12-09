@@ -279,6 +279,10 @@ def retry_pending_workspace_artifacts(owner, conversation):
             state="pending",
         ).order_by("revision", "pk")
     )
+    current_outputs = {
+        relative: payload
+        for relative, payload in _regular_output_files(workspace)
+    }
     for delivery in pending:
         try:
             if not delivery.reply_id or delivery.reply.conversation_id != conversation.pk:
@@ -286,6 +290,16 @@ def retry_pending_workspace_artifacts(owner, conversation):
             with transaction.atomic():
                 workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
                 if not workspace.admission_open or workspace.conversation_id != conversation.pk:
+                    continue
+                current_payload = current_outputs.get(delivery.relative_path)
+                current_md5 = hashlib.md5(current_payload).hexdigest() if current_payload is not None else None
+                if (
+                    current_payload is None
+                    or current_md5 != delivery.md5
+                    or bytes(delivery.payload) != current_payload
+                ):
+                    delivery.state = "superseded"
+                    delivery.save(update_fields=("state",))
                     continue
                 versions = dict(workspace.published_output_versions or {})
                 if versions.get(delivery.relative_path) == delivery.md5:
@@ -597,6 +611,19 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
                     "timed_out": False,
                     "cancelled": False,
                 })
+            except ValueError:
+                shutil.rmtree(candidate, ignore_errors=True)
+                candidate = None
+                return bound_workspace_result({
+                    "status": "failed",
+                    "reason": "invalid_candidate",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": None,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                })
             except WorkspaceDeletionClosed:
                 shutil.rmtree(candidate, ignore_errors=True)
                 candidate = None
@@ -774,6 +801,23 @@ def _validate_commit_candidate(candidate):
         return False
 
 
+def _input_snapshot(root):
+    root = Path(root)
+    snapshot = {}
+    if not root.exists():
+        return snapshot
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("Unsafe workspace input.")
+        if path.is_dir():
+            continue
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("Unsupported workspace input.")
+        relative = path.relative_to(root).as_posix()
+        snapshot[relative] = path.read_bytes()
+    return snapshot
+
+
 def commit_workspace_candidate(workspace, owner, candidate, outcome,
                               expected_revision=None, expected_operation=None):
     with transaction.atomic():
@@ -792,6 +836,13 @@ def commit_workspace_candidate(workspace, owner, candidate, outcome,
         if not _validate_commit_candidate(candidate):
             shutil.rmtree(candidate, ignore_errors=True)
             raise ValueError("The candidate contains unsafe or unsupported changes.")
+        if expected_operation is not None:
+            base = workspace_storage_path(workspace)
+            committed_input = _input_snapshot(base / "committed" / "input")
+            candidate_input = _input_snapshot(Path(candidate) / "input")
+            if committed_input != candidate_input:
+                shutil.rmtree(candidate, ignore_errors=True)
+                raise ValueError("The candidate changed read-only workspace inputs.")
         byte_count, file_count = enforce_workspace_quota(workspace, candidate)
         base = workspace_storage_path(workspace)
         committed = base / "committed"
