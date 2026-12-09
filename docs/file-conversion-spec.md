@@ -1,6 +1,6 @@
 # File conversion skill
 
-**Status:** Office-to-PDF and PDF-to-DOCX are implemented locally and have passed the controlled Docker Desktop end-to-end converter checks. Browser automation, deployment, and production acceptance remain separate pending gates.
+**Status:** Office-to-PDF and PDF-to-DOCX are implemented and have passed controlled Docker Desktop converter checks. See [milestones](milestones.md#remaining-acceptance-gates) for the remaining acceptance scope.
 
 ## Problem statement
 

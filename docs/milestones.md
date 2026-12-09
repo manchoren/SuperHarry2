@@ -23,6 +23,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Jobs run in disposable containers without direct network, application credentials, or a Docker socket. Resource limits, bounded outputs, cleanup, owner-scoped results, and approved network mediation are required.
 - CSV summary, document, image, conversion, and browser skills run only from an explicit eligible user request with the selected owned inputs.
 - Browser runtime and consent boundaries follow [the Playwright runtime contract](playwright-browser.md).
+- Conversation workspace files persist across commands. Each command in the current runtime uses a disposable offline container. [Workspace validation (#222)](issue-222-validation.md)
 
 ## 4. File conversion
 
@@ -46,6 +47,7 @@ Controlled development coverage is checked in as executable tests and Docker/bro
 - Docker Desktop smokes cover sandbox isolation, preparation, mediation, cleanup, interruption/recovery, CSV, document/image conversion, browser navigation, sign-in handoff, and owner-approved action review using synthetic data.
 - Issue #135 validated the real `skill-converter-worker` on Docker Desktop with synthetic DOCX, XLSX, PPTX, ODT, ODS, ODP, text PDF, mixed PDF, scanned PDF, image-only DOCX, protected PDF, malformed, corrupt, encrypted-office, over-limit, timeout, cancellation, and failure fixtures. The public Django chat/skill seam verified owned-file selection, source preservation, generated downloads, and cross-owner denial. Browser automation, deployment, and live/production acceptance remain pending.
 - Browser smokes cover representative user-facing screens, narrow layouts, light/dark themes, keyboard focus, reduced motion, overflow, and accessibility samples.
+- The [Chat audit implementation PR (#158)](https://github.com/manchoren/SuperHarry2/pull/158) records focused Django tests, a Docker test for protected PDF rejection, and a browser smoke for list, pagination, filters, empty state, and detail. The smoke does not cover the role and date defaults required by the specification.
 - Controlled gateway tests do not establish live-provider availability. The isolated Ollama/OmniRoute Docker run observed a local reply and a successful Auto request. It did not inject a Free-route failure or identify the effective model for Auto. Directly observed failover and deployment acceptance remain separate.
 - Mwmbl's anonymous availability and contractual terms are not a deployment guarantee. Search remains disabled unless the operator configures the required shared host-side ledger.
 
@@ -53,7 +55,10 @@ Controlled development coverage is checked in as executable tests and Docker/bro
 
 - Complete deployment smoke tests for the current revision and preserve their revision and environment with the release evidence.
 - Verify the selected live hosted route separately from controlled and local model checks.
-- Complete browser automation, deployment, and production evidence for conversion under [#135](https://github.com/manchoren/SuperHarry2/issues/135). Complete audit capture, administrator access, retention, and integration under [#139](https://github.com/manchoren/SuperHarry2/issues/139). The ticket's PDF-to-DOCX example still describes the operation as unavailable and needs reconciliation before audit acceptance.
+- Conversion issue [#135](https://github.com/manchoren/SuperHarry2/issues/135) is closed. Browser automation for the full conversion scope, deployment, and production acceptance remain pending.
+- Chat audit issues [#139](https://github.com/manchoren/SuperHarry2/issues/139) and [#147](https://github.com/manchoren/SuperHarry2/issues/147) are closed. Current code still needs the initial date and owner defaults, collapsed filter summary, and reset behavior from the [audit specification](chat-audit-spec.md#administrator-access). Verify these in the menu-entry browser flow, including records on either side of midnight and an earlier Diagnostic ID lookup. Reconcile audit coverage for send and retry requests that return 404 before a record is created.
+- The [chat history and cancellation specification (#233)](https://github.com/manchoren/SuperHarry2/issues/233) has open implementation and verification tickets for [persistent reasoning (#234)](https://github.com/manchoren/SuperHarry2/issues/234), [per-tool details (#235)](https://github.com/manchoren/SuperHarry2/issues/235), [immediate first send (#236)](https://github.com/manchoren/SuperHarry2/issues/236), and [composer cancellation (#237)](https://github.com/manchoren/SuperHarry2/issues/237).
+- The [reusable workspace specification (#232)](https://github.com/manchoren/SuperHarry2/issues/232) has open tickets for [worker execution (#238)](https://github.com/manchoren/SuperHarry2/issues/238), [container lifecycle (#239)](https://github.com/manchoren/SuperHarry2/issues/239), [Django integration (#240)](https://github.com/manchoren/SuperHarry2/issues/240), and [Docker Desktop and chat acceptance (#241)](https://github.com/manchoren/SuperHarry2/issues/241). Evidence from the disposable runner applies to the current implementation.
 - Revalidate the browser worker, mediator, and shared search ledger before enabling live web search in a deployment.
 
 ## Historical records

@@ -1,12 +1,12 @@
 # Chat processing audit
 
-**Status:** Approved design.
+**Status:** Approved contract. Audit storage, diagnostics, authorized views, and retention are implemented. See [milestones](milestones.md#remaining-acceptance-gates) for outstanding conformance checks.
 
 ## Problem
 
 Chat submissions and assistant attempts currently fail through several independent validation, gateway, tool, and skill paths. Those paths can collapse different causes into a generic response such as "The selected skill is unavailable or its input is invalid." Users cannot identify a failed attempt, and administrators cannot inspect a sanitized processing history without private conversation content.
 
-The approved `convert` skill contract also needs a stable way to explain failures such as the currently unimplemented PDF-to-DOCX operation.
+The `convert` skill uses stable diagnostics for failures, including `protected_pdf` when a PDF is encrypted or password-protected.
 
 ## User outcome
 
