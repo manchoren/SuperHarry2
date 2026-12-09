@@ -1364,6 +1364,12 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         exception_class = type(failure).__name__
         pass
     finally:
+        if complete and reasoning_started is not None:
+            duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+            reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+            _update_activity(reply, reasoning_row)
+            yield {"activity": reasoning_row}
+            reasoning_started = None
         if not complete:
             for row in list(reply.activity or []):
                 if row.get("state") == "running":
@@ -1648,6 +1654,12 @@ def execute_coordinated_turn(
                         continue
                     raise ValueError("The model stream returned an unknown event.")
                 else:
+                    if reasoning_started is not None:
+                        duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
+                        reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": duration_ms}
+                        _update_activity(reply, reasoning_row)
+                        yield {"activity": reasoning_row}
+                        reasoning_started = None
                     complete = True
             if complete and not cancelled:
                 outcome = ChatTurnOutcome("complete")
@@ -1679,7 +1691,16 @@ def execute_coordinated_turn(
                 activity_changed = False
                 for row in persisted_reply.activity or []:
                     if row.get("state") == "running":
-                        finalized_activity.append({**row, "state": "interrupted"})
+                        if row.get("kind") == "reasoning" and complete:
+                            duration_ms = max(
+                                0,
+                                int((time.monotonic() - reasoning_started) * 1000)
+                                if reasoning_started is not None
+                                else row.get("duration_ms", 0),
+                            )
+                            finalized_activity.append({**row, "state": "complete", "duration_ms": duration_ms})
+                        else:
+                            finalized_activity.append({**row, "state": "interrupted"})
                         activity_changed = True
                     else:
                         finalized_activity.append(row)

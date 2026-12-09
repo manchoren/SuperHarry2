@@ -490,7 +490,7 @@ function renderLiveActivity(activity, rows) {
   let noticeDetails = null;
   let noticeActions = null;
   let noticeRows = [];
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     if (row.kind === "tool") {
       if (!toolDetails) {
         toolActionRows = [];
@@ -570,10 +570,10 @@ function renderLiveActivity(activity, rows) {
       toolActions = null;
       const reasoning = document.createElement("details");
       reasoning.className = "sh-reasoning-disclosure";
-      reasoning.dataset.activityKind = "reasoning";
+      reasoning.dataset.activityKind = `reasoning:${index}`;
       reasoning.open = row.state === "running";
-      if (openStates.has("reasoning") && row.state !== "running") {
-        reasoning.open = openStates.get("reasoning");
+      if (openStates.has(reasoning.dataset.activityKind) && row.state !== "running") {
+        reasoning.open = openStates.get(reasoning.dataset.activityKind);
       }
       const summary = document.createElement("summary");
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
