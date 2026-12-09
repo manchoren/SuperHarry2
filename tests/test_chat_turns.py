@@ -158,6 +158,7 @@ class CoordinatedTurnTests(TestCase):
             [{
                 "kind": "tool",
                 "label": "Run skill",
+                "name": "invoke_skill",
                 "state": "queued",
                 "url": f"/skill-runs/{identifier}/",
             }],
@@ -202,6 +203,7 @@ class CoordinatedTurnTests(TestCase):
             [("Execute workspace command", "running"), ("Execute workspace command", "complete")],
         )
         running, completed = activity_events
+        self.assertEqual(running["name"], "execute_workspace_command")
         self.assertEqual(running["operation"], "printf ok")
         self.assertEqual(running["parameters"], {"command": "printf ok", "timeout": 30})
         self.assertEqual(completed["operation"], "printf ok")
@@ -213,6 +215,49 @@ class CoordinatedTurnTests(TestCase):
         serialized = str(self.submission.reply.activity)
         self.assertNotIn("do-not-persist", serialized)
         self.assertNotIn("secret", serialized)
+
+    def test_external_result_link_and_sensitive_nested_parameters_are_not_persisted(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "create_skill",
+                    "arguments": '{"name":"safe-name","purpose":"Safe purpose","dependencies":["password=secret"],"instructions":"Use --token secret","files":{"main.py":"print(1)"}}',
+                }
+            }
+
+        def tool_handler(call):
+            return CoordinatedToolResult(
+                "continue",
+                "Completed.",
+                parameters={
+                    "name": "safe-name",
+                    "purpose": "Safe purpose",
+                    "dependencies": ["password=<redacted>", "safe"],
+                    "instructions": "Use <redacted>",
+                    "files": {"main.py": "print(1)"},
+                },
+                result_url="https://evil.example/result",
+            )
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Create it"}],
+            gateway=gateway,
+            tool_handler=tool_handler,
+        ))
+
+        completed = next(
+            event["activity"] for event in events
+            if isinstance(event, dict)
+            and isinstance(event.get("activity"), dict)
+            and event["activity"].get("state") == "complete"
+        )
+        self.assertNotIn("url", completed)
+        self.assertNotIn("secret", str(completed))
+        self.assertEqual(completed["name"], "create_skill")
 
     def test_structured_failed_workspace_result_is_not_rendered_complete(self):
         def gateway(messages, **kwargs):
@@ -308,14 +353,14 @@ class CoordinatedTurnTests(TestCase):
         running = next(execution)
         self.assertEqual(
             running,
-            {"activity": {"kind": "tool", "label": "Run skill", "state": "running"}},
+            {"activity": {"kind": "tool", "label": "Run skill", "state": "running", "name": "invoke_skill"}},
         )
         execution.close()
 
         self.submission.reply.refresh_from_db()
         self.assertEqual(
             self.submission.reply.activity,
-            [{"kind": "tool", "label": "Run skill", "state": "interrupted"}],
+            [{"kind": "tool", "label": "Run skill", "state": "interrupted", "name": "invoke_skill"}],
         )
 
     def test_early_close_tolerates_conversation_deletion(self):

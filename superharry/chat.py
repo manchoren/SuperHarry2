@@ -52,17 +52,15 @@ def saved_activity_groups(activity):
             action = dict(row)
             parameters = action.get("parameters")
             if isinstance(parameters, dict):
-                from .chat_turns import _sanitize_sandbox_command, _sensitive_key
+                from .chat_turns import _sanitize_sandbox_command, _sanitize_tool_value, _sensitive_key
                 sanitized_parameters = {}
                 for key, value in parameters.items():
                     if _sensitive_key(key):
                         continue
                     if key == "command":
                         value = _sanitize_sandbox_command(value)
-                    elif isinstance(value, str):
-                        value = value[:2000]
-                    elif isinstance(value, list):
-                        value = value[:5]
+                    else:
+                        value = _sanitize_tool_value(value)
                     sanitized_parameters[str(key)] = value
                 action["parameters"] = sanitized_parameters
             if isinstance(action.get("operation"), str):

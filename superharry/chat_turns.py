@@ -228,6 +228,27 @@ def _sanitize_sensitive_text(value):
     return _sanitize_sandbox_command(value).replace("\n", " ").strip()[:2000]
 
 
+def _sanitize_tool_value(value):
+    if isinstance(value, str):
+        return _sanitize_sensitive_text(value)
+    if isinstance(value, list):
+        sanitized = []
+        for item in value[:5]:
+            sanitized_item = _sanitize_tool_value(item)
+            if sanitized_item not in ("", None):
+                sanitized.append(sanitized_item)
+        return sanitized
+    if isinstance(value, dict):
+        return {
+            str(key)[:100]: _sanitize_tool_value(item)
+            for key, item in list(value.items())[:20]
+            if not _sensitive_key(key)
+        }
+    if type(value) in (int, float, bool) or value is None:
+        return value
+    return ""
+
+
 def _approved_result_url(value):
     if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
         return ""
@@ -257,8 +278,8 @@ def _tool_dispatch_details(call):
         "invoke_skill": {"name", "input", "input_ids", "artifact_ids", "action_request"},
         "search_conversation_files": {"query"},
         "search_files": {"filename", "query", "use"},
-        "create_skill": {"name", "purpose", "dependencies"},
-        "update_skill": {"name", "purpose", "dependencies"},
+        "create_skill": {"name", "purpose", "instructions", "files", "dependencies"},
+        "update_skill": {"name", "purpose", "instructions", "files", "dependencies"},
         "prepare_skill": {"name", "entrypoint"},
         "request_user_input": {"question"},
         "create_schedule": {"prompt", "due_at", "timezone", "repetition", "input_ids", "preferred_model"},
@@ -270,10 +291,8 @@ def _tool_dispatch_details(call):
             continue
         if name == "execute_workspace_command" and key == "command":
             value = _sanitize_sandbox_command(value)
-        elif isinstance(value, str):
-            value = _sanitize_sensitive_text(value)
-        elif isinstance(value, list):
-            value = value[:5]
+        else:
+            value = _sanitize_tool_value(value)
         if value is not None:
             parameters[key] = value
 
@@ -336,9 +355,34 @@ def _concise_tool_outcome(tool_result):
 
 def _tool_result_details(call, tool_result):
     details = _tool_dispatch_details(call)
+    if isinstance(tool_result.parameters, dict):
+        name = call.get("name") or ""
+        allowed = {
+            "execute_workspace_command": {"command", "timeout"},
+            "invoke_skill": {"name", "input", "input_ids", "artifact_ids", "action_request"},
+            "search_conversation_files": {"query"},
+            "search_files": {"filename", "query", "use"},
+            "create_skill": {"name", "purpose", "instructions", "files", "dependencies"},
+            "update_skill": {"name", "purpose", "instructions", "files", "dependencies"},
+            "prepare_skill": {"name", "entrypoint"},
+            "request_user_input": {"question"},
+            "create_schedule": {"prompt", "due_at", "timezone", "repetition", "input_ids", "preferred_model"},
+            "schedule": {"prompt", "due_at", "timezone", "repetition", "input_ids", "preferred_model"},
+        }.get(name, set())
+        approved_parameters = {}
+        for key in allowed:
+            if key in tool_result.parameters and not _sensitive_key(key):
+                value = tool_result.parameters[key]
+                if name == "execute_workspace_command" and key == "command":
+                    value = _sanitize_sandbox_command(value)
+                else:
+                    value = _sanitize_tool_value(value)
+                if value not in ("", None, [], {}):
+                    approved_parameters[key] = value
+        details["parameters"] = approved_parameters
     outcome = tool_result.outcome or _concise_tool_outcome(tool_result)
     exit_code = tool_result.exit_code
-    result_url = tool_result.result_url
+    result_url = _approved_result_url(tool_result.result_url)
     operation = tool_result.operation or details["operation"]
     try:
         payload = json.loads(tool_result.text)
@@ -681,6 +725,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                             "kind": "tool",
                             "label": tool_label,
                             "state": "running",
+                            "name": call.get("name") or "",
                         }
                         if dispatch_details["parameters"]:
                             tool_row["parameters"] = dispatch_details["parameters"]
@@ -1541,6 +1586,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 "kind": "tool",
                 "label": tool_label,
                 "state": tool_state,
+                "name": followup.get("name") or "",
             }
             if dispatch_details["parameters"]:
                 tool_outcome["parameters"] = dispatch_details["parameters"]
@@ -1865,6 +1911,7 @@ def execute_coordinated_turn(
                             "kind": "tool",
                             "label": tool_label,
                             "state": "running",
+                            "name": call.get("name") or "",
                         }
                         if dispatch_details["parameters"]:
                             tool_row["parameters"] = dispatch_details["parameters"]
@@ -1892,6 +1939,7 @@ def execute_coordinated_turn(
                             "kind": "tool",
                             "label": tool_label,
                             "state": tool_state,
+                            "name": call.get("name") or "",
                         }
                         if result_details["parameters"]:
                             tool_outcome["parameters"] = result_details["parameters"]
