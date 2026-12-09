@@ -638,6 +638,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         args["command"],
                                         timeout=timeout,
                                         cancelled=cancelled_event,
+                                        reply=reply,
                                     ),
                                     ensure_ascii=False,
                                 )
