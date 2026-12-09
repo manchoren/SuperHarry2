@@ -147,8 +147,10 @@ def _post(path, body, timeout):
         return _failed("uncertain_worker_result")
     except TimeoutError:
         return _failed("uncertain_worker_result")
-    except (urllib.error.URLError, OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return _failed("uncertain_worker_result")
+    except urllib.error.URLError:
+        return _failed("worker_unavailable")
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return _failed("worker_unavailable")
 
 
 def run_workspace_transport(candidate, command, timeout, cancelled,

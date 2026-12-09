@@ -5,6 +5,9 @@ import json
 import sys
 import tempfile
 import threading
+import hashlib
+import subprocess
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -122,6 +125,7 @@ from superharry.models import (
     SkillArtifact,
 )
 from superharry.conversation_workspaces import execute_workspace_command, provision_workspace
+from superharry.conversation_workspaces import close_workspace_admission
 
 
 call_command("migrate", verbosity=0)
@@ -149,6 +153,20 @@ django_server = make_server(
 )
 threading.Thread(target=django_server.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{django_server.server_port}"
+
+from django.conf import settings
+from scripts.workspace_worker import Handler as WorkspaceWorkerHandler
+from scripts.workspace_worker import ThreadingHTTPServer as WorkspaceThreadingHTTPServer
+
+worker_token = "synthetic-workspace-worker-token"
+os.environ["WORKSPACE_WORKER_URL"] = "http://127.0.0.1:0"
+os.environ["WORKSPACE_WORKER_TOKEN"] = worker_token
+settings.WORKSPACE_WORKER_URL = "http://127.0.0.1:0"
+settings.WORKSPACE_WORKER_TOKEN = worker_token
+worker_server = WorkspaceThreadingHTTPServer(("127.0.0.1", 0), WorkspaceWorkerHandler)
+os.environ["WORKSPACE_WORKER_URL"] = f"http://127.0.0.1:{worker_server.server_port}"
+settings.WORKSPACE_WORKER_URL = os.environ["WORKSPACE_WORKER_URL"]
+threading.Thread(target=worker_server.serve_forever, daemon=True).start()
 
 try:
     with sync_playwright() as playwright:
@@ -215,7 +233,22 @@ try:
             "p=Path('/work/working/report.py'); "
             "exec(compile(p.read_text(), str(p), 'exec'))\""
         )
+        workspace_identity = (
+            "workspace-"
+            + hashlib.sha256(workspace.storage_key.encode("utf-8")).hexdigest()[:32]
+        )
+        container_name = (
+            "superharry-workspace-"
+            + hashlib.sha256(workspace_identity.encode("utf-8")).hexdigest()[:20]
+        )
+        image_before = subprocess.check_output(
+            ["docker", "image", "inspect", "-f", "{{.Id}}", "superharry-workspace-worker:local"],
+            text=True,
+            timeout=15,
+        ).strip()
+        call_timings = []
         for command in (create_command, revise_command, unchanged_command):
+            call_started = time.perf_counter()
             result = execute_workspace_command(
                 regular,
                 conversation,
@@ -224,6 +257,37 @@ try:
                 reply=reply,
             )
             assert result["status"] == "complete", result
+            call_elapsed = time.perf_counter() - call_started
+            call_timings.append(call_elapsed)
+            print(f"Workspace browser call timing: {call_elapsed:.3f}s")
+
+        container_ids = []
+        started_at = []
+        for _ in range(3):
+            container_ids.append(subprocess.check_output(
+                ["docker", "inspect", "-f", "{{.Id}}", container_name],
+                text=True,
+                timeout=15,
+            ).strip())
+            started_at.append(subprocess.check_output(
+                ["docker", "inspect", "-f", "{{.State.StartedAt}}", container_name],
+                text=True,
+                timeout=15,
+            ).strip())
+        assert len(set(container_ids)) == 1, container_ids
+        assert len(set(started_at)) == 1, started_at
+        image_after = subprocess.check_output(
+            ["docker", "image", "inspect", "-f", "{{.Id}}", "superharry-workspace-worker:local"],
+            text=True,
+            timeout=15,
+        ).strip()
+        assert image_before == image_after
+        print(
+            "Workspace browser reuse evidence: "
+            f"container={container_ids[0]} cold={call_timings[0]:.3f}s "
+            f"warm={[round(value, 3) for value in call_timings[1:]]} "
+            "one_start=true no_pull=true no_build=true"
+        )
 
         page.goto(base + f"/chat/{conversation.pk}/")
         page.get_by_text("Download report.txt", exact=True).first.wait_for()
@@ -286,9 +350,92 @@ try:
         regular_page.get_by_role("link", name="Profile settings").click()
         assert regular_page.get_by_role("tab", name="Workspaces").count() == 0
 
+        separate = Conversation.objects.create(owner=regular, title="Separate browser workspace")
+        separate_reply = Message.objects.create(
+            conversation=separate,
+            role=Message.Role.ASSISTANT,
+            content="Separate workspace synthetic output",
+        )
+        separate_workspace = provision_workspace(regular, separate)
+        separate_result = execute_workspace_command(
+            regular,
+            separate,
+            "python3 -c \"from pathlib import Path; Path('/work/working/restarted.txt').write_text('committed-after-separate-chat')\"",
+            timeout=30,
+            reply=separate_reply,
+        )
+        assert separate_result["status"] == "complete", separate_result
+        separate_identity = (
+            "workspace-"
+            + hashlib.sha256(separate_workspace.storage_key.encode("utf-8")).hexdigest()[:32]
+        )
+        separate_name = (
+            "superharry-workspace-"
+            + hashlib.sha256(separate_identity.encode("utf-8")).hexdigest()[:20]
+        )
+        assert separate_name != container_name
+
+        close_workspace_admission(regular, conversation)
+        removal = subprocess.run(
+            ["docker", "container", "inspect", container_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        if removal.returncode == 0:
+            subprocess.run(
+                ["docker", "rm", "-f", container_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+
+        worker_server.shutdown()
+        worker_server.server_close()
+        unavailable = execute_workspace_command(
+            regular,
+            separate,
+            "python3 -c \"print('worker-down')\"",
+            timeout=30,
+            reply=separate_reply,
+        )
+        assert unavailable["reason"] == "worker_unavailable", unavailable
+
+        from scripts import workspace_sandbox
+        with workspace_sandbox._CONTAINER_LOCK:
+            workspace_sandbox._CONTAINERS.clear()
+        workspace_sandbox._RECONCILED = False
+        worker_server = WorkspaceThreadingHTTPServer(("127.0.0.1", 0), WorkspaceWorkerHandler)
+        os.environ["WORKSPACE_WORKER_URL"] = f"http://127.0.0.1:{worker_server.server_port}"
+        settings.WORKSPACE_WORKER_URL = os.environ["WORKSPACE_WORKER_URL"]
+        threading.Thread(target=worker_server.serve_forever, daemon=True).start()
+        restarted = execute_workspace_command(
+            regular,
+            separate,
+            "python3 -c \"from pathlib import Path; print(Path('/work/working/restarted.txt').read_text())\"",
+            timeout=30,
+            reply=separate_reply,
+        )
+        assert restarted["status"] == "complete", restarted
+        assert restarted["stdout"].strip() == "committed-after-separate-chat", restarted
+        close_workspace_admission(regular, separate)
+        subprocess.run(
+            ["docker", "rm", "-f", separate_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+
         browser.close()
         print("Workspace browser smoke passed")
 finally:
+    worker_server.shutdown()
+    worker_server.server_close()
     django_server.shutdown()
+    django_server.server_close()
     gateway.shutdown()
+    gateway.server_close()
     connections.close_all()

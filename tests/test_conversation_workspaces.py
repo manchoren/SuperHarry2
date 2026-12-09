@@ -351,6 +351,28 @@ class ConversationWorkspaceTests(TestCase):
             )
             self.assertEqual(result["reason"], "image_unavailable")
 
+    def test_stopped_private_worker_transport_is_normalized_as_unavailable(self):
+        from scripts.workspace_transport import run_workspace_transport
+
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory)
+            for area in ("input", "working", "output"):
+                (candidate / area).mkdir()
+            with override_settings(
+                WORKSPACE_WORKER_URL="http://127.0.0.1:1",
+                WORKSPACE_WORKER_TOKEN="synthetic-worker-token",
+            ):
+                result = run_workspace_transport(
+                    candidate,
+                    "python3 -c \"print('down')\"",
+                    10,
+                    threading.Event(),
+                    workspace_identity="workspace-down",
+                    operation_id="operation-down",
+                    committed_revision=0,
+                )
+        self.assertEqual(result["reason"], "worker_unavailable")
+
     def test_conversation_and_account_quota_reduced_quota_allows_reduction(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
             workspace = provision_workspace(self.owner, self.conversation)
