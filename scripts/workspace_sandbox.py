@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import json
+import math
+import os
 import shutil
 import stat
 import subprocess
@@ -24,6 +26,24 @@ _CONTAINERS = {}
 _CONTAINER_LOCK = threading.Lock()
 _WORKSPACE_EXECUTION_LOCKS = {}
 _WORKSPACE_EXECUTION_LOCKS_LOCK = threading.Lock()
+_RECONCILED = False
+_RECONCILE_LOCK = threading.Lock()
+
+
+def get_workspace_container_limits():
+    try:
+        idle_seconds = float(os.environ.get("SUPERHARRY_WORKSPACE_IDLE_SECONDS", "300"))
+    except (TypeError, ValueError):
+        idle_seconds = 300.0
+    if not math.isfinite(idle_seconds) or idle_seconds <= 0:
+        idle_seconds = 300.0
+    try:
+        container_cap = int(os.environ.get("SUPERHARRY_WORKSPACE_CONTAINER_CAP", "4"))
+    except (TypeError, ValueError):
+        container_cap = 4
+    if container_cap <= 0:
+        container_cap = 1
+    return idle_seconds, container_cap
 
 
 def _opaque_id(value, label):
@@ -194,24 +214,107 @@ def _inspect_running(name):
         return False
 
 
-def remove_workspace_container(job_id):
-    name = workspace_container_name(job_id)
-    with _CONTAINER_LOCK:
-        record = _CONTAINERS.pop(str(job_id), None)
-        if record:
-            staging = record["staging"]
-            shutil.rmtree(staging, ignore_errors=True)
+def _inspect_container_state(name):
     try:
-        subprocess.run(
-            ["docker", "rm", "-f", name],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        result = subprocess.run(
+            ["docker", "container", "inspect", "--format={{.State.Status}}", name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             timeout=15,
             check=False,
+            text=True,
         )
-        return not _inspect_running(name)
+        if result.returncode == 0:
+            status = result.stdout.strip().lower()
+            if status == "running":
+                return "running"
+            if status:
+                return "stopped"
+        stderr = result.stderr or ""
+        if "no such" in stderr.lower() or "not found" in stderr.lower():
+            return "absent"
+        return "unknown"
     except (OSError, subprocess.SubprocessError):
-        return False
+        return "unknown"
+
+
+def remove_workspace_container(job_id):
+    identity = str(job_id)
+    name = workspace_container_name(identity)
+    with _CONTAINER_LOCK:
+        record = _CONTAINERS.pop(identity, None)
+        if record:
+            staging = record["staging"]
+            process = record.get("process")
+            cancellation = record.get("cancellation")
+            if cancellation is not None:
+                cancellation.set()
+            if process is not None:
+                try:
+                    process.kill()
+                except (OSError, AttributeError):
+                    pass
+            shutil.rmtree(staging, ignore_errors=True)
+    with _WORKSPACE_EXECUTION_LOCKS_LOCK:
+        execution_lock = _WORKSPACE_EXECUTION_LOCKS.setdefault(identity, threading.RLock())
+    with execution_lock:
+        return _remove_container_name(name)
+
+
+def _remove_container_name(name):
+    for _ in range(3):
+        try:
+            removed = subprocess.run(
+                ["docker", "rm", "-f", name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+            state = _inspect_container_state(name)
+            if removed.returncode == 0 and state == "absent":
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+        time.sleep(0.1)
+    return False
+
+
+def reconcile_workspace_containers(force=False):
+    global _RECONCILED
+    with _RECONCILE_LOCK:
+        if _RECONCILED and not force:
+            return True
+        try:
+            listed = subprocess.run(
+                [
+                    "docker", "ps", "-a",
+                    "--filter", "label=superharry.workspace.owner=superharry",
+                    "--format", "{{.Names}}",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+                text=True,
+            )
+            if listed.returncode != 0:
+                return False
+            names = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+            with _CONTAINER_LOCK:
+                for record in list(_CONTAINERS.values()):
+                    names.append(record["name"])
+            for name in dict.fromkeys(names):
+                if not _remove_container_name(name):
+                    return False
+            with _CONTAINER_LOCK:
+                for record in list(_CONTAINERS.values()):
+                    shutil.rmtree(record["staging"], ignore_errors=True)
+                _CONTAINERS.clear()
+            _RECONCILED = True
+            return True
+        except (OSError, subprocess.SubprocessError):
+            return False
 
 
 @dataclass(frozen=True)
@@ -242,7 +345,9 @@ def _start_container(name, staging, identity, image):
                 labels = json.loads(label_text)
                 mounts = json.loads(mounts_text)
                 mounted_sources = {Path(mount["Source"]).resolve() for mount in mounts if isinstance(mount, dict)}
-                if (labels.get("superharry.workspace.sha256") == expected_hash
+                if (labels.get("superharry.workspace.owner") == "superharry"
+                        and labels.get("superharry.workspace.identity.sha256") == expected_hash
+                        and labels.get("superharry.workspace.sha256") == expected_hash
                         and staging.resolve() in mounted_sources):
                     return True
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
@@ -284,6 +389,9 @@ def _start_container(name, staging, identity, image):
         "--env", "PATH=/usr/bin:/bin:/usr/local/bin",
         "--env", "HOME=/tmp",
         "--env", "TMPDIR=/tmp",
+        "--label", "superharry.workspace.owner=superharry",
+        "--label", f"superharry.workspace.identity={identity}",
+        "--label", f"superharry.workspace.identity.sha256={hashlib.sha256(identity.encode('utf-8')).hexdigest()}",
         "--label", f"superharry.workspace.sha256={hashlib.sha256(identity.encode('utf-8')).hexdigest()}",
         image,
         "-c", "exec sleep infinity",
@@ -324,7 +432,60 @@ def _discard_container(name, staging):
     shutil.rmtree(staging, ignore_errors=True)
     if staging.exists():
         return False
-    return not _inspect_running(name)
+    state = _inspect_container_state(name)
+    return state == "absent"
+
+
+def _expire_idle_containers(now=None):
+    idle_seconds, _ = get_workspace_container_limits()
+    now = time.time() if now is None else now
+    with _CONTAINER_LOCK:
+        for identity, record in list(_CONTAINERS.items()):
+            if not record.get("active") and now - record["last_used"] >= idle_seconds:
+                if _discard_container(record["name"], record["staging"]):
+                    _CONTAINERS.pop(identity, None)
+                else:
+                    return False
+    return True
+
+
+def _acquire_workspace_container(identity, name):
+    _, container_cap = get_workspace_container_limits()
+    if not _expire_idle_containers():
+        return "cleanup_failed"
+    with _CONTAINER_LOCK:
+        record = _CONTAINERS.get(identity)
+        if record is not None:
+            record["active"] = True
+            record["last_used"] = time.time()
+            record["cancellation"] = None
+            return record
+        if len(_CONTAINERS) >= container_cap:
+            idle_records = [
+                (record["last_used"], identity_key, record)
+                for identity_key, record in _CONTAINERS.items()
+                if not record.get("active")
+            ]
+            if not idle_records:
+                return None
+            _, evicted_identity, evicted = min(idle_records, key=lambda item: item[0])
+            if not _discard_container(evicted["name"], evicted["staging"]):
+                return "cleanup_failed"
+            _CONTAINERS.pop(evicted_identity, None)
+        staging = Path(tempfile.mkdtemp(prefix=f"workspace-{name}-"))
+        for area_name in ("input", "working", "output"):
+            (staging / area_name).mkdir()
+        record = {
+            "name": name,
+            "staging": staging,
+            "image": WORKSPACE_IMAGE,
+            "active": True,
+            "last_used": time.time(),
+            "process": None,
+            "cancellation": None,
+        }
+        _CONTAINERS[identity] = record
+    return record
 
 
 def _run_workspace_operation_locked(workspace_identity, operation_id, committed_revision,
@@ -356,17 +517,18 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
         return _failed("invalid_deadline")
 
     name = _container_name(identity)
+    if not reconcile_workspace_containers():
+        return _failed("container_reconciliation_failed")
+    record = _acquire_workspace_container(identity, name)
+    if record == "cleanup_failed":
+        return _failed("container_cleanup_failed")
+    if record is None:
+        return _failed("worker_busy")
+    if record["name"] != name:
+        return _failed("workspace_container_conflict")
     with _CONTAINER_LOCK:
-        record = _CONTAINERS.get(identity)
-        if record is None:
-            staging = Path(tempfile.mkdtemp(prefix=f"workspace-{name}-"))
-            for area_name in ("input", "working", "output"):
-                (staging / area_name).mkdir()
-            record = {"name": name, "staging": staging, "image": WORKSPACE_IMAGE}
-            _CONTAINERS[identity] = record
-        elif record["name"] != name:
-            return _failed("workspace_container_conflict")
-        staging = record["staging"]
+        record["cancellation"] = cancellation
+    staging = record["staging"]
 
     if not _start_container(name, staging, identity, record["image"]):
         with _CONTAINER_LOCK:
@@ -415,6 +577,8 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
+        with _CONTAINER_LOCK:
+            record["process"] = process
         process.stdin.write(payload + b"\n")
         process.stdin.flush()
         process.stdin.close()
@@ -481,6 +645,12 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
             _CONTAINERS.pop(identity, None)
         return _failed("execution_failed")
     finally:
+        with _CONTAINER_LOCK:
+            if _CONTAINERS.get(identity) is record:
+                record["active"] = False
+                record["last_used"] = time.time()
+                record["process"] = None
+                record["cancellation"] = None
         if process is not None and process.poll() is None:
             process.kill()
             try:

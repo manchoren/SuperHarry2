@@ -3,17 +3,30 @@
 import subprocess
 import tempfile
 import threading
+import os
 from pathlib import Path
 from uuid import uuid4
 
 from scripts.workspace_sandbox import (
     remove_workspace_container,
+    reconcile_workspace_containers,
     run_workspace_command,
     workspace_container_name,
 )
 
 
 test_jobs = []
+
+
+def _container_exists(name):
+    result = subprocess.run(
+        ["docker", "container", "inspect", name],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+        check=False,
+    )
+    return result.returncode == 0
 
 
 def run(candidate, command, timeout=10, cancelled=None, job_id=None):
@@ -103,6 +116,109 @@ def main():
         )
         assert result["status"] == "complete", result
         assert result["stdout"].strip() == "descendants-clean", result
+
+        previous_idle = os.environ.get("SUPERHARRY_WORKSPACE_IDLE_SECONDS")
+        previous_cap = os.environ.get("SUPERHARRY_WORKSPACE_CONTAINER_CAP")
+        os.environ["SUPERHARRY_WORKSPACE_IDLE_SECONDS"] = "0.5"
+        os.environ["SUPERHARRY_WORKSPACE_CONTAINER_CAP"] = "1"
+        try:
+            expiry_job = uuid4()
+            result = run(
+                candidate,
+                "python3 -c \"open('/work/working/expiry.txt','w').write('committed')\"",
+                timeout=10,
+                job_id=expiry_job,
+            )
+            assert result["status"] == "complete", result
+            first_expiry_container = subprocess.check_output(
+                ["docker", "inspect", "-f", "{{.Id}}", workspace_container_name(expiry_job)],
+                text=True,
+                timeout=15,
+            ).strip()
+            threading.Event().wait(0.8)
+            result = run(
+                candidate,
+                "python3 -c \"print(open('/work/working/expiry.txt').read())\"",
+                timeout=10,
+                job_id=expiry_job,
+            )
+            assert result["status"] == "complete", result
+            assert result["stdout"].strip() == "committed", result
+            replacement_container = subprocess.check_output(
+                ["docker", "inspect", "-f", "{{.Id}}", workspace_container_name(expiry_job)],
+                text=True,
+                timeout=15,
+            ).strip()
+            assert replacement_container != first_expiry_container
+
+            reconcile_workspace_containers(force=True)
+            result = run(
+                candidate,
+                "python3 -c \"print(open('/work/working/expiry.txt').read())\"",
+                timeout=10,
+                job_id=expiry_job,
+            )
+            assert result["status"] == "complete", result
+            assert result["stdout"].strip() == "committed", result
+
+            active_job = uuid4()
+            active_result = {}
+
+            def hold_active():
+                active_result["value"] = run(
+                    candidate,
+                    "python3 -c \"import time; time.sleep(2); print('active')\"",
+                    timeout=10,
+                    job_id=active_job,
+                )
+
+            thread = threading.Thread(target=hold_active)
+            thread.start()
+            threading.Event().wait(0.3)
+            busy = run(candidate, "python3 -c \"print('busy')\"", timeout=10)
+            assert busy["reason"] == "worker_busy", busy
+            thread.join(timeout=12)
+            assert active_result["value"]["status"] == "complete", active_result
+
+            removed_job = uuid4()
+            removal_result = {}
+
+            def hold_for_removal():
+                removal_result["value"] = run(
+                    candidate,
+                    "python3 -c \"import time; time.sleep(10); print('late')\"",
+                    timeout=10,
+                    job_id=removed_job,
+                )
+
+            removal_thread = threading.Thread(target=hold_for_removal)
+            removal_thread.start()
+            for _ in range(20):
+                if _container_exists(workspace_container_name(removed_job)):
+                    break
+                threading.Event().wait(0.1)
+            assert remove_workspace_container(removed_job) is True
+            removal_thread.join(timeout=20)
+            assert removal_result["value"]["status"] in {"cancelled", "failed", "timeout"}, removal_result
+            assert not _container_exists(workspace_container_name(removed_job))
+
+            lru_first = uuid4()
+            lru_second = uuid4()
+            result = run(candidate, "python3 -c \"print('lru-first')\"", timeout=10, job_id=lru_first)
+            assert result["status"] == "complete", result
+            first_name = workspace_container_name(lru_first)
+            result = run(candidate, "python3 -c \"print('lru-second')\"", timeout=10, job_id=lru_second)
+            assert result["status"] == "complete", result
+            assert not _container_exists(first_name)
+        finally:
+            if previous_idle is None:
+                os.environ.pop("SUPERHARRY_WORKSPACE_IDLE_SECONDS", None)
+            else:
+                os.environ["SUPERHARRY_WORKSPACE_IDLE_SECONDS"] = previous_idle
+            if previous_cap is None:
+                os.environ.pop("SUPERHARRY_WORKSPACE_CONTAINER_CAP", None)
+            else:
+                os.environ["SUPERHARRY_WORKSPACE_CONTAINER_CAP"] = previous_cap
 
         result = run(
             candidate,
