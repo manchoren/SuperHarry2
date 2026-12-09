@@ -279,10 +279,6 @@ def retry_pending_workspace_artifacts(owner, conversation):
             state="pending",
         ).order_by("revision", "pk")
     )
-    current_outputs = {
-        relative: payload
-        for relative, payload in _regular_output_files(workspace)
-    }
     for delivery in pending:
         try:
             if not delivery.reply_id or delivery.reply.conversation_id != conversation.pk:
@@ -291,6 +287,10 @@ def retry_pending_workspace_artifacts(owner, conversation):
                 workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
                 if not workspace.admission_open or workspace.conversation_id != conversation.pk:
                     continue
+                current_outputs = {
+                    relative: payload
+                    for relative, payload in _regular_output_files(workspace)
+                }
                 current_payload = current_outputs.get(delivery.relative_path)
                 current_md5 = hashlib.md5(current_payload).hexdigest() if current_payload is not None else None
                 if (

@@ -1,4 +1,10 @@
 services:
+  workspace-sandbox-image:
+    build:
+      context: .
+      target: workspace-worker
+    image: superharry-workspace-worker:local
+    entrypoint: ["/bin/true"]
   workspace-worker:
     build:
       context: .
@@ -15,6 +21,9 @@ services:
       - workspace_worker_token
     expose:
       - "8081"
+    depends_on:
+      workspace-sandbox-image:
+        condition: service_completed_successfully
   scheduler:
     build: .
     restart: unless-stopped

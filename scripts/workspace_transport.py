@@ -74,7 +74,7 @@ def _apply_candidate(candidate, candidate_files):
     candidate = Path(candidate)
     if not isinstance(candidate_files, dict):
         return False
-    if set(candidate_files) - {"working", "output"}:
+    if set(candidate_files) != {"working", "output"}:
         return False
     try:
         root = candidate.resolve(strict=True)
@@ -145,8 +145,10 @@ def _post(path, body, timeout):
         if error.code == 404:
             return _failed("worker_unavailable")
         return _failed("uncertain_worker_result")
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return _failed("worker_unavailable")
+    except TimeoutError:
+        return _failed("uncertain_worker_result")
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return _failed("uncertain_worker_result")
 
 
 def run_workspace_transport(candidate, command, timeout, cancelled,
@@ -171,17 +173,22 @@ def run_workspace_transport(candidate, command, timeout, cancelled,
     }
 
     if cancelled is not None and isinstance(cancelled, threading.Event):
+        dispatch_finished = threading.Event()
         def send_cancellation():
-            while not cancelled.is_set():
+            while not dispatch_finished.is_set():
+                if cancelled.is_set():
+                    _post(
+                        "/v1/workspace/cancel",
+                        {"workspace_identity": workspace_identity, "operation_id": operation_id},
+                        timeout=2,
+                    )
+                    return
                 cancelled.wait(0.05)
-            _post(
-                "/v1/workspace/cancel",
-                {"workspace_identity": workspace_identity, "operation_id": operation_id},
-                timeout=2,
-            )
         threading.Thread(target=send_cancellation, daemon=True).start()
 
     result = _post("/v1/workspace/execute", body, timeout=timeout + 5)
+    if cancelled is not None and isinstance(cancelled, threading.Event):
+        dispatch_finished.set()
     if result.get("status") == "complete":
         candidate_files = result.pop("candidate_files", None)
         if candidate_files is not None and not _apply_candidate(candidate, candidate_files):
