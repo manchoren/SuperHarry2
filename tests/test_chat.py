@@ -22,6 +22,69 @@ from superharry.soul import guidance
 
 
 class ChatTests(TestCase):
+    def test_owner_can_request_and_repeat_chat_attempt_cancellation(self):
+        from superharry.models import ChatSubmission, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Cancellable")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Keep working")
+        reply = conversation.messages.create(
+            prompt=prompt,
+            role=Message.Role.ASSISTANT,
+            content="Partial",
+            complete=False,
+            in_progress=True,
+        )
+        submission = ChatSubmission.objects.create(
+            owner=self.user,
+            reply=reply,
+            fingerprint="cancellable",
+            active=True,
+        )
+
+        cancel_url = f"/chat/submissions/{submission.key}/cancel/"
+        first = self.client.post(cancel_url)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["status"], "cancelling")
+
+        repeated = self.client.post(cancel_url)
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(repeated.json()["status"], "cancelling")
+
+        submission.refresh_from_db()
+        self.assertIsNotNone(submission.cancel_requested_at)
+        self.assertTrue(submission.active)
+        self.assertTrue(reply.in_progress)
+
+        foreign = Client()
+        foreign.force_login(get_user_model().objects.create_user(username="cancellation-other"))
+        denied = foreign.post(cancel_url)
+        self.assertEqual(denied.status_code, 404)
+
+    def test_cancel_endpoint_resolves_a_completion_race_to_the_actual_terminal_outcome(self):
+        from superharry.models import ChatSubmission, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Completed race")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Finish")
+        reply = conversation.messages.create(
+            prompt=prompt,
+            role=Message.Role.ASSISTANT,
+            content="Completed answer",
+            complete=True,
+            in_progress=False,
+        )
+        submission = ChatSubmission.objects.create(
+            owner=self.user,
+            reply=reply,
+            fingerprint="completed-race",
+            active=True,
+        )
+
+        response = self.client.post(f"/chat/submissions/{submission.key}/cancel/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "complete")
+        submission.refresh_from_db()
+        self.assertIsNone(submission.cancel_requested_at)
+
     def test_chat_renders_recorded_skill_failure_beside_reply(self):
         from superharry.models import Conversation, Message, SkillRun
 

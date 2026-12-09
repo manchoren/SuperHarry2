@@ -649,12 +649,13 @@ async function readReply(body, output) {
       pending = lines.pop();
       for (const line of lines) {
         const event = JSON.parse(line);
+        if (event.cancelled) return "cancelled";
         if (event.error) {
           const diagnostic = event.diagnostic_id ? ` Diagnostic ID: ${event.diagnostic_id}.` : "";
           throw new Error(event.error + diagnostic);
         }
         if (event.done) {
-          return;
+          return "complete";
         }
         if (event.activity) {
           updateLiveActivityRow(liveActivityRows, event.activity);
@@ -731,6 +732,92 @@ async function readReply(body, output) {
 
 const chatForms = [composer, ...document.querySelectorAll(".chat-retry")];
 const chatButtons = chatForms.map((form) => form.querySelector(".sh-send") || form.querySelector("button"));
+
+let composerAbortController = null;
+let composerCancellationPoll = null;
+
+function markAttemptCancelled(article) {
+  if (!article) return;
+  if (article.querySelector(".sh-attempt-cancelled")) return;
+  const marker = document.createElement("span");
+  marker.className = "sh-attempt-cancelled";
+  marker.setAttribute("role", "status");
+  marker.setAttribute("aria-label", "Cancelled");
+  const icon = document.createElement("svg");
+  icon.className = "sh-icon";
+  icon.setAttribute("aria-hidden", "true");
+  const use = document.createElement("use");
+  use.setAttribute("href", "/static/superharry/components-icons.svg#icon-x");
+  icon.append(use);
+  const label = document.createElement("span");
+  label.textContent = "Cancelled";
+  marker.append(icon, label);
+  article.querySelector(".message-header")?.append(marker);
+}
+
+function restoreComposerSend() {
+  if (!composer) return;
+  const button = composer.querySelector(".sh-send");
+  if (!button) return;
+  button.type = "submit";
+  button.classList.remove("sh-cancel-attempt");
+  button.textContent = "Send";
+  button.disabled = false;
+  delete button.dataset.cancelUrl;
+  if (composerCancellationPoll) window.clearInterval(composerCancellationPoll);
+  composerCancellationPoll = null;
+  composerAbortController = null;
+  input.readOnly = false;
+}
+
+async function requestComposerCancel(button) {
+  const cancelUrl = button.dataset.cancelUrl;
+  if (!cancelUrl) return;
+  button.textContent = "Cancelling…";
+  button.disabled = false;
+  const token = composer.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+  try {
+    const response = await fetch(cancelUrl, {
+      method: "POST",
+      headers: token ? {"X-CSRFToken": token} : {},
+    });
+    if (!response.ok) return;
+  } catch {
+    return;
+  }
+  composerAbortController?.abort();
+  if (!composerCancellationPoll) {
+    composerCancellationPoll = window.setInterval(async () => {
+      try {
+        const response = await fetch(cancelUrl, {cache: "no-store"});
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.status === "cancelled" || data.status === "complete" || data.status === "failed") {
+          restoreComposerSend();
+        }
+      } catch {
+        // The attempt remains cancellable after transient status failures.
+      }
+    }, 250);
+  }
+}
+
+function switchComposerToCancel(button, submissionKey) {
+  if (!button || !submissionKey) return;
+  button.type = "button";
+  button.classList.add("sh-cancel-attempt");
+  button.textContent = "Cancel";
+  button.disabled = false;
+  button.dataset.cancelUrl = `/chat/submissions/${submissionKey}/cancel/`;
+  button.onclick = () => requestComposerCancel(button);
+}
+
+if (composer) {
+  const initialCancelButton = composer.querySelector(".sh-cancel-attempt");
+  if (initialCancelButton) {
+    initialCancelButton.onclick = () => requestComposerCancel(initialCancelButton);
+  }
+}
 
 function freshSubmissionId(form) {
   const field = form?.querySelector('input[name="submission_id"]');
@@ -893,17 +980,29 @@ async function submitChat(event) {
     window.chatFilePond.getFiles().forEach((item) => data.append("attachment", item.file, item.filename));
   }
   let optimisticUser = null;
+  let optimisticAssistant = null;
   if (sendingMessage) {
     optimisticUser = appendMessage("You", String(data.get("message") || "").trim(), "sending").parentElement;
+    optimisticAssistant = appendMessage("Assistant", "");
     updateHighlights();
     closeSkillSuggestions();
+    const submissionKey = String(data.get("submission_id") || "");
+    switchComposerToCancel(composer.querySelector(".sh-send"), submissionKey);
+    composerAbortController = new AbortController();
   }
-  chatButtons.forEach((button) => { button.disabled = true; });
+  chatButtons.forEach((button) => {
+    if (sendingMessage && button === composer?.querySelector(".sh-send")) return;
+    button.disabled = true;
+  });
   input.readOnly = true;
   statusMessage.textContent = "Waiting for the model…";
   let response;
   try {
-    response = await fetch(form.action, { method: "POST", body: data });
+    response = await fetch(form.action, {
+      method: "POST",
+      body: data,
+      signal: sendingMessage ? composerAbortController?.signal : undefined,
+    });
     if (!response.ok) {
       if (sendingMessage) composerSubmissionState = "rejected";
       markRejectedOptimisticMessage(optimisticUser);
@@ -930,7 +1029,10 @@ async function submitChat(event) {
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
       if (optimisticUser) optimisticUser.dataset.state = "accepted";
-      if (sendingMessage) refreshContextControls();
+      if (sendingMessage) {
+        refreshContextControls();
+        restoreComposerSend();
+      }
       return;
     }
     if (!response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
@@ -941,10 +1043,17 @@ async function submitChat(event) {
       input.value = "";
       updateHighlights();
     }
-    const output = appendMessage("Assistant", "");
+    const output = optimisticAssistant || appendMessage("Assistant", "");
     statusMessage.textContent = "Receiving reply…";
     try {
-      await readReply(response.body, output);
+      const outcome = await readReply(response.body, output);
+      if (outcome === "cancelled") {
+        markAttemptCancelled(output.parentElement);
+        statusMessage.textContent = "Assistant attempt cancelled.";
+        restoreComposerSend();
+      } else if (outcome === "complete") {
+        restoreComposerSend();
+      }
     } catch (error) {
       if (sendingMessage) composerSubmissionState = "uncertain";
       if (firstMessage && location) {
@@ -959,6 +1068,13 @@ async function submitChat(event) {
     input.readOnly = false;
     chatButtons.forEach((button) => { button.disabled = false; });
   } catch (error) {
+    if (sendingMessage && error.name === "AbortError") {
+      const articles = document.querySelectorAll("#messages article");
+      markAttemptCancelled(articles[articles.length - 1]);
+      statusMessage.textContent = "Assistant attempt cancelled.";
+      restoreComposerSend();
+      return;
+    }
     statusMessage.textContent = error.message;
     const recoveryLocation = response?.headers?.get("Location");
     if (firstMessage && recoveryLocation) {

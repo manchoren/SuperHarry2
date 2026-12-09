@@ -39,6 +39,12 @@
       <header class="message-header">
         <strong class="sh-message-label">{% if message.role == "user" %}You{% else %}Assistant{% endif %}</strong>
         {% if message.role == "user" %}{% include 'includes/avatar.html' %}{% endif %}
+        {% if message.cancelled_attempt %}
+          <span class="sh-attempt-cancelled" role="status" aria-label="Cancelled">
+            <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-x"></use></svg>
+            <span>Cancelled</span>
+          </span>
+        {% endif %}
       </header>
       {% if message.role == "assistant" and message.activity_groups %}
         <div class="assistant-activity sh-assistant-activity" aria-label="Assistant attempt activity">
@@ -178,7 +184,7 @@
 
 <p id="chat-status" class="sh-notice" role="status" aria-live="polite"></p>
 
-<form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}">
+<form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}"{% if active_submission_cancel_url %} data-active-cancel-url="{{ active_submission_cancel_url }}"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="submission_id" value="{{ submission_id }}">
   <div class="composer-active-model" role="status" aria-live="polite" aria-label="Active model: {{ active_model }}" title="{{ active_model }}">
@@ -243,7 +249,7 @@
         </label>
       </div>
     </details>
-    <button class="sh-button sh-button-primary sh-send" type="submit">Send</button>
+    <button class="sh-button sh-button-primary sh-send{% if active_submission_key %} sh-cancel-attempt{% endif %}" type="{% if active_submission_key %}button{% else %}submit{% endif %}"{% if active_submission_cancel_url %} data-cancel-url="{{ active_submission_cancel_url }}"{% endif %}>{% if active_submission_key %}{% if active_submission_cancelling %}Cancelling…{% else %}Cancel{% endif %}{% else %}Send{% endif %}</button>
   </div>
 </form>
 {% if conversation_events %}<section id="conversation-events" aria-label="Conversation events">{% for event in conversation_events %}<p>{{ event.content }}</p>{% endfor %}</section>{% endif %}

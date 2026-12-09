@@ -71,6 +71,7 @@ urlpatterns = [
     path("chat/<int:conversation_id>/groups/<int:group_id>/delete/", artifacts.delete_group, name="artifact-group-delete"),
     path("chat/send/", chat.send, name="chat-send"),
     path("chat/status/", chat.conversation_status, name="conversation-status"),
+    path("chat/submissions/<uuid:submission_key>/cancel/", chat.cancel_submission, name="chat-submission-cancel"),
     path("chat/<int:conversation_id>/seen/", chat.mark_conversation_seen, name="conversation-seen"),
     path("chat/<int:conversation_id>/model/", chat.select_conversation_model, name="conversation-model"),
     path("chat/models/favorite/", chat.toggle_model_favorite, name="model-favorite"),
