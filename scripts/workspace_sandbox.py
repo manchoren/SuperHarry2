@@ -479,11 +479,12 @@ def _copy_container_results_to_staging(name, staging):
             copied = subprocess.run(
                 ["docker", "cp", f"{name}:/work/{area_name}/.", f"{target}/"],
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 timeout=15,
                 check=False,
             )
             if copied.returncode != 0:
+                print(f"workspace result transfer failed: copy:{area_name}", flush=True)
                 return False
         return True
     except (OSError, subprocess.SubprocessError):
