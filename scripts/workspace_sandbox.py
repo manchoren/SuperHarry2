@@ -476,6 +476,16 @@ def _copy_container_results_to_staging(name, staging):
             target = staging / area_name
             shutil.rmtree(target, ignore_errors=True)
             target.mkdir()
+            probe = subprocess.run(
+                ["docker", "exec", name, "/bin/sh", "-c",
+                 f"test -n \"$(find /work/{area_name} -mindepth 1 -print -quit)\""],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+            if probe.returncode != 0:
+                continue
             copied = subprocess.run(
                 ["docker", "cp", f"{name}:/work/{area_name}/.", f"{target}/"],
                 stdout=subprocess.PIPE,
