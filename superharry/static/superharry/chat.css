@@ -240,6 +240,9 @@ pre { overflow-x: auto; }
 .chat-page #messages { min-width: 0; }
 .chat-page #messages > article { border: 0; padding: .15rem .65rem; background: transparent; }
 .chat-page #messages > .sh-message-user { border: 0; padding: .65rem .8rem; border-radius: var(--sh-radius); background: var(--sh-panel); }
+.chat-page #messages > .sh-message-user[data-state="sending"] { opacity: .72; }
+.chat-page #messages > .sh-message-user[data-state="rejected"] { outline: 1px solid var(--sh-danger, #b42318); }
+.chat-page #messages .message-send-state { display: block; margin-top: .35rem; color: var(--sh-danger, #b42318); }
 .chat-page #messages .message-header { justify-content: flex-start; }
 .chat-page #messages .skill-failure {
   display: flex;
