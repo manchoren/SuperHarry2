@@ -516,6 +516,28 @@ def _run_workspace_operation_locked(workspace_identity, operation_id, committed_
     if not 0.1 <= remaining <= MAX_COMMAND_SECONDS:
         return _failed("invalid_deadline")
 
+    try:
+        daemon = subprocess.run(
+            ["docker", "info"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        if daemon.returncode != 0:
+            return _failed("worker_unavailable")
+        image = subprocess.run(
+            ["docker", "image", "inspect", WORKSPACE_IMAGE],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        if image.returncode != 0:
+            return _failed("image_unavailable")
+    except (OSError, subprocess.SubprocessError):
+        return _failed("worker_unavailable")
+
     name = _container_name(identity)
     if not reconcile_workspace_containers():
         return _failed("container_reconciliation_failed")
@@ -681,7 +703,23 @@ def run_workspace_operation(workspace_identity, operation_id, committed_revision
 
 
 def run_workspace_command(candidate, command, timeout=30, cancelled=None,
-                          job_id=None, image=None):
+                          job_id=None, image=None, workspace_identity=None,
+                          operation_id=None, committed_revision=None):
+    import os
+    if os.environ.get("WORKSPACE_WORKER_URL"):
+        from scripts.workspace_transport import run_workspace_transport
+        identity = workspace_identity or str(job_id if job_id is not None else uuid4())
+        operation = operation_id or uuid4().hex
+        revision = committed_revision if isinstance(committed_revision, int) and not isinstance(committed_revision, bool) else 0
+        return run_workspace_transport(
+            candidate,
+            command,
+            timeout,
+            cancelled,
+            workspace_identity=identity,
+            operation_id=operation,
+            committed_revision=revision,
+        )
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0.1 <= timeout <= MAX_COMMAND_SECONDS:
         return _failed("invalid_timeout")
     identity = str(job_id if job_id is not None else uuid4())

@@ -1,4 +1,19 @@
 services:
+  workspace-worker:
+    build:
+      context: .
+      target: workspace-worker-host
+    restart: unless-stopped
+    environment:
+      WORKSPACE_WORKER_HOST: 0.0.0.0
+      WORKSPACE_WORKER_PORT: 8081
+      WORKSPACE_WORKER_TOKEN_FILE: /run/secrets/workspace_worker_token
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    secrets:
+      - workspace_worker_token
+    expose:
+      - "8081"
   scheduler:
     build: .
     restart: unless-stopped
@@ -27,11 +42,16 @@ services:
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       RECOVERY_PASSWORD_FILE: /run/secrets/recovery_password
+      WORKSPACE_WORKER_URL: http://workspace-worker:8081
+      WORKSPACE_WORKER_TOKEN_FILE: /run/secrets/workspace_worker_token
     volumes:
       - django_data:/data
     secrets:
       - django_secret_key
       - recovery_password
+      - workspace_worker_token
+    depends_on:
+      - workspace-worker
 
 volumes:
   django_data:
@@ -41,3 +61,5 @@ secrets:
     file: ${DJANGO_SECRET_KEY_PATH:-.secrets/django_secret_key}
   recovery_password:
     file: ${RECOVERY_PASSWORD_PATH:-.secrets/recovery_password}
+  workspace_worker_token:
+    file: ${WORKSPACE_WORKER_TOKEN_PATH:-.secrets/workspace_worker_token}

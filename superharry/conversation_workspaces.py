@@ -4,6 +4,8 @@ import shutil
 import threading
 import uuid
 import hashlib
+import inspect
+import base64
 import os
 import stat
 from pathlib import Path
@@ -43,9 +45,25 @@ class WorkspaceQuotaExceeded(WorkspaceError):
     pass
 
 
+class WorkspaceStaleResult(WorkspaceError):
+    pass
+
+
 MAX_WORKSPACE_RESULT_CHARS = 8192
 _WORKSPACE_OPERATION_EVENTS = {}
 _WORKSPACE_OPERATION_EVENTS_LOCK = threading.Lock()
+
+
+def _request_workspace_cleanup(workspace):
+    from django.conf import settings
+    if not getattr(settings, "WORKSPACE_WORKER_URL", ""):
+        return True
+    try:
+        from scripts.workspace_transport import request_workspace_cleanup
+        identity = f"workspace-{hashlib.sha256(workspace.storage_key.encode('utf-8')).hexdigest()[:32]}"
+        return request_workspace_cleanup(identity)
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
 
 
 def bound_workspace_result(result):
@@ -186,7 +204,8 @@ class WorkspaceOperation:
                     from scripts.workspace_sandbox import remove_workspace_container
                     remove_workspace_container(workspace.storage_key)
                     shutil.rmtree(workspace_storage_path(workspace), ignore_errors=True)
-                    workspace.cleanup_pending = False
+                    cleaned = _request_workspace_cleanup(workspace)
+                    workspace.cleanup_pending = not cleaned
                     workspace.save(update_fields=("cleanup_pending",))
         with _WORKSPACE_OPERATION_EVENTS_LOCK:
             _WORKSPACE_OPERATION_EVENTS.pop(self.operation_id, None)
@@ -401,14 +420,43 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
     operation = begin_workspace_operation(owner, conversation)
     operation.set_cancellation_event(cancelled_event)
     workspace = operation.workspace
+    with transaction.atomic():
+        workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+        if workspace.owner_id != owner.pk or workspace.conversation.owner_id != owner.pk:
+            raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
+        if not workspace.admission_open:
+            raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
+        if workspace.active_operation != operation.operation_id:
+            raise WorkspaceBusy("The conversation workspace operation is no longer active.")
+        committed_revision = workspace.revision
+        workspace_identity = f"workspace-{hashlib.sha256(workspace.storage_key.encode('utf-8')).hexdigest()[:32]}"
     if runner is None:
-        from scripts.workspace_sandbox import run_workspace_command
         from functools import partial
+        from scripts.workspace_sandbox import run_workspace_command
 
-        runner = partial(run_workspace_command, job_id=workspace.storage_key)
+        runner = partial(
+            run_workspace_command,
+            job_id=workspace_identity,
+            workspace_identity=workspace_identity,
+            operation_id=operation.operation_id,
+            committed_revision=committed_revision,
+        )
     candidate = prepare_workspace_candidate(workspace)
     try:
-        result = runner(candidate, command, timeout, cancelled_event)
+        signature_runner = getattr(runner, "side_effect", None) or runner
+        parameters = inspect.signature(signature_runner).parameters
+        accepts_kwargs = any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values())
+        extras = {
+            "workspace_identity": workspace_identity,
+            "operation_id": operation.operation_id,
+            "committed_revision": committed_revision,
+            "job_id": workspace_identity,
+        }
+        extra_kwargs = {
+            name: value for name, value in extras.items()
+            if accepts_kwargs or name in parameters
+        }
+        result = runner(candidate, command, timeout, cancelled_event, **extra_kwargs)
         if not isinstance(result, dict):
             raise ValueError("Workspace command runner returned an invalid result.")
         status = result.get("status")
@@ -438,9 +486,92 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
                 "timed_out": False,
                 "cancelled": True,
             })
+        with transaction.atomic():
+            current = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+            if not current.admission_open:
+                raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
+            if current.owner_id != owner.pk or current.conversation.owner_id != owner.pk:
+                raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
+            if current.active_operation != operation.operation_id:
+                raise WorkspaceBusy("The conversation workspace operation is no longer active.")
+            if current.revision != committed_revision:
+                shutil.rmtree(candidate, ignore_errors=True)
+                candidate = None
+                return bound_workspace_result({
+                    "status": "failed",
+                    "reason": "stale_worker_result",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": None,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                })
         if status == "complete":
+            candidate_files = result.get("candidate_files")
+            if candidate_files is not None:
+                if not isinstance(candidate_files, dict):
+                    shutil.rmtree(candidate, ignore_errors=True)
+                    candidate = None
+                    return bound_workspace_result({
+                        "status": "failed",
+                        "reason": "invalid_worker_result",
+                        "stdout": "",
+                        "stderr": "",
+                        "exit_status": None,
+                        "truncated": False,
+                        "timed_out": False,
+                        "cancelled": False,
+                    })
+                try:
+                    for area in ("working", "output"):
+                        payload = candidate_files.get(area, {})
+                        if not isinstance(payload, dict):
+                            raise ValueError("Invalid candidate output.")
+                        area_root = candidate / area
+                        if area_root.exists():
+                            shutil.rmtree(area_root)
+                        area_root.mkdir(parents=True)
+                        total = 0
+                        count = 0
+                        for relative, encoded in payload.items():
+                            if (not isinstance(relative, str) or not relative
+                                    or "\\" in relative or "\x00" in relative
+                                    or relative in {".", ".."}
+                                    or any(part in {"", ".", ".."} for part in relative.split("/"))
+                                    or len(relative.encode("utf-8")) > 255
+                                    or not isinstance(encoded, str)):
+                                raise ValueError("Unsafe candidate path.")
+                            data = base64.b64decode(encoded.encode("ascii"), validate=True)
+                            count += 1
+                            total += len(data)
+                            if count > 1000 or total > 64 * 1024 * 1024:
+                                raise ValueError("Candidate change is too large.")
+                            target = area_root / relative
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            target.write_bytes(data)
+                except (OSError, ValueError, TypeError):
+                    shutil.rmtree(candidate, ignore_errors=True)
+                    candidate = None
+                    return bound_workspace_result({
+                        "status": "failed",
+                        "reason": "invalid_candidate",
+                        "stdout": "",
+                        "stderr": "",
+                        "exit_status": None,
+                        "truncated": False,
+                        "timed_out": False,
+                        "cancelled": False,
+                    })
             try:
-                commit_workspace_candidate(workspace, owner, candidate, "complete")
+                commit_workspace_candidate(
+                    workspace,
+                    owner,
+                    candidate,
+                    "complete",
+                    expected_revision=committed_revision,
+                    expected_operation=operation.operation_id,
+                )
             except WorkspaceQuotaExceeded as error:
                 shutil.rmtree(candidate, ignore_errors=True)
                 return bound_workspace_result({
@@ -450,6 +581,19 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
                     "stderr": str(error),
                     "exit_status": result.get("exit_status"),
                     "truncated": bool(result.get("truncated")),
+                    "timed_out": False,
+                    "cancelled": False,
+                })
+            except WorkspaceStaleResult:
+                shutil.rmtree(candidate, ignore_errors=True)
+                candidate = None
+                return bound_workspace_result({
+                    "status": "failed",
+                    "reason": "stale_worker_result",
+                    "stdout": "",
+                    "stderr": "",
+                    "exit_status": None,
+                    "truncated": False,
                     "timed_out": False,
                     "cancelled": False,
                 })
@@ -533,7 +677,8 @@ def close_workspace_admission(owner, conversation):
             shutil.rmtree(path, ignore_errors=True)
     if not workspace.active_operation:
         shutil.rmtree(base, ignore_errors=True)
-        workspace.cleanup_pending = False
+        cleaned = _request_workspace_cleanup(workspace)
+        workspace.cleanup_pending = not cleaned
         workspace.save(update_fields=("cleanup_pending",))
     return workspace
 
@@ -557,7 +702,8 @@ def recover_workspace(owner, conversation):
                 shutil.rmtree(path, ignore_errors=True)
         if not workspace.active_operation:
             shutil.rmtree(base, ignore_errors=True)
-            workspace.cleanup_pending = False
+            cleaned = _request_workspace_cleanup(workspace)
+            workspace.cleanup_pending = not cleaned
             workspace.save(update_fields=("cleanup_pending",))
         return workspace
     if staging.exists():
@@ -593,16 +739,59 @@ def prepare_workspace_candidate(workspace):
     return candidate
 
 
-def commit_workspace_candidate(workspace, owner, candidate, outcome):
+def _validate_commit_candidate(candidate):
+    candidate = Path(candidate)
+    try:
+        root = candidate.resolve(strict=True)
+        if not root.is_dir():
+            return False
+        total_bytes = 0
+        total_files = 0
+        for area_name in ("input", "working", "output"):
+            area = root / area_name
+            if area.exists():
+                if area.is_symlink() or not area.is_dir():
+                    return False
+                for path in area.rglob("*"):
+                    if path.is_symlink():
+                        return False
+                    if path.is_dir():
+                        continue
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        return False
+                    relative = path.relative_to(area).as_posix()
+                    if (not relative or "\\" in relative or "\x00" in relative
+                            or relative in {".", ".."}
+                            or any(part in {"", ".", ".."} for part in relative.split("/"))
+                            or len(relative.encode("utf-8")) > 255):
+                        return False
+                    total_files += 1
+                    total_bytes += path.stat().st_size
+                    if total_files > 1000 or total_bytes > 64 * 1024 * 1024:
+                        return False
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def commit_workspace_candidate(workspace, owner, candidate, outcome,
+                              expected_revision=None, expected_operation=None):
     with transaction.atomic():
         workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
         if workspace.owner_id != owner.pk or workspace.conversation.owner_id != owner.pk:
             raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
         if not workspace.admission_open:
             raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
+        if expected_revision is not None and workspace.revision != expected_revision:
+            raise WorkspaceStaleResult("The workspace revision changed during execution.")
+        if expected_operation is not None and workspace.active_operation != expected_operation:
+            raise WorkspaceDeletionClosed("The workspace operation is no longer active.")
         if outcome not in {"complete", "success"}:
             shutil.rmtree(candidate, ignore_errors=True)
             raise ValueError("The workspace change was rejected.")
+        if not _validate_commit_candidate(candidate):
+            shutil.rmtree(candidate, ignore_errors=True)
+            raise ValueError("The candidate contains unsafe or unsupported changes.")
         byte_count, file_count = enforce_workspace_quota(workspace, candidate)
         base = workspace_storage_path(workspace)
         committed = base / "committed"
