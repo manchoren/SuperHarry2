@@ -60,7 +60,7 @@ class CoordinatedTurnTests(TestCase):
         self.assertIn({"reasoning": "Checking"}, events)
         self.assertIn({"text": " world"}, events)
         self.assertIn(
-            {"activity": {"kind": "reasoning", "label": "Reasoning", "state": "running"}},
+            {"activity": {"kind": "reasoning", "label": "Reasoning", "state": "running", "segments": ["Checking"]}},
             events,
         )
         self.assertEqual(events[-1], ChatTurnOutcome("complete"))
@@ -349,9 +349,39 @@ class CoordinatedTurnTests(TestCase):
                 ("text", None),
             ],
         )
-        serialized = str(self.submission.reply.activity)
-        self.assertNotIn("First private phase", serialized)
-        self.assertNotIn("Second private phase", serialized)
+        reasoning_segments = [
+            row["segments"]
+            for row in self.submission.reply.activity
+            if row["kind"] == "reasoning"
+        ]
+        self.assertEqual(reasoning_segments, [
+            ["First private phase"],
+            ["Second private phase"],
+        ])
+
+    def test_incomplete_reasoning_segment_is_restored_with_interrupted_state(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {"reasoning": "Partial private reasoning"}
+            raise GatewayFailure("stream closed")
+
+        with mock.patch("superharry.chat_turns.time.monotonic", side_effect=[100.0, 101.25]):
+            events = list(execute_coordinated_turn(
+                self.submission,
+                route_id="test/model",
+                max_response_characters=200,
+                messages=[],
+                gateway=gateway,
+            ))
+
+        self.submission.reply.refresh_from_db()
+        reasoning_rows = [
+            row for row in self.submission.reply.activity
+            if row["kind"] == "reasoning"
+        ]
+        self.assertEqual(len(reasoning_rows), 1)
+        self.assertEqual(reasoning_rows[0]["state"], "interrupted")
+        self.assertEqual(reasoning_rows[0]["segments"], ["Partial private reasoning"])
 
     def test_consecutive_tool_outcomes_are_sanitized_and_persisted_in_order(self):
         def gateway(messages, **kwargs):

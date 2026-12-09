@@ -176,6 +176,25 @@ def _activity_tool_label(name):
 def _update_activity(reply, row):
     activity = list(reply.activity or [])
     state = row.get("state")
+    if row.get("kind") == "reasoning":
+        if state == "running":
+            for index in range(len(activity) - 1, -1, -1):
+                if activity[index].get("kind") == "reasoning" and activity[index].get("state") == "running":
+                    segments = list(activity[index].get("segments") or [])
+                    segments.extend(row.get("segments") or [])
+                    activity[index] = {**activity[index], "segments": segments}
+                    reply.activity = activity[-50:]
+                    reply.save(update_fields=("activity",))
+                    return
+        else:
+            for index in range(len(activity) - 1, -1, -1):
+                if activity[index].get("kind") == "reasoning" and activity[index].get("state") == "running":
+                    segments = list(activity[index].get("segments") or [])
+                    segments.extend(row.get("segments") or [])
+                    activity[index] = {**row, "segments": segments}
+                    reply.activity = activity[-50:]
+                    reply.save(update_fields=("activity",))
+                    return
     if state in ("complete", "failed", "queued", "interrupted"):
         for index in range(len(activity) - 1, -1, -1):
             if activity[index].get("kind") == row["kind"] and activity[index].get("label") == row["label"] and activity[index].get("state") == "running":
@@ -409,7 +428,11 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         if text["reasoning"]:
                             if reasoning_started is None:
                                 reasoning_started = time.monotonic()
-                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running"}
+                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running", "segments": [text["reasoning"]]}
+                                _update_activity(reply, reasoning_row)
+                                yield {"activity": reasoning_row}
+                            else:
+                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running", "segments": [text["reasoning"]]}
                                 _update_activity(reply, reasoning_row)
                                 yield {"activity": reasoning_row}
                             yield {"reasoning": text["reasoning"]}
@@ -1565,7 +1588,11 @@ def execute_coordinated_turn(
                         if reasoning:
                             if reasoning_started is None:
                                 reasoning_started = time.monotonic()
-                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running"}
+                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running", "segments": [reasoning]}
+                                _update_activity(reply, reasoning_row)
+                                yield {"activity": reasoning_row}
+                            else:
+                                reasoning_row = {"kind": "reasoning", "label": "Reasoning", "state": "running", "segments": [reasoning]}
                                 _update_activity(reply, reasoning_row)
                                 yield {"activity": reasoning_row}
                             yield {"reasoning": reasoning}

@@ -441,17 +441,16 @@ with sync_playwright() as p:
     page.locator("#chat-status").get_by_text("Waiting", exact=False).wait_for(
         timeout=10000
     )
-    reasoning = page.locator("details.temporary-reasoning")
+    reasoning = page.locator(".assistant-activity > details.sh-reasoning-disclosure").last
     reasoning.wait_for(state="attached", timeout=10000)
     assert reasoning.evaluate("element => element.open")
-    assert reasoning.locator("summary").inner_text() == "Reasoning"
-    reasoning_activity = page.locator(".assistant-activity > .assistant-activity-reasoning").last
-    reasoning_activity.wait_for(state="attached", timeout=10000)
+    assert "Reasoning" in reasoning.locator("summary").inner_text()
+    reasoning.wait_for(state="attached", timeout=10000)
     page.wait_for_function(
-        "Array.from(document.querySelectorAll('.assistant-activity-reasoning')).some(el => !el.innerText.includes('Running'))",
+        "Array.from(document.querySelectorAll('.assistant-activity > details.sh-reasoning-disclosure')).some(el => el.innerText.includes('ms') && !el.innerText.includes('Running'))",
         timeout=10000,
     )
-    reasoning_duration = reasoning_activity.inner_text()
+    reasoning_duration = reasoning.inner_text()
     assert "Reasoning" in reasoning_duration
     assert "Running" not in reasoning_duration
     tool_activity = page.locator(".assistant-activity details.assistant-activity-group").last
@@ -468,7 +467,7 @@ with sync_playwright() as p:
     )
     reasoning_index = next(
         index for index, class_name in enumerate(activity_kinds)
-        if "assistant-activity-reasoning" in class_name
+        if "sh-reasoning-disclosure" in class_name
     )
     tool_index = next(
         index for index, class_name in enumerate(activity_kinds)
@@ -508,10 +507,9 @@ with sync_playwright() as p:
     assert not reasoning.evaluate("element => element.open")
     assert not notice_disclosure.evaluate("element => element.open")
     page.reload()
-    assert page.locator("details.temporary-reasoning").count() == 0
     page.wait_for_url("**/chat/%s/" % conversation.pk)
     assert page.get_by_text("Browser streamed response").is_visible()
-    restored_reasoning = page.locator(".assistant-activity > .assistant-activity-reasoning").last
+    restored_reasoning = page.locator(".assistant-activity > details.sh-reasoning-disclosure").last
     assert restored_reasoning.count() == 1
     restored_duration = restored_reasoning.inner_text()
     assert "Reasoning" in restored_duration
