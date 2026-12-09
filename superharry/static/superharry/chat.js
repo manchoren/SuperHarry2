@@ -137,6 +137,10 @@ compactContext?.addEventListener("click", async () => {
       history.append(notice);
     }
   } catch (error) {
+    if (!response) {
+      if (sendingMessage) composerSubmissionState = "rejected";
+      markRejectedOptimisticMessage(optimisticUser);
+    }
     statusMessage.textContent = error.message;
     compactContext.disabled = !wasEnabled;
   }
@@ -811,6 +815,16 @@ function continueWithFirstConversation(location) {
   }
 }
 
+function markRejectedOptimisticMessage(message) {
+  if (!message) return;
+  message.dataset.state = "rejected";
+  if (message.querySelector(".message-send-state")) return;
+  const failed = document.createElement("small");
+  failed.className = "message-send-state";
+  failed.textContent = "Send failed — text kept in the composer; edit and resend.";
+  message.append(failed);
+}
+
 async function submitChat(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -862,13 +876,7 @@ async function submitChat(event) {
     response = await fetch(form.action, { method: "POST", body: data });
     if (!response.ok) {
       if (sendingMessage) composerSubmissionState = "rejected";
-      if (optimisticUser) {
-        optimisticUser.dataset.state = "rejected";
-        const failed = document.createElement("small");
-        failed.className = "message-send-state";
-        failed.textContent = "Send failed — text kept in the composer; edit and resend.";
-        optimisticUser.append(failed);
-      }
+      markRejectedOptimisticMessage(optimisticUser);
       const error = await response.json().catch(() => ({}));
       const diagnostic = error.diagnostic_id ? ` Diagnostic ID: ${error.diagnostic_id}.` : "";
       throw new Error((error.error || "Your message could not be sent.") + diagnostic);
@@ -892,7 +900,6 @@ async function submitChat(event) {
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
       if (optimisticUser) optimisticUser.dataset.state = "accepted";
-      if (firstMessage) continueWithFirstConversation(location);
       if (sendingMessage) refreshContextControls();
       return;
     }
@@ -903,9 +910,6 @@ async function submitChat(event) {
       if (optimisticUser) optimisticUser.dataset.state = "accepted";
       input.value = "";
       updateHighlights();
-    }
-    if (location && firstMessage) {
-      continueWithFirstConversation(location);
     }
     const output = appendMessage("Assistant", "");
     statusMessage.textContent = "Receiving reply…";
@@ -918,11 +922,6 @@ async function submitChat(event) {
         throw error;
       }
       throw error;
-    }
-    if (location) {
-      if (firstMessage) {
-        continueWithFirstConversation(location);
-      }
     }
     if (sendingMessage) refreshContextControls();
     if (sendingMessage) composerSubmissionState = "accepted";
