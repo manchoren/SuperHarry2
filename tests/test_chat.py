@@ -546,6 +546,177 @@ class ChatTests(TestCase):
         self.assertEqual(audit.error_code, "tool_budget_exhausted")
         self.assertIn("new Chat message", audit.explanation)
 
+    def test_workspace_commands_run_sequentially_and_reuse_the_workspace_in_later_turn(self):
+        from superharry.models import Conversation, ConversationWorkspace
+
+        conversation = Conversation.objects.create(owner=self.user, title="Workspace turn reuse")
+
+        def runner(candidate, command, timeout, cancelled):
+            from pathlib import Path
+            working = Path(candidate) / "working"
+            if "create.py" in command:
+                (working / "sequence.txt").write_text("first", encoding="utf-8")
+                stdout = "created"
+            else:
+                stdout = (working / "sequence.txt").read_text(encoding="utf-8")
+            return {
+                "status": "complete",
+                "stdout": stdout,
+                "stderr": "",
+                "exit_status": 0,
+                "truncated": False,
+                "timed_out": False,
+                "cancelled": False,
+            }
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            first = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "workspace-1", "function": {
+                "name": "execute_workspace_command",
+                "arguments": json.dumps({"command": "python3 create.py"}),
+            }}]}}]}
+            second = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "workspace-2", "function": {
+                "name": "execute_workspace_command",
+                "arguments": json.dumps({"command": "python3 read.py"}),
+            }}]}}]}
+            self.gateway_responses.extend((
+                (200, b"data: " + json.dumps(first).encode() + b"\n\ndata: [DONE]\n\n"),
+                (200, b"data: " + json.dumps(second).encode() + b"\n\ndata: [DONE]\n\n"),
+                (200, b'data: {"choices":[{"delta":{"content":"Both commands completed."}}]}\n\ndata: [DONE]\n\n'),
+            ))
+
+            with patch("scripts.workspace_sandbox.run_workspace_command", side_effect=runner):
+                response = self.client.post(
+                    f"/chat/{conversation.pk}/send/",
+                    {"message": "Create, then read a workspace file"},
+                )
+                events = [json.loads(chunk) for chunk in response.streaming_content]
+
+            text = "".join(event.get("text", "") for event in events)
+            self.assertIn("Both commands completed.", text)
+            workspace = ConversationWorkspace.objects.get()
+            self.assertEqual(workspace.revision, 2)
+
+            later = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "workspace-3", "function": {
+                "name": "execute_workspace_command",
+                "arguments": json.dumps({"command": "python3 read-later.py"}),
+            }}]}}]}
+            self.gateway_responses.extend((
+                (200, b"data: " + json.dumps(later).encode() + b"\n\ndata: [DONE]\n\n"),
+                (200, b'data: {"choices":[{"delta":{"content":"Later turn reused it."}}]}\n\ndata: [DONE]\n\n'),
+            ))
+            with patch("scripts.workspace_sandbox.run_workspace_command", side_effect=runner):
+                response = self.client.post(
+                    f"/chat/{conversation.pk}/send/",
+                    {"message": "Read it again later"},
+                )
+                events = [json.loads(chunk) for chunk in response.streaming_content]
+
+            text = "".join(event.get("text", "") for event in events)
+            self.assertIn("Later turn reused it.", text)
+            workspace.refresh_from_db()
+            self.assertEqual(workspace.revision, 3)
+
+    def test_workspace_turn_budget_exhaustion_stops_later_model_command_requests(self):
+        runner_calls = []
+
+        def runner(candidate, command, timeout, cancelled):
+            runner_calls.append(command)
+            return {
+                "status": "complete",
+                "stdout": "one",
+                "stderr": "",
+                "exit_status": 0,
+                "truncated": False,
+                "timed_out": False,
+                "cancelled": False,
+            }
+
+        first = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "budget-1", "function": {
+            "name": "execute_workspace_command",
+            "arguments": json.dumps({"command": "python3 first.py", "timeout": 150}),
+        }}]}}]}
+        second = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "budget-2", "function": {
+            "name": "execute_workspace_command",
+            "arguments": json.dumps({"command": "python3 second.py", "timeout": 150}),
+        }}]}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(first).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(second).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b'data: {"choices":[{"delta":{"content":"Stopped at the budget."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            monotonic_calls = []
+            def monotonic_values():
+                monotonic_calls.append(1)
+                return 100.0 if len(monotonic_calls) == 1 else 250.0
+            with patch("scripts.workspace_sandbox.run_workspace_command", side_effect=runner), patch(
+                "superharry.chat_turns.time.monotonic",
+                side_effect=lambda: monotonic_values(),
+            ):
+                response = self.client.post("/chat/send/", {"message": "Use the workspace twice"})
+                events = [json.loads(chunk) for chunk in response.streaming_content]
+
+        text = "".join(event.get("text", "") for event in events)
+        self.assertIn("Stopped at the budget.", text)
+        self.assertEqual(runner_calls, ["python3 first.py"])
+        serialized_requests = json.dumps(self.requests)
+        self.assertIn("turn_budget_exhausted", serialized_requests)
+
+    def test_confirmed_chat_deletion_cancels_active_workspace_command_without_late_commit(self):
+        from superharry.conversation_workspaces import close_workspace_admission
+        from superharry.models import Conversation, ConversationWorkspace
+
+        conversation = Conversation.objects.create(owner=self.user, title="Delete during command")
+        conversation_id = conversation.pk
+        workspace = None
+        deletion_status = []
+        runner_calls = []
+
+        def runner(candidate, command, timeout, cancelled):
+            nonlocal workspace
+            runner_calls.append(command)
+            close_workspace_admission(self.user, conversation)
+            (candidate / "working" / "late.txt").write_text("late", encoding="utf-8")
+            cancelled.set()
+            workspace = ConversationWorkspace.objects.filter(owner=self.user).first()
+            return {
+                "status": "complete",
+                "stdout": "late",
+                "stderr": "",
+                "exit_status": 0,
+                "truncated": False,
+                "timed_out": False,
+                "cancelled": False,
+            }
+
+        call = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "delete-active", "function": {
+            "name": "execute_workspace_command",
+            "arguments": json.dumps({"command": "python3 delete-me.py"}),
+        }}]}}]}
+        self.gateway_responses.append((
+            200,
+            b"data: " + json.dumps(call).encode() + b"\n\ndata: [DONE]\n\n",
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with patch("scripts.workspace_sandbox.run_workspace_command", side_effect=runner):
+                response = self.client.post(
+                    f"/chat/{conversation.pk}/send/",
+                    {"message": "Run then delete this conversation"},
+                )
+                events = [json.loads(chunk) for chunk in response.streaming_content]
+
+            deletion_status.append(self.client.post(
+                f"/chat/{conversation_id}/delete/",
+                {"confirmed": "1"},
+            ).status_code)
+
+        self.assertEqual(runner_calls, ["python3 delete-me.py"])
+        self.assertEqual(deletion_status, [302])
+        self.assertFalse(Conversation.objects.filter(pk=conversation_id).exists())
+        self.assertFalse(any(event.get("text") == "late" for event in events))
+
     def test_legacy_document_skill_invocation_resolves_by_operation(self):
         from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
 

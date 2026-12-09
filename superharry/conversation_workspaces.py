@@ -33,6 +33,28 @@ class WorkspaceQuotaExceeded(WorkspaceError):
     pass
 
 
+MAX_WORKSPACE_RESULT_CHARS = 8192
+_WORKSPACE_OPERATION_EVENTS = {}
+_WORKSPACE_OPERATION_EVENTS_LOCK = threading.Lock()
+
+
+def bound_workspace_result(result):
+    bounded = dict(result)
+    truncated = bool(bounded.get("truncated"))
+    for field in ("stdout", "stderr"):
+        value = bounded.get(field, "")
+        if not isinstance(value, str):
+            value = str(value)
+        if len(value.encode("utf-8")) > MAX_WORKSPACE_RESULT_CHARS:
+            encoded = value.encode("utf-8")[:MAX_WORKSPACE_RESULT_CHARS]
+            bounded[field] = encoded.decode("utf-8", "ignore")
+            truncated = True
+        else:
+            bounded[field] = value
+    bounded["truncated"] = truncated
+    return bounded
+
+
 def workspace_storage_path(workspace):
     root = getattr(settings, "CONVERSATION_WORKSPACE_ROOT", "") or ""
     if root:
@@ -131,6 +153,16 @@ class WorkspaceOperation:
         self.workspace = workspace
         self.operation_id = operation_id
         self.finished = False
+        self.cancelled_event = None
+
+    def set_cancellation_event(self, cancelled_event):
+        self.cancelled_event = cancelled_event
+        with _WORKSPACE_OPERATION_EVENTS_LOCK:
+            _WORKSPACE_OPERATION_EVENTS[self.operation_id] = cancelled_event
+
+    def cancel(self):
+        if self.cancelled_event is not None:
+            self.cancelled_event.set()
 
     def finish(self):
         if self.finished:
@@ -144,6 +176,8 @@ class WorkspaceOperation:
                     shutil.rmtree(workspace_storage_path(workspace), ignore_errors=True)
                     workspace.cleanup_pending = False
                     workspace.save(update_fields=("cleanup_pending",))
+        with _WORKSPACE_OPERATION_EVENTS_LOCK:
+            _WORKSPACE_OPERATION_EVENTS.pop(self.operation_id, None)
         self.finished = True
 
     def __enter__(self):
@@ -203,6 +237,7 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
         runner = run_workspace_command
 
     operation = begin_workspace_operation(owner, conversation)
+    operation.set_cancellation_event(cancelled_event)
     workspace = operation.workspace
     candidate = prepare_workspace_candidate(workspace)
     try:
@@ -210,12 +245,38 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
         if not isinstance(result, dict):
             raise ValueError("Workspace command runner returned an invalid result.")
         status = result.get("status")
+        if status not in {"complete", "failed", "timeout", "cancelled"}:
+            shutil.rmtree(candidate, ignore_errors=True)
+            candidate = None
+            return bound_workspace_result({
+                "status": "failed",
+                "reason": "invalid_worker_result",
+                "stdout": "",
+                "stderr": "",
+                "exit_status": None,
+                "truncated": False,
+                "timed_out": False,
+                "cancelled": False,
+            })
+        if cancelled_event.is_set():
+            shutil.rmtree(candidate, ignore_errors=True)
+            candidate = None
+            return bound_workspace_result({
+                "status": "cancelled",
+                "reason": "cancelled",
+                "stdout": "",
+                "stderr": "",
+                "exit_status": None,
+                "truncated": bool(result.get("truncated")),
+                "timed_out": False,
+                "cancelled": True,
+            })
         if status == "complete":
             try:
                 commit_workspace_candidate(workspace, owner, candidate, "complete")
             except WorkspaceQuotaExceeded as error:
                 shutil.rmtree(candidate, ignore_errors=True)
-                return {
+                return bound_workspace_result({
                     "status": "failed",
                     "reason": "workspace_quota",
                     "stdout": str(result.get("stdout", ""))[:16384],
@@ -224,12 +285,38 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
                     "truncated": bool(result.get("truncated")),
                     "timed_out": False,
                     "cancelled": False,
-                }
+                })
+            except WorkspaceDeletionClosed:
+                shutil.rmtree(candidate, ignore_errors=True)
+                candidate = None
+                return bound_workspace_result({
+                    "status": "failed",
+                    "reason": "workspace_deleted",
+                    "stdout": "",
+                    "stderr": "The conversation workspace is no longer available.",
+                    "exit_status": None,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": True,
+                })
             candidate = None
-            return result
+            return bound_workspace_result(result)
         shutil.rmtree(candidate, ignore_errors=True)
         candidate = None
-        return result
+        return bound_workspace_result(result)
+    except WorkspaceDeletionClosed:
+        if candidate is not None:
+            shutil.rmtree(candidate, ignore_errors=True)
+        return bound_workspace_result({
+            "status": "failed",
+            "reason": "workspace_deleted",
+            "stdout": "",
+            "stderr": "The conversation workspace is no longer available.",
+            "exit_status": None,
+            "truncated": False,
+            "timed_out": False,
+            "cancelled": cancelled_event.is_set(),
+        })
     except Exception as error:
         if candidate is not None:
             shutil.rmtree(candidate, ignore_errors=True)
@@ -254,11 +341,18 @@ def close_workspace_admission(owner, conversation):
     ).first()
     if workspace is None:
         return None
+    active_operation_id = ""
     with transaction.atomic():
         workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+        active_operation_id = workspace.active_operation
         workspace.admission_open = False
         workspace.cleanup_pending = True
         workspace.save(update_fields=("admission_open", "cleanup_pending"))
+    if active_operation_id:
+        with _WORKSPACE_OPERATION_EVENTS_LOCK:
+            cancelled_event = _WORKSPACE_OPERATION_EVENTS.get(active_operation_id)
+        if cancelled_event is not None:
+            cancelled_event.set()
     base = workspace_storage_path(workspace)
     for name in ("staging", "previous"):
         path = base / name
@@ -325,42 +419,44 @@ def prepare_workspace_candidate(workspace):
 
 
 def commit_workspace_candidate(workspace, owner, candidate, outcome):
-    if workspace.owner_id != owner.pk or workspace.conversation.owner_id != owner.pk:
-        raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
-    if not workspace.admission_open:
-        raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
-    if outcome not in {"complete", "success"}:
-        shutil.rmtree(candidate, ignore_errors=True)
-        raise ValueError("The workspace change was rejected.")
-    byte_count, file_count = enforce_workspace_quota(workspace, candidate)
-    base = workspace_storage_path(workspace)
-    committed = base / "committed"
-    previous = base / "previous"
-    if previous.exists():
-        shutil.rmtree(previous)
-    if committed.exists():
-        committed.rename(previous)
-    try:
-        candidate.rename(committed)
-    except Exception:
+    with transaction.atomic():
+        workspace = ConversationWorkspace.objects.select_for_update().get(pk=workspace.pk)
+        if workspace.owner_id != owner.pk or workspace.conversation.owner_id != owner.pk:
+            raise WorkspaceDeletionClosed("Conversation workspace owner mismatch.")
+        if not workspace.admission_open:
+            raise WorkspaceDeletionClosed("Conversation workspace admission is closed.")
+        if outcome not in {"complete", "success"}:
+            shutil.rmtree(candidate, ignore_errors=True)
+            raise ValueError("The workspace change was rejected.")
+        byte_count, file_count = enforce_workspace_quota(workspace, candidate)
+        base = workspace_storage_path(workspace)
+        committed = base / "committed"
+        previous = base / "previous"
         if previous.exists():
+            shutil.rmtree(previous)
+        if committed.exists():
+            committed.rename(previous)
+        try:
+            candidate.rename(committed)
+        except Exception:
+            if previous.exists():
+                if committed.exists():
+                    shutil.rmtree(committed)
+                previous.rename(committed)
+            raise
+        try:
+            workspace.revision += 1
+            workspace.byte_count = byte_count
+            workspace.file_count = file_count
+            workspace.save(update_fields=("revision", "byte_count", "file_count"))
+        except Exception:
             if committed.exists():
                 shutil.rmtree(committed)
-            previous.rename(committed)
-        raise
-    try:
-        workspace.revision += 1
-        workspace.byte_count = byte_count
-        workspace.file_count = file_count
-        workspace.save(update_fields=("revision", "byte_count", "file_count"))
-    except Exception:
+            if previous.exists():
+                previous.rename(committed)
+            raise
         if committed.exists():
-            shutil.rmtree(committed)
-        if previous.exists():
-            previous.rename(committed)
-        raise
-    if previous.exists():
-        shutil.rmtree(previous)
+            shutil.rmtree(previous)
     return workspace
 
 

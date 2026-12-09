@@ -224,6 +224,46 @@ class ConversationWorkspaceTests(TestCase):
             with self.assertRaises(WorkspaceDeletionClosed):
                 begin_workspace_operation(self.owner, self.conversation)
 
+    def test_deterministic_worker_output_is_bounded_for_model_results(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            provision_workspace(self.owner, self.conversation)
+
+            def noisy_runner(candidate, command, timeout, cancelled):
+                return {
+                    "status": "complete",
+                    "stdout": "x" * 20000,
+                    "stderr": "y" * 20000,
+                    "exit_status": 0,
+                    "truncated": False,
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+
+            result = execute_workspace_command(
+                self.owner,
+                self.conversation,
+                "python3 noisy.py",
+                timeout=10,
+                runner=noisy_runner,
+            )
+            self.assertEqual(result["status"], "complete")
+            self.assertTrue(result["truncated"])
+            self.assertLessEqual(len(result["stdout"].encode("utf-8")), 8192)
+            self.assertLessEqual(len(result["stderr"].encode("utf-8")), 8192)
+
+    def test_deletion_during_active_command_prevents_late_commit(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            operation = begin_workspace_operation(self.owner, self.conversation)
+            close_workspace_admission(self.owner, self.conversation)
+            candidate = workspace.prepare_candidate()
+            (candidate / "working" / "late.txt").write_text("late", encoding="utf-8")
+            with self.assertRaises(WorkspaceDeletionClosed):
+                workspace.commit_candidate(self.owner, candidate, "complete")
+            operation.finish()
+            with self.assertRaises(FileNotFoundError):
+                workspace.read_file("working/late.txt")
+
     def test_same_name_collisions_and_authorized_import_persist_independently(self):
         same_name_prompt = Message.objects.create(
             conversation=self.conversation,
