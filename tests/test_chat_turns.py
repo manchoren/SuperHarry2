@@ -164,6 +164,75 @@ class CoordinatedTurnTests(TestCase):
             }],
         )
 
+    def test_cancelled_tool_state_is_persistent_and_not_failed(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": '{"name":"demo","input":"public task"}',
+                }
+            }
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Cancel it"}],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult("cancelled", '{"status":"cancelled"}'),
+        ))
+
+        completed = next(
+            event["activity"] for event in events
+            if isinstance(event, dict)
+            and isinstance(event.get("activity"), dict)
+            and event["activity"].get("state") == "cancelled"
+        )
+        self.assertEqual(completed["name"], "invoke_skill")
+        self.assertEqual(completed["outcome"], "Cancelled")
+
+    def test_queued_tool_link_requires_owned_run(self):
+        def gateway(messages, **kwargs):
+            kwargs["on_submit"]()
+            yield {
+                "tool_call": {
+                    "name": "invoke_skill",
+                    "arguments": "{}",
+                }
+            }
+
+        other_owner = get_user_model().objects.create_user(username="other-owner")
+        identifier = uuid4()
+        from superharry.models import SkillRun
+        SkillRun.objects.create(
+            owner=other_owner,
+            reply=self.submission.reply,
+            skill_name="demo",
+            repository_skill=True,
+            job_id=identifier,
+        )
+
+        events = list(execute_coordinated_turn(
+            self.submission,
+            route_id="test/model",
+            max_response_characters=200,
+            messages=[{"role": "user", "content": "Queue it"}],
+            gateway=gateway,
+            tool_handler=lambda call: CoordinatedToolResult(
+                "continue",
+                f"Waiting. /skill-runs/{identifier}/",
+            ),
+        ))
+
+        completed = next(
+            event["activity"] for event in events
+            if isinstance(event, dict)
+            and isinstance(event.get("activity"), dict)
+            and event["activity"].get("state") == "queued"
+        )
+        self.assertNotIn("url", completed)
+
     def test_workspace_tool_dispatch_persists_approved_details_and_outcome(self):
         def gateway(messages, **kwargs):
             kwargs["on_submit"]()

@@ -448,7 +448,7 @@ def _update_activity(reply, row):
                     reply.activity = activity[-50:]
                     reply.save(update_fields=("activity",))
                     return
-    if state in ("complete", "failed", "queued", "interrupted"):
+    if state in ("complete", "failed", "queued", "interrupted", "cancelled"):
         for index in range(len(activity) - 1, -1, -1):
             if activity[index].get("kind") == row["kind"] and activity[index].get("label") == row["label"] and activity[index].get("state") == "running":
                 activity[index] = row
@@ -464,7 +464,10 @@ def _update_activity(reply, row):
 def _queued_activity_url(reply, owner, text):
     url_match = re.search(r"/skill-runs/[0-9a-f-]+(?:/)?", text, re.IGNORECASE)
     if url_match:
-        return url_match.group(0)
+        job_id = url_match.group(0).strip("/").split("/")[-1]
+        from .models import SkillRun
+        run = SkillRun.objects.filter(reply=reply, owner=owner, job_id=job_id).first()
+        return reverse("skill-run-detail", args=(run.job_id,)) if run is not None else None
     from .models import SkillRun
     run = SkillRun.objects.filter(reply=reply, owner=owner).order_by("-pk").first()
     return reverse("skill-run-detail", args=(run.job_id,)) if run is not None else None
@@ -477,6 +480,8 @@ def _queued_run_status(reply, owner, text):
         job_id = url_match.group(0).strip("/").split("/")[-1]
         from .models import SkillRun
         run = SkillRun.objects.filter(reply=reply, owner=owner, job_id=job_id).first()
+        if run is None:
+            return None
     if run is None:
         from .models import SkillRun
         run = SkillRun.objects.filter(reply=reply, owner=owner).order_by("-pk").first()
@@ -1569,8 +1574,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             structured_status = structured_result.get("status") if isinstance(structured_result, dict) else None
             if structured_status in {"queued", "pending"} or "queued" in lowered_result or "waiting" in lowered_result:
                 tool_state = "queued"
-            elif structured_status in {"failed", "timeout", "cancelled"}:
+            elif structured_status in {"failed", "timeout"}:
                 tool_state = "failed"
+            elif structured_status == "cancelled":
+                tool_state = "cancelled"
             elif structured_status == "complete":
                 tool_state = "complete"
             elif any(marker in lowered_result for marker in ("could not", "cannot", "unavailable", "invalid", "failed")):
@@ -1928,9 +1935,11 @@ def execute_coordinated_turn(
                         except (json.JSONDecodeError, TypeError):
                             structured_result = None
                         structured_status = structured_result.get("status") if isinstance(structured_result, dict) else None
-                        if tool_result.status in ("failed", "timeout", "cancelled", "interrupted") or structured_status in ("failed", "timeout", "cancelled", "interrupted"):
+                        if tool_result.status in ("failed", "timeout", "interrupted") or structured_status in ("failed", "timeout", "interrupted"):
                             tool_state = "failed"
-                        elif tool_result.status == "queued" or structured_status in ("queued", "pending") or "queued" in tool_result.text.casefold():
+                        elif tool_result.status == "cancelled" or structured_status == "cancelled":
+                            tool_state = "cancelled"
+                        elif tool_result.status == "queued" or structured_status in ("queued", "pending") or any(marker in tool_result.text.casefold() for marker in ("queued", "waiting")):
                             tool_state = "queued"
                         else:
                             tool_state = "complete"
