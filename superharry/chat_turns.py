@@ -621,7 +621,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
 
                                 def watch_submission_cancellation():
                                     while not stop_cancellation_watcher.wait(0.05):
-                                        if not submission_can_continue():
+                                        if not cancellation_check():
                                             cancelled_event.set()
                                             return
 
