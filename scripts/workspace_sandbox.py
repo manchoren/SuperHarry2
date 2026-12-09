@@ -434,22 +434,24 @@ def _copy_candidate_to_container(name, staging):
             ["docker", "exec", name, "/bin/sh", "-c",
              "rm -rf /work/input /work/working /work/output; mkdir -p /work/input /work/working /work/output"],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             timeout=15,
             check=False,
         )
         if cleared.returncode != 0:
+            print("workspace candidate transfer failed: clear", flush=True)
             return False
         for area_name in ("input", "working", "output"):
             source = staging / area_name
             copied = subprocess.run(
                 ["docker", "cp", f"{source}/.", f"{name}:/work/{area_name}/"],
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 timeout=15,
                 check=False,
             )
             if copied.returncode != 0:
+                print("workspace candidate transfer failed: copy", flush=True)
                 return False
         subprocess.run(
             ["docker", "exec", name, "/bin/sh", "-c",
