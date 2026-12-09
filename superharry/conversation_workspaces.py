@@ -183,6 +183,8 @@ class WorkspaceOperation:
                 workspace.active_operation = ""
                 workspace.save(update_fields=("active_operation",))
                 if not workspace.admission_open or workspace.cleanup_pending:
+                    from scripts.workspace_sandbox import remove_workspace_container
+                    remove_workspace_container(workspace.storage_key)
                     shutil.rmtree(workspace_storage_path(workspace), ignore_errors=True)
                     workspace.cleanup_pending = False
                     workspace.save(update_fields=("cleanup_pending",))
@@ -395,14 +397,15 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
             "cancelled": False,
         }
     cancelled_event = cancelled if isinstance(cancelled, threading.Event) else threading.Event()
-    if runner is None:
-        from scripts.workspace_sandbox import run_workspace_command
-
-        runner = run_workspace_command
 
     operation = begin_workspace_operation(owner, conversation)
     operation.set_cancellation_event(cancelled_event)
     workspace = operation.workspace
+    if runner is None:
+        from scripts.workspace_sandbox import run_workspace_command
+        from functools import partial
+
+        runner = partial(run_workspace_command, job_id=workspace.storage_key)
     candidate = prepare_workspace_candidate(workspace)
     try:
         result = runner(candidate, command, timeout, cancelled_event)
@@ -521,6 +524,8 @@ def close_workspace_admission(owner, conversation):
             cancelled_event = _WORKSPACE_OPERATION_EVENTS.get(active_operation_id)
         if cancelled_event is not None:
             cancelled_event.set()
+    from scripts.workspace_sandbox import remove_workspace_container
+    remove_workspace_container(workspace.storage_key)
     base = workspace_storage_path(workspace)
     for name in ("staging", "previous"):
         path = base / name
@@ -545,6 +550,8 @@ def recover_workspace(owner, conversation):
     previous = base / "previous"
     committed = base / "committed"
     if not workspace.admission_open:
+        from scripts.workspace_sandbox import remove_workspace_container
+        remove_workspace_container(workspace.storage_key)
         for path in (staging, previous):
             if path.exists():
                 shutil.rmtree(path, ignore_errors=True)
