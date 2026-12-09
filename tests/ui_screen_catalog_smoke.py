@@ -19,6 +19,12 @@ expected_template = "{% load static %}\n" + catalog_html.replace(
 ).replace(
     'href="../../superharry/static/superharry/file-history.css"',
     'href="{% static \'superharry/file-history.css\' %}"',
+).replace(
+    'href="../../superharry/static/superharry/vendor/fontawesome-icons.svg#puzzle-piece"',
+    'href="{% static \'superharry/vendor/fontawesome-icons.svg\' %}#puzzle-piece"',
+).replace(
+    'href="../../superharry/static/superharry/vendor/fontawesome-icons.svg#brain"',
+    'href="{% static \'superharry/vendor/fontawesome-icons.svg\' %}#brain"',
 )
 assert template_html == expected_template, "docs and application catalog drifted"
 

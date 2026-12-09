@@ -441,6 +441,30 @@ function updateLiveActivityRow(rows, row) {
     if (rows.at(-1)?.kind !== "text") rows.push(row);
     return;
   }
+  if (row.kind === "reasoning") {
+    if (row.state === "running") {
+      const existing = rows.findIndex(item => item.kind === "reasoning" && item.state === "running");
+      if (existing >= 0) {
+        rows[existing] = {
+          ...rows[existing],
+          segments: [...(rows[existing].segments || []), ...(row.segments || [])],
+        };
+      } else {
+        rows.push({...row, segments: [...(row.segments || [])]});
+      }
+      return;
+    }
+    const existing = rows.findIndex(item => item.kind === "reasoning" && item.state === "running");
+    if (existing >= 0) {
+      rows[existing] = {
+        ...row,
+        segments: [...(rows[existing].segments || []), ...(row.segments || [])],
+      };
+      return;
+    }
+    rows.push({...row, segments: [...(row.segments || [])]});
+    return;
+  }
   if (["complete", "failed", "queued", "interrupted"].includes(row.state)) {
     const existing = rows.findIndex(item =>
       item.kind === row.kind &&
@@ -466,7 +490,7 @@ function renderLiveActivity(activity, rows) {
   let noticeDetails = null;
   let noticeActions = null;
   let noticeRows = [];
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     if (row.kind === "tool") {
       if (!toolDetails) {
         toolActionRows = [];
@@ -544,8 +568,14 @@ function renderLiveActivity(activity, rows) {
     } else if (row.kind === "reasoning") {
       toolDetails = null;
       toolActions = null;
-      const reasoning = document.createElement("div");
-      reasoning.className = "assistant-activity-reasoning";
+      const reasoning = document.createElement("details");
+      reasoning.className = "sh-reasoning-disclosure";
+      reasoning.dataset.activityKind = `reasoning:${index}`;
+      reasoning.open = row.state === "running";
+      if (openStates.has(reasoning.dataset.activityKind) && row.state !== "running") {
+        reasoning.open = openStates.get(reasoning.dataset.activityKind);
+      }
+      const summary = document.createElement("summary");
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       icon.setAttribute("class", "sh-icon");
       icon.setAttribute("aria-hidden", "true");
@@ -555,8 +585,12 @@ function renderLiveActivity(activity, rows) {
       const label = document.createElement("span");
       label.textContent = "Reasoning";
       const state = document.createElement("span");
+      state.className = "sh-reasoning-duration";
       state.textContent = row.duration_ms != null ? `${row.duration_ms} ms` : (row.state === "interrupted" ? "Interrupted" : "Running");
-      reasoning.append(icon, label, state);
+      summary.append(icon, label, state);
+      const content = document.createElement("p");
+      content.textContent = (row.segments || []).join("");
+      reasoning.append(summary, content);
       activity.append(reasoning);
     } else if (row.kind === "text") {
       toolDetails = null;
@@ -569,13 +603,7 @@ function renderLiveActivity(activity, rows) {
 async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
-  let reasoningPanel;
   let answerArrived = false;
-  let manualState = null;
-  const collapseReasoning = () => {
-    if (manualState === "open") return;
-    if (reasoningPanel) reasoningPanel.open = false;
-  };
   const liveActivityRows = [];
   const liveActivity = ensureAssistantActivity(output);
   try {
@@ -591,7 +619,6 @@ async function readReply(body, output) {
           throw new Error(event.error + diagnostic);
         }
         if (event.done) {
-          if (!answerArrived) collapseReasoning();
           return;
         }
         if (event.activity) {
@@ -642,29 +669,6 @@ async function readReply(body, output) {
           continue;
         }
         if (event.reasoning) {
-          if (!reasoningPanel) {
-            reasoningPanel = document.createElement("details");
-            reasoningPanel.className = "temporary-reasoning sh-reasoning-disclosure";
-            reasoningPanel.open = true;
-            const summary = document.createElement("summary");
-            summary.textContent = "Reasoning";
-            const content = document.createElement("p");
-            reasoningPanel.append(summary, content);
-            output.parentElement?.insertBefore(reasoningPanel, output);
-            summary.addEventListener("click", () => {
-              setTimeout(() => {
-                manualState = reasoningPanel.open ? "open" : "closed";
-              }, 0);
-            });
-            summary.addEventListener("keydown", (keyboardEvent) => {
-              if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
-                setTimeout(() => {
-                  manualState = reasoningPanel.open ? "open" : "closed";
-                }, 0);
-              }
-            });
-          }
-          reasoningPanel.lastElementChild.append(document.createTextNode(event.reasoning));
           continue;
         }
         if (event.model_event) {
@@ -678,7 +682,6 @@ async function readReply(body, output) {
         if (typeof event.text === "string") {
           if (event.text.trim()) {
             answerArrived = true;
-            collapseReasoning();
           }
           updateLiveActivityRow(liveActivityRows, {kind: "text"});
           if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
@@ -688,7 +691,6 @@ async function readReply(body, output) {
     }
   } finally {
     await reader.cancel();
-    if (!answerArrived) collapseReasoning();
   }
 }
 

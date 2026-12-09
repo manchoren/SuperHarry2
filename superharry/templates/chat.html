@@ -72,11 +72,14 @@
                 </ul>
               </details>
             {% elif group.kind == "reasoning" %}
-              <div class="assistant-activity-reasoning">
-                <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/vendor/fontawesome-icons.svg' %}#brain"></use></svg>
-                <span>Reasoning</span>
-                {% if group.duration_ms != None %}<span>{{ group.duration_ms }} ms</span>{% else %}<span>{{ group.state|capfirst }}</span>{% endif %}
-              </div>
+              <details class="sh-reasoning-disclosure"{% if group.state == "running" %} open{% endif %}>
+                <summary>
+                  <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/vendor/fontawesome-icons.svg' %}#brain"></use></svg>
+                  <span>Reasoning</span>
+                  {% if group.duration_ms != None %}<span class="sh-reasoning-duration">{{ group.duration_ms }} ms</span>{% elif group.state == "interrupted" %}<span class="sh-reasoning-duration">Interrupted</span>{% else %}<span class="sh-reasoning-duration">{{ group.state|capfirst }}</span>{% endif %}
+                </summary>
+                <p>{% for segment in group.segments %}{{ segment }}{% endfor %}</p>
+              </details>
             {% endif %}
           {% endfor %}
         </div>

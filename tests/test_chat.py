@@ -2159,10 +2159,22 @@ class ChatTests(TestCase):
         self.assertEqual(len(reasoning_rows), 1)
         self.assertEqual(reasoning_rows[0]["state"], "complete")
         self.assertGreaterEqual(reasoning_rows[0]["duration_ms"], 0)
-        self.assertNotIn("private chain", json.dumps(reply.activity))
+        self.assertEqual(reasoning_rows[0]["segments"], ["private chain"])
+        self.assertEqual(reply.content, "Hello")
+        audit = __import__("superharry.models", fromlist=["ChatProcessingAudit"]).ChatProcessingAudit.objects.get()
+        audit_fields = json.dumps({
+            "outcome": audit.outcome,
+            "explanation": audit.explanation,
+            "selected_skill": audit.selected_skill,
+            "operation": audit.operation,
+        })
+        self.assertNotIn("private chain", audit_fields)
+        for request in self.requests:
+            serialized_request = json.dumps(request)
+            self.assertNotIn("private chain", serialized_request)
         history = self.client.get(response["Location"])
-        self.assertNotContains(history, "private chain")
-        self.assertNotContains(history, 'class="temporary-reasoning')
+        self.assertContains(history, "private chain")
+        self.assertContains(history, 'class="sh-reasoning-disclosure"')
 
     def test_saved_activity_groups_restore_reasoning_tool_text_boundaries_in_order(self):
         from superharry.chat import saved_activity_groups
@@ -2242,6 +2254,7 @@ class ChatTests(TestCase):
             prompt=prompt,
             role=Message.Role.ASSISTANT,
             activity=[
+                {"kind": "reasoning", "label": "Reasoning", "state": "complete", "duration_ms": 900, "segments": ["Prior private phase"]},
                 {"kind": "tool", "label": "Search skills", "state": "complete"},
                 {"kind": "tool", "label": "Run skill", "state": "failed"},
             ],
@@ -2260,7 +2273,8 @@ class ChatTests(TestCase):
         self.assertContains(history, "1 failed")
         self.assertContains(history, "Run skill")
         self.assertEqual(retry.activity, [])
-        self.assertEqual(prior.activity[0]["label"], "Search skills")
+        self.assertEqual(prior.activity[1]["label"], "Search skills")
+        self.assertContains(history, "Prior private phase")
 
     def test_soul_guidance_is_sent_and_visible_read_only(self):
         response = self.client.post('/chat/send/', {'message': 'Hello'})
