@@ -49,7 +49,25 @@ def saved_activity_groups(activity):
             if tool_group is None:
                 tool_group = {"kind": "tools", "actions": [], "failed": 0}
                 groups.append(tool_group)
-            tool_group["actions"].append(row)
+            action = dict(row)
+            parameters = action.get("parameters")
+            if isinstance(parameters, dict):
+                from .chat_turns import _sanitize_sandbox_command, _sanitize_tool_value, _sensitive_key
+                sanitized_parameters = {}
+                for key, value in parameters.items():
+                    if _sensitive_key(key):
+                        continue
+                    if key == "command":
+                        value = _sanitize_sandbox_command(value)
+                    else:
+                        value = _sanitize_tool_value(value)
+                    sanitized_parameters[str(key)] = value
+                action["parameters"] = sanitized_parameters
+            if isinstance(action.get("operation"), str):
+                action["operation"] = action["operation"][:2000]
+            if isinstance(action.get("outcome"), str):
+                action["outcome"] = action["outcome"][:200]
+            tool_group["actions"].append(action)
             if row.get("state") == "failed":
                 tool_group["failed"] += 1
         elif row.get("kind") == "notice":

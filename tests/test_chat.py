@@ -76,6 +76,47 @@ class ChatTests(TestCase):
         self.assertContains(page, "/skill-runs/11111111-1111-1111-1111-111111111111/")
         self.assertContains(page, "Interrupted")
         self.assertContains(page, "Browse page")
+
+    def test_chat_history_renders_persistent_sanitized_tool_details_for_owner(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Workspace details")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Run a command")
+        conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content="The command finished.",
+            complete=True,
+            activity=[
+                {
+                    "kind": "tool",
+                    "label": "Execute workspace command",
+                    "state": "complete",
+                    "parameters": {"command": "printf ok", "timeout": 30},
+                    "operation": "printf ok",
+                    "outcome": "Completed successfully",
+                    "exit_code": 0,
+                    "url": "/workspace/results/example/",
+                },
+            ],
+        )
+
+        page = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(page, "Execute workspace command")
+        self.assertContains(page, "printf ok")
+        self.assertContains(page, "Timeout")
+        self.assertContains(page, "30")
+        self.assertContains(page, "Exit code")
+        self.assertContains(page, "0")
+        self.assertContains(page, "Completed successfully")
+        self.assertContains(page, "/workspace/results/example/")
+
+        other = Client()
+        other.force_login(get_user_model().objects.create_user(username="details-other"))
+        denied = other.get(f"/chat/{conversation.pk}/")
+        self.assertEqual(denied.status_code, 404)
+
     def test_conversation_delete_requires_owner_and_cascades(self):
         from superharry.models import Conversation, ConversationEvent, Message
         conversation = Conversation.objects.create(owner=self.user, title="Delete me")

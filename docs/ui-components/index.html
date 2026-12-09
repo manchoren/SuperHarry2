@@ -92,7 +92,21 @@
                 </details>
                 <details class="assistant-activity-group">
                   <summary><svg class="sh-icon" aria-hidden="true"><use href="../../superharry/static/superharry/vendor/fontawesome-icons.svg#puzzle-piece"/></svg><span>2 tool actions · 1 failed</span></summary>
-                  <ul><li><span>Discover skills</span><span class="assistant-activity-state" data-state="complete">Complete</span></li><li><span>Run skill</span><span class="assistant-activity-state" data-state="failed">Failed</span></li></ul>
+                  <ul>
+                    <li class="assistant-activity-action">
+                      <div class="assistant-activity-action-heading"><span>Discover skills</span><span class="assistant-activity-state" data-state="complete">Complete</span></div>
+                    </li>
+                    <li class="assistant-activity-action">
+                      <div class="assistant-activity-action-heading"><span>Execute workspace command</span><span class="assistant-activity-state" data-state="complete">Complete</span></div>
+                      <dl class="assistant-activity-details">
+                        <div><dt>Operation</dt><dd>print("inventory ready")</dd></div>
+                        <div><dt>Command</dt><dd>python -c 'print("inventory ready")'</dd></div>
+                        <div><dt>Timeout</dt><dd>30</dd></div>
+                        <div><dt>Outcome</dt><dd>Completed successfully</dd></div>
+                        <div><dt>Exit code</dt><dd>0</dd></div>
+                      </dl>
+                    </li>
+                  </ul>
                 </details>
                 <details class="sh-assistant-activity-notices">
                   <summary><svg class="sh-icon" aria-hidden="true"><use href="#icon-audit"/></svg><span>Agent activity</span></summary>

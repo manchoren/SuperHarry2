@@ -52,9 +52,21 @@
                 </summary>
                 <ul>
                   {% for action in group.actions %}
-                    <li>
-                      <span>{{ action.label }}</span>
-                      {% if action.url %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">Queued; view run</a>{% elif action.state == "failed" %}<span class="assistant-activity-state" data-state="failed">Failed</span>{% else %}<span class="assistant-activity-state" data-state="{{ action.state }}">{{ action.state|capfirst }}</span>{% endif %}
+                    <li class="assistant-activity-action">
+                      <div class="assistant-activity-action-heading">
+                        <span>{{ action.label }}</span>
+                        {% if action.url and action.state == "queued" %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">Queued; view run</a>{% elif action.url %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">View result</a>{% elif action.state == "failed" %}<span class="assistant-activity-state" data-state="failed">Failed</span>{% else %}<span class="assistant-activity-state" data-state="{{ action.state }}">{{ action.state|capfirst }}</span>{% endif %}
+                      </div>
+                      {% if action.operation or action.outcome or action.exit_code != None or action.parameters %}
+                        <dl class="assistant-activity-details">
+                          {% if action.operation %}<div><dt>Operation</dt><dd>{{ action.operation }}</dd></div>{% endif %}
+                          {% for key, value in action.parameters.items %}
+                            <div><dt>{% if key == "command" %}Command{% elif key == "timeout" %}Timeout{% elif key == "input_ids" %}Input IDs{% elif key == "artifact_ids" %}Artifact IDs{% else %}{{ key|title }}{% endif %}</dt><dd>{% if key == "timeout" %}{{ value }}{% else %}{{ value }}{% endif %}</dd></div>
+                          {% endfor %}
+                          {% if action.outcome %}<div><dt>Outcome</dt><dd>{{ action.outcome }}</dd></div>{% endif %}
+                          {% if action.exit_code != None %}<div><dt>Exit code</dt><dd>{{ action.exit_code }}</dd></div>{% endif %}
+                        </dl>
+                      {% endif %}
                     </li>
                   {% endfor %}
                 </ul>
