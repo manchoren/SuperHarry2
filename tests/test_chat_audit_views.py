@@ -21,6 +21,11 @@ class ChatAuditAdministrationTests(TestCase):
         group, _ = Group.objects.get_or_create(name="Administrators")
         self.admin.groups.add(group)
         self.superuser = get_user_model().objects.create_superuser(username="audit-root")
+        self.superuser_own_audit = record(
+            owner=self.superuser,
+            stage="finalization",
+            outcome="success",
+        )
         self.regular_audit = record(
             owner=self.regular,
             stage="finalization",
@@ -29,6 +34,20 @@ class ChatAuditAdministrationTests(TestCase):
         )
         self.privileged_audit = record(
             owner=self.admin,
+            stage="finalization",
+            outcome="success",
+        )
+        self.admin_own_audit = record(
+            owner=self.admin,
+            stage="finalization",
+            outcome="success",
+        )
+        self.other_admin = get_user_model().objects.create_user(
+            username="other-audit-admin", is_staff=True
+        )
+        self.other_admin.groups.add(group)
+        self.other_privileged_audit = record(
+            owner=self.other_admin,
             stage="finalization",
             outcome="success",
         )
@@ -47,12 +66,18 @@ class ChatAuditAdministrationTests(TestCase):
         client.force_login(self.admin)
         listing = client.get("/chat/audit/")
         self.assertContains(listing, str(self.regular_audit.diagnostic_id))
-        self.assertNotContains(listing, str(self.privileged_audit.diagnostic_id))
+        self.assertContains(listing, str(self.admin_own_audit.diagnostic_id))
+        self.assertNotContains(listing, str(self.other_privileged_audit.diagnostic_id))
         self.assertEqual(
-            client.get(f"/chat/audit/{self.privileged_audit.diagnostic_id}/").status_code,
+            client.get(f"/chat/audit/{self.other_privileged_audit.diagnostic_id}/").status_code,
             404,
         )
         self.assertEqual(ChatAuditAccess.objects.count(), 0)
+        own_detail = client.get(
+            f"/chat/audit/{self.admin_own_audit.diagnostic_id}/"
+        )
+        self.assertEqual(own_detail.status_code, 200)
+        self.assertEqual(ChatAuditAccess.objects.count(), 1)
 
     def test_successful_detail_view_is_recorded_and_only_superuser_sees_access_events(self):
         client = Client()
@@ -82,6 +107,112 @@ class ChatAuditAdministrationTests(TestCase):
         empty = client.get("/chat/audit/", {"diagnostic_id": "not-a-uuid"})
         self.assertContains(empty, "No Chat audit records match these filters")
         self.assertContains(empty, 'name="diagnostic_id"')
+
+    def test_role_menu_defaults_use_today_and_initial_owner_scope(self):
+        older = record(owner=self.regular, stage="finalization", outcome="success")
+        older.created_at = timezone.now() - timedelta(days=2)
+        older.save(update_fields=("created_at",))
+
+        client = Client()
+        client.force_login(self.admin)
+        delegated = client.get("/chat/audit/")
+        self.assertContains(delegated, str(self.regular_audit.diagnostic_id))
+        self.assertContains(delegated, str(self.admin_own_audit.diagnostic_id))
+        self.assertNotContains(delegated, str(older.diagnostic_id))
+        self.assertNotContains(delegated, str(self.other_privileged_audit.diagnostic_id))
+
+        client.force_login(self.superuser)
+        superuser = client.get("/chat/audit/")
+        self.assertContains(superuser, str(self.superuser_own_audit.diagnostic_id))
+        self.assertNotContains(superuser, str(self.privileged_audit.diagnostic_id))
+        self.assertNotContains(superuser, str(self.regular_audit.diagnostic_id))
+
+    def test_clearing_both_dates_finds_retained_old_record(self):
+        old = record(owner=self.regular, stage="finalization", outcome="success")
+        old.created_at = timezone.now() - timedelta(days=5)
+        old.save(update_fields=("created_at",))
+        client = Client()
+        client.force_login(self.superuser)
+        response = client.get(
+            "/chat/audit/",
+            {"owner": "", "from": "", "to": "", "diagnostic_id": ""},
+        )
+        self.assertContains(response, str(old.diagnostic_id))
+
+    def test_exact_diagnostic_id_combines_with_every_populated_filter(self):
+        exact = record(
+            owner=self.regular,
+            stage="finalization",
+            outcome="success",
+            selected_model="target/model",
+            selected_skill="target-skill",
+        )
+        conflicting = record(
+            owner=self.regular,
+            stage="finalization",
+            outcome="gateway_failure",
+            error_code="gateway_failure",
+            selected_model="target/model",
+            selected_skill="target-skill",
+        )
+        client = Client()
+        client.force_login(self.superuser)
+        response = client.get(
+            "/chat/audit/",
+            {
+                "owner": "",
+                "from": "",
+                "to": "",
+                "outcome": "gateway_failure",
+                "model": "target/model",
+                "skill": "target-skill",
+                "diagnostic_id": str(exact.diagnostic_id),
+            },
+        )
+        self.assertContains(
+            response,
+            "No Chat audit records match these filters",
+        )
+        matching = client.get(
+            "/chat/audit/",
+            {
+                "owner": "",
+                "from": "",
+                "to": "",
+                "outcome": "success",
+                "model": "target/model",
+                "skill": "target-skill",
+                "diagnostic_id": str(exact.diagnostic_id),
+            },
+        )
+        self.assertContains(matching, str(exact.diagnostic_id))
+        self.assertNotContains(matching, str(conflicting.diagnostic_id))
+
+    def test_results_are_newest_first_and_blank_filters_survive_pagination(self):
+        older = record(owner=self.regular, stage="finalization", outcome="success")
+        newer = record(owner=self.regular, stage="finalization", outcome="success")
+        older.created_at = timezone.now() - timedelta(days=1)
+        newer.created_at = timezone.now()
+        older.save(update_fields=("created_at",))
+        newer.save(update_fields=("created_at",))
+        for index in range(24):
+            record(owner=self.regular, stage="finalization", outcome="success")
+        client = Client()
+        client.force_login(self.superuser)
+        response = client.get(
+            "/chat/audit/",
+            {"owner": "", "from": "", "to": "", "diagnostic_id": ""},
+        )
+        links = list(response.context["records"])
+        timestamps = [record.created_at for record in links]
+        self.assertEqual(timestamps, sorted(timestamps, reverse=True))
+        paged = client.get(
+            "/chat/audit/",
+            {"owner": "", "from": "", "to": "", "diagnostic_id": "", "page": "2"},
+        )
+        self.assertContains(paged, "owner=")
+        self.assertContains(paged, "from=")
+        self.assertContains(paged, "to=")
 
     def test_expired_records_are_hidden_and_cleanup_is_bounded_idempotent(self):
         old = record(
