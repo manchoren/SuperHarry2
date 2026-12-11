@@ -30,6 +30,8 @@ Allow selections that contain both available and disabled models. Apply each bul
 
 After a successful bulk action, keep the search and availability filters, update the affected rows, clear the selection, and show how many models changed. For bulk disabling, also show how many favorites were removed. If the action fails, retain the selection and show the error.
 
+Verify the Models tab through its existing browser smoke flow. Exercise search, availability filters, selection scope, confirmation, and success and failure feedback through visible, keyboard-operable controls. Verify administrator access, all-or-nothing writes, and favorite removal through the Django Settings request boundary. Retain the existing chat coverage for conversations that already use a disabled model.
+
 Reasoning choices use the advertised model capabilities. Store the preference per conversation. The current chat streams reasoning into a transient disclosure and stores activity summaries per Assistant attempt.
 
 The approved [chat history and cancellation specification (#233)](https://github.com/manchoren/SuperHarry2/issues/233) calls for persistent owner-visible reasoning segments and approved per-tool details, excluded from model context and Chat processing audit. It also calls for immediate rendering of the first user message and cancellation from the composer, including before the Conversation URL is available. Cancellation preserves partial history, reports unresolved work, and permits a new attempt on the same submission. Implementation and acceptance are tracked in [milestones](milestones.md#remaining-acceptance-gates).
