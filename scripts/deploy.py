@@ -131,7 +131,13 @@ def fingerprint():
 
 
 def deploy(env):
+    if __package__:
+        from .provision import provision_llama_cpp
+    else:
+        from provision import provision_llama_cpp
+
     command = compose_command(env)
+    provision_llama_cpp(ROOT / ".secrets", ROOT / ".env", env, compose_command=command)
     if env.get("SKILL_SPOOL_DIRECTORY"):
         subprocess.run(["docker", "build", "--target", "skill-worker", "-t", "superharry-skill-worker:local", "."],
                        cwd=ROOT, env=env, check=True)

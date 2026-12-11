@@ -34,7 +34,17 @@ Manual context compaction uses the selected route. Auto can compact before dispa
 
 Permanent conversation deletion requires server-side ownership and confirmation. Deleting the current conversation returns the owner to a valid chat page. Deleting another conversation keeps the current one open.
 
-Users can download their own standalone inputs and conversation attachments. A linked input also requires ownership of its conversation. List available attachments once below the transcript and keep removed-attachment notices with their messages. Preview PDF, PNG, and JPEG, and use native playback for MP4 and WebM. Office documents and other formats remain downloadable.
+Users can download their own standalone inputs and conversation attachments. A linked input also requires ownership of its conversation. Keep removed-attachment notices with their messages. Preview PDF, PNG, and JPEG, and use native playback for MP4 and WebM. Office documents and other formats remain downloadable.
+
+### Approved conversation Files panel
+
+The [Files panel specification (#251)](https://github.com/manchoren/SuperHarry2/issues/251) replaces the current attachment list below the transcript. On desktop the panel opens on the right by default when the conversation has files. A Files control opens it on narrow screens and gives access to the first upload in an empty chat.
+
+- **Sources** lists composer attachments and files uploaded directly to the current conversation. Add files saves immediately, creates a conversation on the first successful upload from New Chat, and does not send a message or start assistant processing. Direct uploads use the same validation, limits, ownership checks, and agent file eligibility as composer attachments. Both upload paths make files available in the sandbox's read-only `input/` directory.
+- **Results** lists the latest available published version in each output group for the current conversation. Published output also appears in chat. Earlier versions remain accessible from their original replies and the Conversation files page. For workspace output revisions, the agent reuses the same relative path under `output/` so the existing publisher groups the revisions.
+- **Working files** lists files from the latest committed `working/` state, with relative paths for nested files. The owner can see and download them, including PDFs. Sources is the upload destination.
+
+Clicking a PDF in Sources, Results, or a chat reply opens the existing viewer. The viewer uses the panel space beside chat on desktop and the available width on narrow screens. Closing it returns focus to the opener. Existing image and video previews, download actions, and removed-file notices remain available. File listings and downloads are scoped to the owner and the current conversation. Working file downloads serve committed regular files within `working/`.
 
 ## Memory and skills
 

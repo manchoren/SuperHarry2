@@ -43,12 +43,92 @@ async function usableToken(path, token, tolerateUnavailable = false) {
   }
 }
 
+async function registerLocalModels({name, prefix, baseUrl}, models, {cookie, inference, management}) {
+  const routes = {};
+  for (const model of models) {
+    if (!model?.available || !model?.name) continue;
+    const modelName = model.name;
+
+    const nodesResponse = await request("/api/provider-nodes", { token: management });
+    const nodes = Array.isArray(nodesResponse.data.nodes) ? nodesResponse.data.nodes : [];
+    let node = nodes.find((item) => item.name === name);
+    if (node && (node.prefix !== prefix || node.baseUrl !== baseUrl || node.apiType !== "chat")) {
+      throw new Error("The existing local provider node has a different configuration.");
+    }
+    if (!node) {
+      const created = await request("/api/provider-nodes", {
+        method: "POST", token: management,
+        payload: {name, prefix, type: "openai-compatible", apiType: "chat", baseUrl},
+      });
+      node = created.data.node;
+    }
+    if (!node?.id) throw new Error("OmniRoute did not return the local provider node.");
+
+    const providersResponse = await request("/api/providers", { token: management });
+    const connections = Array.isArray(providersResponse.data.connections) ? providersResponse.data.connections : [];
+    let connection = connections.find((item) => item.provider === node.id);
+    if (!connection) {
+      // OmniRoute 3.8.53 requires a credential record for keyless compatible nodes.
+      const created = await request("/api/providers", {
+        method: "POST", cookie, payload: {
+          provider: node.id, name,
+          apiKey: `local-${crypto.randomUUID()}`,
+        },
+      });
+      connection = created.data.connection;
+    }
+    if (!connection?.id) throw new Error("OmniRoute did not return the local provider connection.");
+
+    const customModels = await request(`/api/provider-models?provider=${encodeURIComponent(node.id)}`, { token: management });
+    const knownModels = Array.isArray(customModels.data.models) ? customModels.data.models : [];
+    if (!knownModels.some((item) => item.id === modelName)) {
+      await request("/api/provider-models", {
+        method: "POST", token: management,
+        payload: {provider: node.id, modelId: modelName, modelName, isFree: false},
+      });
+    }
+    if (model.contextWindow) {
+      await request("/api/provider-models", {
+        method: "PUT", token: management,
+        payload: {provider: node.id, modelId: modelName, contextWindowOverride: model.contextWindow},
+      });
+    }
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        const models = await request("/v1/models", { token: inference });
+        const id = `${prefix}/${modelName}`;
+        if (models.data.data.some((item) => item.id === id)) {
+          routes[modelName] = id;
+          break;
+        }
+      } catch {
+        // The connection test and model catalog refresh run asynchronously.
+      }
+      if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+  return routes;
+}
+
 async function bootstrap(input) {
   const login = await request("/api/auth/login", {
     method: "POST", payload: { password: input.password },
   });
   const cookie = login.cookies.find((value) => value.startsWith("auth_token="))?.split(";")[0];
   if (!cookie) throw new Error("OmniRoute did not issue a bootstrap session.");
+
+  if (input.llamaCppModel) {
+    if (!input.inference || !input.management || input.inference === input.management) {
+      throw new Error("Provision the gateway credentials before adding the llama.cpp model.");
+    }
+    const routes = await registerLocalModels({
+      name: "SuperHarry2 llama.cpp", prefix: "superharry-llama",
+      baseUrl: "http://host.docker.internal:18084/v1",
+    }, [{
+      name: input.llamaCppModel, available: true, contextWindow: input.llamaCppContextWindow,
+    }], {cookie, inference: input.inference, management: input.management});
+    return {localRoute: routes[input.llamaCppModel] || ""};
+  }
 
   let inference = input.inference;
   if (!(await usableToken("/v1/models", inference, true))) {
@@ -71,6 +151,7 @@ async function bootstrap(input) {
     throw new Error("The inference credential unexpectedly authorizes management.");
   }
 
+  const credentials = {cookie, inference, management};
   const provisioning = {};
   const { data } = await request("/api/providers", { cookie });
   for (const [provider, name] of Object.entries(providers)) {
@@ -122,66 +203,20 @@ async function bootstrap(input) {
       if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
-  let localRoute = "";
-  if (input.ollama?.available && input.ollama?.model) {
-    const modelName = input.ollama.model;
-    const prefix = "superharry-local";
-    const baseUrl = "http://host.docker.internal:11434/v1";
-    const nodesResponse = await request("/api/provider-nodes", { token: management });
-    const nodes = Array.isArray(nodesResponse.data.nodes) ? nodesResponse.data.nodes : [];
-    let node = nodes.find((item) => item.name === "SuperHarry2 Ollama");
-    if (node && (node.prefix !== prefix || node.baseUrl !== baseUrl || node.apiType !== "chat")) {
-      throw new Error("The existing SuperHarry2 Ollama node has a different configuration.");
-    }
-    if (!node) {
-      const created = await request("/api/provider-nodes", {
-        method: "POST", token: management,
-        payload: {name: "SuperHarry2 Ollama", prefix, type: "openai-compatible", apiType: "chat", baseUrl},
-      });
-      node = created.data.node;
-    }
-    if (!node?.id) throw new Error("OmniRoute did not return the local provider node.");
-
-    const providersResponse = await request("/api/providers", { token: management });
-    const connections = Array.isArray(providersResponse.data.connections) ? providersResponse.data.connections : [];
-    let connection = connections.find((item) => item.provider === node.id);
-    if (!connection) {
-      // OmniRoute 3.8.53 requires a credential record for keyless compatible nodes.
-      const created = await request("/api/providers", {
-        method: "POST", cookie, payload: {
-          provider: node.id, name: "SuperHarry2 local Ollama",
-          apiKey: `local-${crypto.randomUUID()}`,
-        },
-      });
-      connection = created.data.connection;
-    }
-    if (!connection?.id) throw new Error("OmniRoute did not return the local provider connection.");
-
-    const customModels = await request(`/api/provider-models?provider=${encodeURIComponent(node.id)}`, { token: management });
-    const knownModels = Array.isArray(customModels.data.models) ? customModels.data.models : [];
-    if (!knownModels.some((item) => item.id === modelName)) {
-      await request("/api/provider-models", {
-        method: "POST", token: management,
-        payload: {provider: node.id, modelId: modelName, modelName, isFree: false},
-      });
-    }
-    for (let attempt = 0; attempt < 10; attempt++) {
-      try {
-        const models = await request("/v1/models", { token: inference });
-        const id = `${prefix}/${modelName}`;
-        if (models.data.data.some((item) => item.id === id)) {
-          localRoute = id;
-          break;
-        }
-      } catch {
-        // The connection test and model catalog refresh run asynchronously.
-      }
-      if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-    provisioning.ollama = localRoute ? "ready" : "route-unavailable";
-  } else {
-    provisioning.ollama = input.ollama?.model ? "unavailable" : "not-configured";
-  }
+  const ollamaModels = Array.isArray(input.ollama?.models)
+    ? input.ollama.models
+    : input.ollama?.model
+      ? [{name: input.ollama.model, available: input.ollama.available}]
+      : [];
+  const localRoutes = await registerLocalModels({
+    name: "SuperHarry2 Ollama", prefix: "superharry-local",
+    baseUrl: "http://host.docker.internal:11434/v1",
+  }, ollamaModels, credentials);
+  const fallbackModel = input.ollama?.model || "";
+  const localRoute = localRoutes[fallbackModel] || "";
+  provisioning.ollama = fallbackModel
+    ? (localRoute ? "ready" : (input.ollama?.available ? "route-unavailable" : "unavailable"))
+    : "not-configured";
   const autoTargets = [
     ...(verified ? [route] : []),
     ...(localRoute ? [localRoute] : []),
@@ -214,7 +249,7 @@ async function bootstrap(input) {
       if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
-  return { inference, management, provisioning, route, verified, localRoute, autoRoute, autoTargets };
+  return { inference, management, provisioning, route, verified, localRoute, localRoutes, autoRoute, autoTargets };
 }
 
 bootstrap(JSON.parse(fs.readFileSync(0, "utf8"))).then(

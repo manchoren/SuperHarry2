@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,10 +36,18 @@ def ensure_ollama_model(model, *, executable="ollama", api_url=OLLAMA_API_URL):
     if len(model) > 200 or any(character.isspace() for character in model):
         raise ValueError("OLLAMA_MODEL must be a single model name.")
     try:
-        subprocess.run(
-            [executable, "pull", model], check=True, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3600,
-        )
+        request = urllib.request.Request(f"{api_url.rstrip('/')}/api/tags")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            payload = json.load(response)
+        installed = {
+            item.get("name") for item in payload.get("models", [])
+            if isinstance(item, dict)
+        }
+        if model not in installed:
+            subprocess.run(
+                [executable, "pull", model], check=True, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3600,
+            )
         request = urllib.request.Request(f"{api_url.rstrip('/')}/api/tags")
         with urllib.request.urlopen(request, timeout=5) as response:
             payload = json.load(response)
@@ -48,9 +57,24 @@ def ensure_ollama_model(model, *, executable="ollama", api_url=OLLAMA_API_URL):
         }
         if model not in installed:
             return "unavailable"
+        subprocess.run(
+            [executable, "run", model, "Reply with exactly: ready"],
+            check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, timeout=300,
+        )
     except (OSError, ValueError, subprocess.SubprocessError):
         return "unavailable"
     return "ready"
+
+
+def ensure_ollama_models(models, *, executable="ollama", api_url=OLLAMA_API_URL):
+    """Provision several host Ollama models and return an exact status map."""
+    statuses = {}
+    for model in models:
+        model = (model or "").strip()
+        if model:
+            statuses[model] = ensure_ollama_model(model, executable=executable, api_url=api_url)
+    return statuses
 
 
 def read(path):
@@ -130,6 +154,93 @@ def ollama_reachable_from_gateway(env, model, *, compose_command=None):
     return result.returncode == 0
 
 
+def start_windows_qwen4_task(launcher):
+    """Install the logon task and start it if the host port is offline."""
+    task_script = r"""
+$ErrorActionPreference = 'Stop'
+$name = 'SuperHarry2-Qwen4'
+$launcher = $env:SUPERHARRY_QWEN4_LAUNCHER
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$powershell = (Get-Command powershell.exe).Source
+$arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $launcher + '"'
+$task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+if (!$task -or $task.Actions.Execute -ne $powershell -or $task.Actions.Arguments -ne $arguments) {
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    $task = Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
+}
+if ($env:SUPERHARRY_QWEN4_ONLINE -ne '1' -and $task.State -ne 'Running') {
+    Start-ScheduledTask -TaskName $name
+}
+"""
+    try:
+        with socket.create_connection(("127.0.0.1", 18084), timeout=1):
+            online = "1"
+    except OSError:
+        online = "0"
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", task_script],
+        env={**os.environ, "SUPERHARRY_QWEN4_LAUNCHER": str(launcher), "SUPERHARRY_QWEN4_ONLINE": online},
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError(f"Could not start the SuperHarry2-Qwen4 task: {result.stderr.strip()}")
+
+
+def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
+    """Register the configured standalone model after verifying it from Docker."""
+    model = configured_value(env_file, "LLAMA_CPP_MODEL").strip()
+    if not model:
+        return
+    command = (compose_command or BASE) + ["exec", "-T", "omniroute", "node", "-e"]
+    probe = (
+        "fetch('http://host.docker.internal:18084/v1/models', {signal: AbortSignal.timeout(3000)})"
+        ".then(async r=>{if(!r.ok)throw 0;const j=await r.json();"
+        + "const m=j.data.find(m=>m.id===" + json.dumps(model) + ");"
+        "if(!Number.isSafeInteger(m?.meta?.n_ctx)||m.meta.n_ctx<=0)throw 0;"
+        "console.log(m.meta.n_ctx)}).catch(()=>process.exit(1))"
+    )
+
+    def context_window():
+        result = subprocess.run(
+            command + [probe], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        return int(result.stdout.strip()) if result.returncode == 0 else None
+
+    available = context_window()
+    if os.name == "nt" and model == "qwen4:35b-a3b-ud-iq1_s":
+        local_app_data = os.getenv("LOCALAPPDATA")
+        launcher = Path(local_app_data) / "SuperHarry2" / "qwen4" / "Start-Qwen4.ps1" if local_app_data else None
+        if launcher and launcher.is_file():
+            start_windows_qwen4_task(launcher)
+            if not available:
+                for _ in range(30):
+                    if available := context_window():
+                        break
+                    time.sleep(1)
+    if not available:
+        print(f"llama.cpp model unavailable from Docker: {model}", flush=True)
+        return
+
+    result = compose(command + [
+        (ROOT / "scripts" / "bootstrap-gateway.cjs").read_text(encoding="utf-8"),
+    ], env, input=json.dumps({
+        "password": read(directory / "omniroute_initial_password"),
+        "inference": read(directory / "omniroute_api_key"),
+        "management": read(directory / "omniroute_management_token"),
+        "llamaCppModel": model,
+        "llamaCppContextWindow": available,
+    }), capture_output=True)
+    route = json.loads(result.stdout)["localRoute"]
+    if not route:
+        raise RuntimeError(f"OmniRoute did not list the llama.cpp model: {model}")
+    print(f"llama.cpp route: {route}", flush=True)
+
+
 def provision(directory, env_file, ollama_model=None):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name != "nt":
@@ -138,7 +249,17 @@ def provision(directory, env_file, ollama_model=None):
     ollama_model = (ollama_model or configured_value(env_file, "OLLAMA_MODEL")).strip()
     if not ollama_model and sys.stdin.isatty():
         ollama_model = input("Ollama model to provision (blank to skip): ").strip()
-    ollama_status = ensure_ollama_model(ollama_model)
+    extra_models_value = configured_value(env_file, "OLLAMA_EXTRA_MODELS")
+    extra_models = [
+        item.strip()
+        for item in extra_models_value.replace(";", ",").split(",")
+        if item.strip()
+    ]
+    ollama_models = []
+    for model in [ollama_model, *extra_models]:
+        if model and model not in ollama_models:
+            ollama_models.append(model)
+    ollama_statuses = ensure_ollama_models(ollama_models)
     env = dict(os.environ, OMNIROUTE_URL="http://omniroute:20128", COMPOSE_DISABLE_ENV_FILE="1")
     app = APP + (["-f", "compose.csv.yaml"] if env.get("CSV_SPOOL_DIRECTORY") else [])
     if env.get("SKILL_SPOOL_DIRECTORY"):
@@ -177,7 +298,12 @@ def provision(directory, env_file, ollama_model=None):
     else:
         raise RuntimeError("OmniRoute did not become healthy.")
 
-    ollama_available = ollama_status == "ready" and ollama_reachable_from_gateway(env, ollama_model)
+    ollama_available = {}
+    for model in ollama_models:
+        ollama_available[model] = (
+            ollama_statuses.get(model) == "ready"
+            and ollama_reachable_from_gateway(env, model)
+        )
 
     result = compose(BASE + [
         "exec", "-T", "omniroute", "node", "-e",
@@ -187,7 +313,14 @@ def provision(directory, env_file, ollama_model=None):
         "inference": read(directory / "omniroute_api_key"),
         "management": read(directory / "omniroute_management_token"),
         "providers": upstream,
-        "ollama": {"model": ollama_model, "available": ollama_available},
+        "ollama": {
+            "model": ollama_model,
+            "available": ollama_available.get(ollama_model, False),
+            "models": [
+                {"name": model, "available": ollama_available.get(model, False)}
+                for model in ollama_models
+            ],
+        },
     }), capture_output=True)
     values = json.loads(result.stdout)
     for name, variable in (
@@ -199,6 +332,7 @@ def provision(directory, env_file, ollama_model=None):
         if read(path) != values[name]:
             save(path, values[name])
         env[variable] = str(path)
+    provision_llama_cpp(directory, env_file, env)
     save(directory / "omniroute_default_route", values["route"])
     auto_route = values.get("autoRoute") or values["route"]
     save(directory / "omniroute_auto_route", auto_route)
