@@ -141,6 +141,7 @@ with sync_playwright() as playwright:
     assert page.get_by_role("button", name="Files").evaluate("(element) => element === document.activeElement")
 
     page.goto("http://127.0.0.1:18766/")
+    navigation_count = page.evaluate("performance.getEntriesByType('navigation').length")
     page.get_by_role("button", name="Files").click()
     page.locator("#source-upload").set_input_files(
         files=[
@@ -153,6 +154,26 @@ with sync_playwright() as playwright:
     )
     page.get_by_role("button", name="Add files", exact=True).click()
     page.wait_for_url(re.compile(r"/chat/\d+/"))
+    assert page.evaluate("performance.getEntriesByType('navigation').length") == navigation_count
+    row = page.locator(".conversation-nav a").filter(has_text="new-chat.txt")
+    assert row.count() == 1
+    assert row.get_attribute("aria-current") == "page"
+    assert page.locator("#files-sources-list").get_by_text("new-chat.txt", exact=True).is_visible()
+    assert page.locator("#messages article[data-state='sending']").count() == 0
+    assert page.locator("#messages article.sh-message-assistant").count() == 0
+
+    before_reject = page.locator(".conversation-nav .conversation-row").count()
+    page.route("**/chat/2/sources/upload/", lambda route: route.fulfill(
+        status=400,
+        content_type="application/json",
+        body='{"error":"The upload was rejected."}',
+    ))
+    page.locator("#source-upload").set_input_files(
+        files=[{"name": "rejected.txt", "mimeType": "text/plain", "buffer": b"rejected"}]
+    )
+    page.get_by_role("button", name="Add files", exact=True).click()
+    assert "upload was rejected" in page.locator("#source-upload-status").inner_text().lower()
+    assert page.locator(".conversation-nav .conversation-row").count() == before_reject
 
     screenshot_dir = os.environ.get("UI_CONVERSATION_FILES_SCREENSHOT_DIR")
     if screenshot_dir:
