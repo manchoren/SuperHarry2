@@ -42,6 +42,127 @@ class ModelSettingsTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(ModelVisibility.objects.filter(model_id="test/model").exists())
 
+    def test_mixed_bulk_action_changes_only_models_that_need_change(self):
+        ModelVisibility.objects.create(model_id="enabled/model", enabled=True)
+        ModelVisibility.objects.create(model_id="disabled/model", enabled=False)
+        ModelFavorite.objects.create(user=self.user, model_id="enabled/model")
+        self.client.force_login(self.admin)
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            return_value={"enabled/model": {}, "disabled/model": {}},
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    "action": "bulk_availability",
+                    "enabled": "0",
+                    "models": ["enabled/model", "disabled/model"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(
+            response.content,
+            {
+                "changed": 1,
+                "favorites_removed": 1,
+                "enabled": False,
+                "message": "Disabled 1 model. Removed 1 favorite.",
+            },
+        )
+        self.assertFalse(ModelVisibility.objects.get(model_id="enabled/model").enabled)
+        self.assertFalse(ModelVisibility.objects.get(model_id="disabled/model").enabled)
+        self.assertFalse(
+            ModelFavorite.objects.filter(model_id="enabled/model").exists()
+        )
+
+    def test_bulk_enable_is_immediate_and_does_not_remove_favorites(self):
+        ModelVisibility.objects.create(model_id="alpha/model", enabled=False)
+        ModelVisibility.objects.create(model_id="beta/model", enabled=False)
+        ModelFavorite.objects.create(user=self.admin, model_id="alpha/model")
+        self.client.force_login(self.admin)
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            return_value={"alpha/model": {}, "beta/model": {}},
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    "action": "bulk_availability",
+                    "enabled": "1",
+                    "models": ["alpha/model", "beta/model"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["changed"], 2)
+        self.assertEqual(response.json()["favorites_removed"], 0)
+        self.assertTrue(
+            ModelFavorite.objects.filter(
+                user=self.admin,
+                model_id="alpha/model",
+            ).exists()
+        )
+
+    def test_stale_bulk_model_rejects_entire_batch_atomically(self):
+        ModelVisibility.objects.create(model_id="alpha/model", enabled=False)
+        ModelFavorite.objects.create(user=self.user, model_id="alpha/model")
+        self.client.force_login(self.admin)
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            return_value={"alpha/model": {}},
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    "action": "bulk_availability",
+                    "enabled": "1",
+                    "models": ["alpha/model", "gone/model"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertJSONEqual(
+            response.content,
+            {
+                "error": "A selected model is no longer in the gateway catalog. Refresh the list and try again.",
+            },
+        )
+        self.assertFalse(ModelVisibility.objects.get(model_id="alpha/model").enabled)
+        self.assertTrue(
+            ModelFavorite.objects.filter(
+                user=self.user,
+                model_id="alpha/model",
+            ).exists()
+        )
+
+    def test_bulk_action_reports_gateway_failure_without_writing(self):
+        ModelVisibility.objects.create(model_id="alpha/model", enabled=True)
+        self.client.force_login(self.admin)
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            side_effect=GatewayFailure("Catalog unavailable."),
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    "action": "bulk_availability",
+                    "enabled": "0",
+                    "models": ["alpha/model"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertJSONEqual(
+            response.content,
+            {"error": "Catalog unavailable."},
+        )
+        self.assertTrue(ModelVisibility.objects.get(model_id="alpha/model").enabled)
+
     def test_disabling_model_removes_all_stored_favorites(self):
         ModelFavorite.objects.bulk_create([
             ModelFavorite(user=self.user, model_id="test/model"),

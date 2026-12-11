@@ -263,6 +263,13 @@ class ChatTests(TestCase):
         self.assertContains(page, 'value="test/alternate"')
         self.assertContains(page, 'data-catalog-disabled="true"')
         self.assertNotContains(page, 'class="model-favorite" data-model="test/alternate"')
+        self.gateway_responses.append((200, b"data: [DONE]\n\n"))
+        continued = self.client.post(
+            f"/chat/{conversation.pk}/send/",
+            {"message": "Continue on the existing route"},
+        )
+        self.assertEqual(continued.status_code, 200)
+        list(continued.streaming_content)
         switched = self.client.post(f"/chat/{conversation.pk}/model/", {"model": "auto", "confirmed": "1"})
         self.assertEqual(switched.status_code, 200)
         page = self.client.get(f"/chat/{conversation.pk}/")

@@ -86,12 +86,31 @@
   <section class="settings-card sh-card settings-models-card" id="models" role="tabpanel" aria-labelledby="models-heading" data-models-panel>
     <div class="settings-models-heading">
       <div><h2 id="models-heading">Models</h2><p class="sh-muted">Control which gateway models users can newly select. Your star remains personal.</p></div>
-      <label class="sh-field model-settings-search" for="model-settings-search">Search models<input id="model-settings-search" type="search" autocomplete="off" placeholder="Filter by model ID"></label>
+      <div class="model-settings-search-controls">
+        <label class="sh-field model-settings-search" for="model-settings-search">Search models<input id="model-settings-search" type="search" autocomplete="off" placeholder="Name or model ID"></label>
+        <label class="sh-field model-settings-filter" for="model-settings-filter">Availability
+          <select id="model-settings-filter" data-model-settings-filter>
+            <option value="all">All</option>
+            <option value="available">Available</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </label>
+      </div>
     </div>
     {% if model_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ model_error }}</p>{% endif %}
+    <div class="model-settings-bulk" data-model-settings-bulk>
+      <label class="sh-check model-select-all" for="model-select-all"><input id="model-select-all" type="checkbox" data-model-select-all aria-label="Select visible models"><span>Select visible</span></label>
+      <p class="model-selected-count" aria-live="polite" data-model-selected-count>0 selected</p>
+      <div class="model-bulk-actions">
+        <button class="sh-button sh-button-secondary" type="button" data-model-enable-selected disabled>Enable selected</button>
+        <button class="sh-button sh-button-secondary" type="button" data-model-disable-selected disabled>Disable selected</button>
+      </div>
+      <p class="model-bulk-feedback settings-feedback" role="status" aria-live="polite" data-model-bulk-feedback hidden></p>
+    </div>
     <div class="model-settings-list" data-model-settings-list>
       {% for model in model_rows %}
-      <article class="model-settings-row" data-model-row data-model="{{ model.id }}" data-label="{{ model.label|escape }}">
+      <article class="model-settings-row" data-model-row data-model="{{ model.id }}" data-label="{{ model.label|escape }}" data-enabled="{% if model.enabled %}available{% else %}disabled{% endif %}">
+        <label class="model-row-select sh-check" for="model-select-{{ forloop.counter }}"><input id="model-select-{{ forloop.counter }}" type="checkbox" aria-label="Select {{ model.id }}" data-model-select><span class="visually-hidden">Select {{ model.id }}</span></label>
         <div class="model-settings-identity"><strong>{{ model.label }}</strong>{% if model.label != model.id %}<code>{{ model.id }}</code>{% endif %}</div>
         <form method="post" action="{% url 'settings-model-update' %}" class="model-settings-actions" data-model-settings-form>
           {% csrf_token %}
