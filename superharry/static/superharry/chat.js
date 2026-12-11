@@ -1188,6 +1188,11 @@ function setupSkillArtifacts(container) {
       };
       status.textContent = statusLabels[value.status] || "Queued";
       container.append(status);
+      if (value.artifacts.length) {
+        window.dispatchEvent(new CustomEvent("conversation-result-published", {
+          detail: { artifacts: value.artifacts },
+        }));
+      }
       value.artifacts.forEach((artifact) => {
         const row = document.createElement("p");
         if (artifact.removed) {
@@ -1266,3 +1271,131 @@ function setupSkillArtifacts(container) {
 }
 
 document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
+
+(() => {
+  const panel = document.querySelector("#conversation-files-panel");
+  const toggle = document.querySelector("#files-panel-toggle");
+  const close = document.querySelector("#files-panel-close");
+  if (!panel || !toggle) return;
+
+  const narrow = () => window.matchMedia("(max-width: 50rem)").matches;
+  let panelOpener = toggle;
+
+  function setPanel(open, opener = toggle) {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      panelOpener = opener;
+      window.requestAnimationFrame(() => panel.querySelector("#source-upload")?.focus());
+    }
+  }
+
+  toggle.addEventListener("click", () => setPanel(panel.hidden));
+  close?.addEventListener("click", () => {
+    setPanel(false);
+    panelOpener?.focus();
+  });
+
+  if (narrow()) setPanel(false);
+  else if (panel.querySelectorAll("#files-sources-list li[data-source-id], #files-results-list li, #files-working-list li").length &&
+           !panel.querySelector(".sh-empty")) {
+    setPanel(true, toggle);
+  }
+
+  window.addEventListener("resize", () => {
+    if (narrow() && !panel.hidden) setPanel(false);
+  });
+
+  const form = document.querySelector("#source-upload-form");
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const status = document.querySelector("#source-upload-status");
+    const input = form.querySelector("#source-upload");
+    if (!input?.files.length) {
+      status.textContent = "Choose at least one file.";
+      return;
+    }
+    const data = new FormData(form);
+    status.textContent = "Adding files…";
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        body: data,
+        headers: {"X-Requested-With": "XMLHttpRequest"},
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        status.textContent = payload.error || "The upload was rejected.";
+        input.value = "";
+        return;
+      }
+      if (payload.redirect_url) {
+        window.location.href = payload.redirect_url;
+        return;
+      }
+      const list = document.querySelector("#files-sources-list");
+      list.querySelector(".sh-empty")?.remove();
+      payload.sources.forEach((source) => {
+        if (list.querySelector(`[data-source-id="${source.id}"]`)) return;
+        const row = document.createElement("li");
+        row.dataset.sourceId = String(source.id);
+        const name = document.createElement("strong");
+        name.textContent = source.name;
+        const actions = document.createElement("div");
+        actions.className = "conversation-file-actions";
+        const download = document.createElement("a");
+        download.className = "sh-button sh-button-secondary";
+        download.href = `/inputs/${source.id}/download/`;
+        download.textContent = "Download";
+        actions.append(download);
+        row.append(name, actions);
+        list.append(row);
+      });
+      status.textContent = "Files added.";
+      input.value = "";
+      setPanel(true);
+    } catch {
+      status.textContent = "The upload could not be completed.";
+    }
+  });
+
+  window.addEventListener("conversation-result-published", (event) => {
+    const list = document.querySelector("#files-results-list");
+    if (!list) return;
+    list.querySelector(".sh-empty")?.remove();
+    event.detail.artifacts.forEach((artifact) => {
+      const existing = Array.from(list.querySelectorAll("li")).find(
+        (row) => row.dataset.resultName === artifact.name
+      );
+      const row = existing || document.createElement("li");
+      row.dataset.resultName = artifact.name;
+      row.replaceChildren();
+      const name = document.createElement("strong");
+      name.textContent = artifact.name;
+      row.append(name);
+      if (artifact.partial) {
+        const partial = document.createElement("small");
+        partial.textContent = "Partial result";
+        row.append(partial);
+      }
+      const actions = document.createElement("div");
+      actions.className = "conversation-file-actions";
+      if (/\.pdf$/i.test(artifact.name)) {
+        const preview = document.createElement("button");
+        preview.type = "button";
+        preview.className = "sh-button sh-button-quiet preview-file";
+        preview.dataset.url = artifact.url;
+        preview.dataset.name = artifact.name;
+        preview.textContent = "Preview";
+        actions.append(preview);
+      }
+      const download = document.createElement("a");
+      download.className = "sh-button sh-button-secondary";
+      download.href = artifact.url;
+      download.textContent = "Download";
+      actions.append(download);
+      row.append(actions);
+      if (!existing) list.append(row);
+    });
+  });
+})();

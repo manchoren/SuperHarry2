@@ -16,6 +16,7 @@ let loadingTask = null;
 let currentPage = 1;
 let objectUrl = null;
 let generation = 0;
+let previewOpener = null;
 
 function reset() {
   generation++;
@@ -54,6 +55,7 @@ async function renderPage() {
 }
 
 async function showFile(name, file, url = null) {
+  previewOpener = document.activeElement;
   reset();
   const request = generation;
   panel.hidden = false;
@@ -96,10 +98,18 @@ async function showFile(name, file, url = null) {
 }
 
 window.previewChatFile = (name, url) => showFile(name, null, url);
-document.querySelector("#preview-close").addEventListener("click", () => { reset(); panel.hidden = true; });
+document.querySelector("#preview-close").addEventListener("click", () => {
+  reset();
+  panel.hidden = true;
+  if (previewOpener instanceof HTMLElement) previewOpener.focus();
+  previewOpener = null;
+});
 previous.addEventListener("click", () => { if (pdf && currentPage > 1) { currentPage--; renderPage().catch(() => { status.textContent = "Preview is unavailable for this file."; }); } });
 next.addEventListener("click", () => { if (pdf && currentPage < pdf.numPages) { currentPage++; renderPage().catch(() => { status.textContent = "Preview is unavailable for this file."; }); } });
-document.querySelectorAll(".preview-file").forEach((button) => button.addEventListener("click", () => showFile(button.dataset.name, null, button.dataset.url)));
+document.addEventListener("click", (event) => {
+  const button = event.target.closest(".preview-file");
+  if (button) showFile(button.dataset.name, null, button.dataset.url);
+});
 
 const attachmentUrls = [];
 document.querySelectorAll(".chat-attachment-image[data-source], .chat-attachment-video[data-source]").forEach(async (media) => {

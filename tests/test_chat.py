@@ -1883,6 +1883,63 @@ class ChatTests(TestCase):
             self.assertEqual(self.client.post('/chat/send/', {'message': 'test', 'attachment': SimpleUploadedFile('large.txt', b'1234')}).status_code, 400)
         self.assertFalse(ChatInput.objects.exists())
 
+    def test_direct_upload_from_new_chat_creates_only_after_a_successful_source_upload(self):
+        from superharry.models import ChatInput, Conversation
+
+        with self.settings(CHAT_ATTACHMENT_MAX_BYTES=3):
+            rejected = self.client.post(
+                '/chat/sources/upload/',
+                {'attachment': SimpleUploadedFile('large.txt', b'too large')},
+            )
+            self.assertEqual(rejected.status_code, 400)
+            self.assertFalse(Conversation.objects.exists())
+            self.assertFalse(ChatInput.objects.exists())
+
+        with TemporaryDirectory() as directory, self.settings(
+            CONVERSATION_WORKSPACE_ROOT=directory,
+            CHAT_ATTACHMENT_MAX_BYTES=1024,
+        ):
+            response = self.client.post(
+                '/chat/sources/upload/',
+                {'attachment': SimpleUploadedFile('source.txt', b'owned source')},
+            )
+            self.assertEqual(response.status_code, 200)
+            payload = response.json()
+            conversation = Conversation.objects.get(pk=payload['conversation_id'])
+            source = ChatInput.objects.get(conversation=conversation)
+            self.assertEqual(source.name, 'source.txt')
+            self.assertEqual(conversation.messages.count(), 0)
+            self.assertEqual(
+                (Path(directory) / str(self.user.pk) / str(conversation.pk) / 'committed' / 'input' / 'source.txt').read_bytes(),
+                b'owned source',
+            )
+            page = self.client.get(f"/chat/{conversation.pk}/")
+            self.assertContains(page, 'Sources')
+            self.assertContains(page, 'source.txt')
+            self.assertContains(page, 'Files')
+
+    def test_direct_upload_for_existing_conversation_is_owner_scoped_and_assistant_idle(self):
+        from superharry.models import ChatInput, Conversation
+
+        conversation = Conversation.objects.create(owner=self.user, title='Direct source')
+        response = self.client.post(
+            f'/chat/{conversation.pk}/sources/upload/',
+            {'attachment': SimpleUploadedFile('table.csv', b'a,b\n1,2\n')},
+        )
+        self.assertEqual(response.status_code, 200)
+        source = ChatInput.objects.get(conversation=conversation)
+        self.assertIsNone(source.message)
+        self.assertEqual(conversation.messages.count(), 0)
+        self.assertContains(self.client.get(f'/chat/{conversation.pk}/'), 'table.csv')
+
+        other = Client()
+        other.force_login(get_user_model().objects.create_user(username='direct-source-other'))
+        denied = other.post(
+            f'/chat/{conversation.pk}/sources/upload/',
+            {'attachment': SimpleUploadedFile('private.txt', b'private')},
+        )
+        self.assertEqual(denied.status_code, 404)
+
     def test_legacy_selected_skill_is_sent_with_the_message(self):
         page = self.client.get('/')
         self.assertContains(page, 'value="summarize"')

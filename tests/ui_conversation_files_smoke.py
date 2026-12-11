@@ -1,0 +1,167 @@
+# Django must be configured before importing the application models.
+# ruff: noqa: E402
+import atexit
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+from wsgiref.simple_server import make_server
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+temporary_directory = tempfile.TemporaryDirectory(prefix="superharry-conversation-files-ui-")
+os.environ.update(
+    DJANGO_SETTINGS_MODULE="superharry.settings",
+    DJANGO_SECRET_KEY="synthetic-conversation-files-ui",
+    DJANGO_DATABASE_PATH=str(Path(temporary_directory.name) / "ui.sqlite3"),
+)
+
+import django
+
+django.setup()
+from django.core.management import call_command
+from django.contrib.auth import get_user_model
+from django.core.wsgi import get_wsgi_application
+from django.contrib.staticfiles.handlers import StaticFilesHandler
+from django.conf import settings
+
+workspace_directory = tempfile.TemporaryDirectory(prefix="superharry-conversation-files-workspace-")
+settings.CONVERSATION_WORKSPACE_ROOT = workspace_directory.name
+
+call_command("migrate", verbosity=0)
+User = get_user_model()
+user = User.objects.create_user(username="files-ui", password="synthetic-password-32")
+
+from superharry.models import (
+    ArtifactGroup,
+    ChatInput,
+    ChatLimits,
+    Conversation,
+    Message,
+    SkillArtifact,
+    SkillRun,
+)
+from superharry.conversation_workspaces import provision_workspace
+
+ChatLimits.objects.update_or_create(
+    pk=1,
+    defaults={
+        "workspace_conversation_bytes": 64 * 1024 * 1024,
+        "workspace_conversation_files": 1000,
+        "workspace_account_bytes": 512 * 1024 * 1024,
+        "workspace_account_files": 8000,
+    },
+)
+
+conversation = Conversation.objects.create(owner=user, title="Synthetic files")
+ChatInput.objects.create(
+    owner=user,
+    conversation=conversation,
+    name="source.pdf",
+    media_type="application/pdf",
+    payload=b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF",
+)
+workspace = provision_workspace(user, conversation)
+workspace.commit_file_change(
+    user,
+    "working/report.pdf",
+    b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF",
+    "success",
+)
+reply = Message.objects.create(conversation=conversation, role="assistant", content="Published result")
+run = SkillRun.objects.create(
+    owner=user,
+    reply=reply,
+    skill_name="workspace-command",
+    repository_skill=True,
+)
+group = ArtifactGroup.objects.create(
+    owner=user,
+    conversation=conversation,
+    name="result.pdf",
+    automatic_key="synthetic-result",
+)
+SkillArtifact.objects.create(
+    run=run,
+    group=group,
+    name="result.pdf",
+    payload=b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF",
+)
+
+server = make_server("127.0.0.1", 18766, StaticFilesHandler(get_wsgi_application()))
+atexit.register(workspace_directory.cleanup)
+from django.db import connections
+atexit.register(connections.close_all)
+atexit.register(temporary_directory.cleanup)
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as playwright:
+    browser_path = os.environ.get("UI_BROWSER_PATH") or playwright.chromium.executable_path
+    browser = playwright.chromium.launch(
+        executable_path=browser_path,
+        headless=True,
+    )
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    page.goto("http://127.0.0.1:18766/login/")
+    page.get_by_label("Username").fill("files-ui")
+    page.get_by_label("Password").fill("synthetic-password-32")
+    page.get_by_role("button", name="Sign in").click()
+    page.goto(f"http://127.0.0.1:18766/chat/{conversation.pk}/")
+
+    panel = page.locator("#conversation-files-panel")
+    assert panel.is_visible()
+    assert panel.get_by_role("heading", name="Sources").is_visible()
+    assert panel.get_by_role("heading", name="Results").is_visible()
+    assert panel.get_by_role("heading", name="Working").is_visible()
+
+    source_preview = panel.get_by_role("button", name="Preview").first
+    source_preview.focus()
+    source_preview.click()
+    assert page.locator("#file-preview").is_visible()
+    page.get_by_role("button", name="Close preview").click()
+    assert source_preview.evaluate("(element) => element === document.activeElement")
+
+    working_download = panel.locator("#files-working-list").get_by_role("link", name="Download")
+    with page.expect_download() as download_info:
+        working_download.click()
+    assert download_info.value.suggested_filename == "report.pdf"
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    assert not panel.is_visible()
+    page.get_by_role("button", name="Files").click()
+    assert panel.is_visible()
+    page.get_by_role("button", name="Close").click()
+    assert page.get_by_role("button", name="Files").evaluate("(element) => element === document.activeElement")
+
+    page.goto("http://127.0.0.1:18766/")
+    page.get_by_role("button", name="Files").click()
+    page.locator("#source-upload").set_input_files(
+        files=[
+            {
+                "name": "new-chat.txt",
+                "mimeType": "text/plain",
+                "buffer": b"first direct source",
+            }
+        ]
+    )
+    page.get_by_role("button", name="Add files", exact=True).click()
+    page.wait_for_url(re.compile(r"/chat/\d+/"))
+
+    screenshot_dir = os.environ.get("UI_CONVERSATION_FILES_SCREENSHOT_DIR")
+    if screenshot_dir:
+        Path(screenshot_dir).mkdir(parents=True, exist_ok=True)
+        page.screenshot(
+            path=str(Path(screenshot_dir) / "conversation-files-mobile.png"),
+            full_page=True,
+        )
+
+    server.shutdown()
+    connections.close_all()
+    browser.close()
