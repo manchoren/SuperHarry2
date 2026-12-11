@@ -10,7 +10,7 @@ The `convert` skill uses stable diagnostics for failures, including `protected_p
 
 ## User outcome
 
-Every chat submission and assistant attempt has a bounded processing record. Failed user-visible messages include a diagnostic ID. Superusers can inspect sanitized processing records for all accounts, while delegated Administrators can inspect only records owned by regular accounts. The records help diagnose submission, gateway, and skill failures without exposing private conversation content.
+Every chat submission and assistant attempt has a bounded processing record. Failed user-visible messages include a diagnostic ID. Superusers can inspect sanitized processing records for all accounts, while delegated Administrators can inspect their own records and records classified as regular at creation. The records help diagnose submission, gateway, and skill failures without exposing private conversation content.
 
 ## Domain terms
 
@@ -73,11 +73,11 @@ Every chat submission and assistant attempt has a bounded processing record. Fai
 ### Administrator access
 
 22. Add a read-only, paginated **Chat audit** page in the application. It is available to superusers and active members of the Administrators group and is not available to regular users.
-23. Opening Chat audit from the application menu shows records created today. The superuser starts with their own records and the delegated Administrator starts with records from all regular owners they are authorized to inspect. Today spans midnight inclusive to the next midnight exclusive in the configured Django timezone, based on the system date in that timezone.
-    - The list filters by owner, time range, outcome, model, selected skill, and exact diagnostic ID. Searches and pagination preserve the applied selection, including when the date range is cleared to find a diagnostic ID from another day.
+23. Opening Chat audit from the application menu shows records created today. The superuser starts with their own records and the delegated Administrator starts with their own records and records classified as regular at creation. Today spans midnight inclusive to the next midnight exclusive in the configured Django timezone, based on the system date in that timezone.
+    - The list filters by owner, time range, outcome, model, selected skill, and exact Diagnostic ID. Each blank field means all authorized values for that field. Populated filters are combined, including when a Diagnostic ID is supplied. Clearing both date fields searches across the retention period. Searches and pagination preserve the applied filters, including cleared defaults. Results are ordered by creation time, newest first.
     - The `Filters` disclosure starts collapsed, shows a visible summary of active filters, and remains keyboard-operable when there are no results.
     - `Reset filters` restores today's date and the role's initial owner scope.
-24. The owner filter lets superusers select any owner or all owners, and lets delegated Administrators select only regular owners. The initial selection in item 23 is a filter default. Enforce each role's allowed owner scope in the server-side list query and on direct detail URLs, regardless of the selected filters.
+24. The owner filter lets superusers select any owner or all owners, and lets delegated Administrators select themselves, regular owners, or all authorized owners. For delegated Administrators, allow records classified as regular at creation and records whose stored owner ID matches the viewer's account ID. Keep other privileged-owner records restricted to superusers. The initial selection in item 23 is a filter default. Enforce each role's allowed owner scope in the server-side list query and on direct detail URLs, regardless of the selected filters.
 25. List rows show only useful bounded metadata. Opening a row shows the complete sanitized detail, but never links to or embeds the private conversation, prompt, assistant reply, files, or raw processing payload.
 26. Record every successful Chat audit detail view in a separate append-only administrative access record containing the viewer ID and identity/role snapshots, viewed chat-audit-record ID, target owner snapshot, and time. A denied detail lookup is not recorded as a successful detail view.
 27. Show the recorded administrator detail views to superusers from the sanitized Chat audit detail page, or provide an equivalent superuser-only audit view. No private chat or file data is copied into those access records.
@@ -105,9 +105,9 @@ The audit storage and privacy boundary must remain separate from conversation di
 - A genuinely unsupported conversion operation uses the normalized `unsupported_operation` mapping and does not expose worker payloads or raw exception text.
 - Audit records contain none of the excluded prompt, reply, filename, payload, argument, credential, path, SQL, traceback, header, or provider-body data, including through malicious or malformed exception text.
 - The selected-input list stores bounded IDs, kinds, count, and safe extensions only.
-- Regular users cannot access Chat audit, including direct list/detail URLs. Delegated Administrators cannot find or open privileged-owner records, while superusers can.
+- Regular users cannot access Chat audit, including direct list/detail URLs. Delegated Administrators can find and open their own retained records and records classified as regular at creation. They cannot find or open other privileged-owner records, while superusers can.
 - The Chat audit page filters and paginates correctly, retains filter parameters in navigation, has an accessible empty state, and is usable at desktop and narrow widths in light and dark themes.
-- Menu entry and filter reset show today's records in the role's initial owner scope. The collapsed `Filters` disclosure summarizes active filters and opens by keyboard even when the result list is empty. Clearing the date allows an exact diagnostic ID search across authorized dates.
+- Menu entry and filter reset show today's records in the role's initial owner scope. The collapsed `Filters` disclosure summarizes active filters and opens by keyboard even when the result list is empty. Blank fields allow all authorized values, including all retained dates when both date fields are blank. An exact Diagnostic ID lookup also applies every populated filter. Results appear newest first by creation time.
 - The Chat audit detail page contains sanitized metadata only and never exposes or links to private conversation content.
 - Every successful administrator detail view is recorded; a denied detail request is not.
 - Expired records are excluded immediately at 30 days and are physically removable by both scheduled cleanup and a manual operator command.
@@ -120,7 +120,7 @@ The audit storage and privacy boundary must remain separate from conversation di
 
 - **Model and recording tests:** unique records for every delivery/attempt, nullable pre-admission identifiers, owner/role snapshots, stable outcomes/codes, bounded metadata, safe extension extraction, malformed exception redaction, retry/repeat behavior, and deletion survival.
 - **Chat-flow tests:** validation rejection, gateway failure, success, interruption, cancellation, timeout, skill validation failure, skill execution failure, unsupported conversion operation, restart recovery, and scheduled attempts through public or controlled chat seams.
-- **Authorization and view tests:** regular-user denial, delegated-Administrator regular-only list/filter/detail behavior, superuser visibility, direct URL checks, pagination/filter preservation, no conversation links, and administrator detail-view recording.
+- **Authorization and view tests:** regular-user denial, delegated-Administrator own and regular record access through list/filter/detail, exact Diagnostic ID lookup, denial of other privileged-owner records, superuser visibility, direct URL checks, pagination/filter preservation, no conversation links, and administrator detail-view recording.
 - **Privacy regression tests:** synthetic canary values for prompts, replies, filenames, file contents, raw tool arguments, headers, credentials, passwords, SQL, paths, tracebacks, and provider bodies must not appear in the database record or rendered detail.
 - **Retention tests:** boundary-at-30-days visibility, scheduled cleanup, manual command behavior, idempotence, bounded batches, explicit failure, and detail-view access retention.
 - **Browser checks:** list/detail/filters/pagination/empty state with synthetic accounts and records at desktop and narrow widths in both themes, including keyboard focus and no horizontal overflow.
