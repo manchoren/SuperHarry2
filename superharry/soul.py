@@ -201,6 +201,60 @@ def update_model_setting(request):
         routes = set(available_route_catalog())
     except GatewayFailure as failure:
         return JsonResponse({"error": str(failure)}, status=503)
+    action = request.POST.get("action", "")
+    if action == "bulk_availability":
+        enabled_value = request.POST.get("enabled")
+        if enabled_value not in ("0", "1"):
+            return JsonResponse({"error": "Choose Available or Disabled."}, status=400)
+        model_ids = list(dict.fromkeys(request.POST.getlist("models")))
+        if not model_ids:
+            return JsonResponse({"error": "Select at least one model."}, status=400)
+        if any(not 0 < len(model_id) <= 255 for model_id in model_ids):
+            return JsonResponse({"error": "Select valid model IDs."}, status=400)
+        if any(model_id not in routes for model_id in model_ids):
+            return JsonResponse(
+                {
+                    "error": "A selected model is no longer in the gateway catalog. Refresh the list and try again.",
+                },
+                status=409,
+            )
+        enabled = enabled_value == "1"
+        changed = 0
+        favorites_removed = 0
+        with transaction.atomic():
+            visibility = {
+                row.model_id: row.enabled
+                for row in ModelVisibility.objects.select_for_update().filter(
+                    model_id__in=model_ids
+                )
+            }
+            changed_ids = [
+                model_id
+                for model_id in model_ids
+                if visibility.get(model_id, True) != enabled
+            ]
+            for model_id in changed_ids:
+                ModelVisibility.objects.update_or_create(
+                    model_id=model_id,
+                    defaults={"enabled": enabled},
+                )
+            if not enabled and changed_ids:
+                favorites_removed, _ = ModelFavorite.objects.filter(
+                    model_id__in=changed_ids
+                ).delete()
+            changed = len(changed_ids)
+        if enabled:
+            message = f"Enabled {changed} {'model' if changed == 1 else 'models'}."
+        else:
+            favorite_label = "favorite" if favorites_removed == 1 else "favorites"
+            model_label = "model" if changed == 1 else "models"
+            message = f"Disabled {changed} {model_label}. Removed {favorites_removed} {favorite_label}."
+        return JsonResponse({
+            "changed": changed,
+            "favorites_removed": favorites_removed,
+            "enabled": enabled,
+            "message": message,
+        })
     model_id = request.POST.get("model", "")
     if not 0 < len(model_id) <= 255 or model_id not in routes:
         return JsonResponse(
