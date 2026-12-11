@@ -12,6 +12,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import (
@@ -235,6 +236,34 @@ def begin_workspace_operation(owner, conversation):
         current.active_operation = operation_id
         current.save(update_fields=("active_operation",))
     return WorkspaceOperation(current, operation_id)
+
+
+def regular_working_files(workspace):
+    working = (workspace.committed_root / "working").resolve()
+    if not working.exists():
+        return []
+    files = []
+    for root, directories, names in os.walk(working, followlinks=False):
+        directories[:] = [
+            name for name in directories
+            if not (Path(root) / name).is_symlink()
+        ]
+        for name in names:
+            path = Path(root) / name
+            try:
+                if path.is_symlink() or not stat.S_ISREG(path.lstat().st_mode):
+                    continue
+                resolved = path.resolve(strict=True)
+                if not resolved.is_relative_to(working):
+                    continue
+                relative = resolved.relative_to(working).as_posix()
+                if not relative or len(relative.encode("utf-8")) > 255:
+                    continue
+                payload = resolved.read_bytes()
+            except (OSError, RuntimeError):
+                continue
+            files.append((relative, payload))
+    return sorted(files, key=lambda item: item[0])
 
 
 def _regular_output_files(workspace):
@@ -973,7 +1002,8 @@ def sync_attached_inputs(workspace):
     conversation = workspace.conversation
     attachments = ChatInput.objects.filter(
         owner=workspace.owner,
-        message__conversation=conversation,
+    ).filter(
+        Q(message__conversation=conversation) | Q(conversation=conversation)
     ).exclude(name="")
     active_attachment_ids = set(attachments.values_list("pk", flat=True))
     keep_names = set(

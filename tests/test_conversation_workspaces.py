@@ -48,6 +48,68 @@ class ConversationWorkspaceTests(TestCase):
         )
         self.conversation = Conversation.objects.create(owner=self.owner, title="Workspace")
 
+    def test_working_file_panel_download_uses_committed_bytes_and_denies_escape_and_symlinks(self):
+        from django.test import Client
+
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            workspace = provision_workspace(self.owner, self.conversation)
+            workspace.commit_file_change(
+                self.owner,
+                "working/report.pdf",
+                b"%PDF-committed",
+                "success",
+            )
+            workspace.commit_file_change(
+                self.owner,
+                "working/pending.txt",
+                b"committed",
+                "success",
+            )
+
+            client = Client()
+            client.force_login(self.owner)
+            page = client.get(f"/chat/{self.conversation.pk}/")
+            self.assertContains(page, "Working")
+            self.assertContains(page, "working/report.pdf")
+
+            download = client.get(
+                f"/chat/{self.conversation.pk}/working/report.pdf/download/"
+            )
+            self.assertEqual(download.status_code, 200)
+            self.assertEqual(download.content, b"%PDF-committed")
+
+            self.assertEqual(
+                client.get(
+                    f"/chat/{self.conversation.pk}/working/../input/private.txt/download/"
+                ).status_code,
+                404,
+            )
+            symlink = Path(workspace.storage_path) / "committed" / "working" / "linked.pdf"
+            try:
+                symlink.symlink_to(
+                    Path(workspace.storage_path) / "committed" / "input" / "private.pdf"
+                )
+            except OSError:
+                symlink = None
+            if symlink is not None:
+                self.assertEqual(
+                    client.get(
+                        f"/chat/{self.conversation.pk}/working/linked.pdf/download/"
+                    ).status_code,
+                    404,
+                )
+
+            other = Client()
+            other.force_login(
+                get_user_model().objects.create_user(username="working-file-other")
+            )
+            self.assertEqual(
+                other.get(
+                    f"/chat/{self.conversation.pk}/working/report.pdf/download/"
+                ).status_code,
+                404,
+            )
+
     def test_lazy_owner_scoped_storage_and_persistence_across_restart(self):
         self.assertFalse(ConversationWorkspace.objects.filter(conversation=self.conversation).exists())
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):

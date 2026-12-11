@@ -3,6 +3,7 @@ import base64
 import multiprocessing
 import re
 import time
+import stat
 from contextvars import ContextVar
 from contextlib import closing
 from hashlib import sha256
@@ -288,14 +289,16 @@ def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids,
         candidates = {item.pk: item for item in inputs or []}
         selected = [candidates[value] for value in input_ids if value in candidates]
     else:
-        selected = list(ChatInput.objects.filter(owner=owner, message__conversation=reply.conversation, pk__in=input_ids))
+        selected = list(
+            _conversation_sources(owner, reply.conversation).filter(pk__in=input_ids)
+        )
         selected += list(SkillArtifact.objects.filter(run__owner=owner, run__reply__conversation=reply.conversation, pk__in=artifact_ids))
         selected += list(ChatInput.objects.filter(owner=owner, pk__in=cross_conversation_input_ids & set(input_ids)))
         selected += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids & set(artifact_ids)))
     if len(selected) != len(input_ids) + len(artifact_ids):
         raise ValueError("Selected files are unavailable in this conversation.")
     if not scheduled and selected:
-        candidates = list(ChatInput.objects.filter(owner=owner, message__conversation=reply.conversation).only("id", "name"))
+        candidates = list(_conversation_sources(owner, reply.conversation).only("id", "name"))
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, run__reply__conversation=reply.conversation).only("id", "name"))
         candidates += list(ChatInput.objects.filter(owner=owner, pk__in=cross_conversation_input_ids).only("id", "name"))
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids).only("id", "name"))
@@ -338,10 +341,9 @@ def resolve_explicit_conversion(owner, reply, operation):
     else:
         candidates = [
             item
-            for item in ChatInput.objects.filter(
-                owner=owner,
-                message__conversation=reply.conversation,
-            ).exclude(message=reply.prompt).only("id", "name")
+            for item in _conversation_sources(owner, reply.conversation)
+            .exclude(message=reply.prompt)
+            .only("id", "name")
             if Path(item.name).suffix.casefold() in compatible_extensions
         ]
         candidates += [
@@ -548,14 +550,22 @@ def search_other_conversation_files(owner, current_conversation_id, query):
 
     uploaded = (
         ChatInput.objects
-        .filter(owner=owner, message__conversation__isnull=False)
-        .exclude(message__conversation_id=current_conversation_id)
-        .select_related("message__conversation")
+        .filter(owner=owner)
+        .filter(Q(message__conversation__isnull=False) | Q(conversation__isnull=False))
+        .exclude(
+            Q(message__conversation_id=current_conversation_id)
+            | Q(conversation_id=current_conversation_id)
+        )
+        .select_related("message__conversation", "conversation")
         .order_by("-pk")
     )
     for item in uploaded:
         if needle in item.name.casefold():
-            conversation = item.message.conversation
+            conversation = (
+                item.conversation
+                if item.conversation_id is not None
+                else item.message.conversation
+            )
             results.append({
                 "kind": "input",
                 "id": item.pk,
@@ -632,7 +642,9 @@ def create_schedule(call, submission, route_id):
             or any(type(item) is not int or item <= 0 for item in input_ids)
             or len(set(input_ids)) != len(input_ids)
             or ChatInput.objects.filter(owner=submission.owner, pk__in=input_ids).filter(
-                Q(message__isnull=True) | Q(message__conversation=submission.reply.conversation)
+                Q(conversation=submission.reply.conversation)
+                | Q(message__conversation=submission.reply.conversation)
+                | Q(message__isnull=True, conversation__isnull=True)
             ).count() != len(input_ids)):
         raise ValueError("Invalid or inaccessible inputs.")
     if not isinstance(model, str) or not model or len(model) > 255:
@@ -668,6 +680,161 @@ def create_schedule(call, submission, route_id):
             created_by=ScheduleOccurrence.objects.filter(reply=submission.reply, schedule__owner=submission.owner).first())
 
 
+def _conversation_sources(owner, conversation):
+    if conversation is None:
+        return ChatInput.objects.none()
+    return (
+        ChatInput.objects.filter(owner=owner)
+        .filter(Q(message__conversation=conversation) | Q(conversation=conversation))
+        .distinct()
+        .only("pk", "name", "media_type", "message_id", "conversation_id")
+    )
+
+
+def _validate_direct_uploads(request):
+    uploads = request.FILES.getlist("attachment")
+    if not uploads:
+        return None, "Choose at least one file."
+    if len(uploads) > settings.CHAT_ATTACHMENT_MAX_COUNT:
+        return None, "Too many attachments."
+    payloads = []
+    for upload in uploads:
+        if upload.size > settings.CHAT_ATTACHMENT_MAX_BYTES:
+            return None, "An attachment exceeds the size limit."
+        payload = upload.read(settings.CHAT_ATTACHMENT_MAX_BYTES + 1)
+        if len(payload) > settings.CHAT_ATTACHMENT_MAX_BYTES:
+            return None, "An attachment exceeds the size limit."
+        media = "application/octet-stream"
+        if upload.name.lower().endswith(".csv"):
+            try:
+                payload.decode("utf-8")
+                media = "text/plain"
+            except UnicodeDecodeError:
+                pass
+        payloads.append((upload.name[:255], media, payload))
+    return payloads, None
+
+
+@never_cache
+@login_required
+@require_POST
+def upload_sources(request):
+    payloads, error = _validate_direct_uploads(request)
+    if error:
+        return JsonResponse({"error": error}, status=400)
+    title = payloads[0][0][:100]
+    with transaction.atomic():
+        conversation = Conversation.objects.create(
+            owner=request.user,
+            title=title,
+            memory_enabled=request.POST.get("memory_enabled", "on") == "on",
+        )
+        for name, media, payload in payloads:
+            ChatInput.objects.create(
+                owner=request.user,
+                conversation=conversation,
+                name=name,
+                media_type=media,
+                payload=payload,
+            )
+    from .conversation_workspaces import provision_workspace
+    if getattr(settings, "CONVERSATION_WORKSPACE_ROOT", "") or getattr(settings, "SKILL_SPOOL", ""):
+        try:
+            provision_workspace(request.user, conversation)
+        except OSError:
+            pass
+    return JsonResponse({
+        "conversation_id": conversation.pk,
+        "redirect_url": reverse("chat-history", args=(conversation.pk,)),
+        "sources": [
+            {"id": source.pk, "name": source.name, "media_type": source.media_type}
+            for source in _conversation_sources(request.user, conversation).order_by("-pk")
+        ],
+    })
+
+
+@never_cache
+@login_required
+@require_POST
+def upload_conversation_sources(request, conversation_id):
+    conversation = get_object_or_404(
+        Conversation.objects.filter(owner=request.user),
+        pk=conversation_id,
+    )
+    payloads, error = _validate_direct_uploads(request)
+    if error:
+        return JsonResponse({"error": error}, status=400)
+    with transaction.atomic():
+        created = []
+        for name, media, payload in payloads:
+            created.append(ChatInput.objects.create(
+                owner=request.user,
+                conversation=conversation,
+                name=name,
+                media_type=media,
+                payload=payload,
+            ))
+    from .conversation_workspaces import provision_workspace
+    if getattr(settings, "CONVERSATION_WORKSPACE_ROOT", "") or getattr(settings, "SKILL_SPOOL", ""):
+        try:
+            provision_workspace(request.user, conversation)
+        except OSError:
+            pass
+    return JsonResponse({
+        "conversation_id": conversation.pk,
+        "sources": [
+            {"id": source.pk, "name": source.name, "media_type": source.media_type}
+            for source in created
+        ],
+    })
+
+
+@never_cache
+@login_required
+@require_GET
+def download_working_file(request, conversation_id, relative_path):
+    conversation = get_object_or_404(
+        Conversation.objects.filter(owner=request.user),
+        pk=conversation_id,
+    )
+    workspace = ConversationWorkspace.objects.filter(
+        conversation=conversation,
+        owner=request.user,
+    ).first()
+    if workspace is None:
+        raise Http404
+    working = (workspace.committed_root / "working").resolve(strict=False)
+    candidate_path = working / relative_path
+    try:
+        candidate_path.relative_to(working)
+    except ValueError:
+        raise Http404
+    current = working
+    for component in relative_path.replace("\\", "/").split("/"):
+        if not component:
+            continue
+        current = current / component
+        if current.is_symlink():
+            raise Http404
+    try:
+        candidate = candidate_path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise Http404
+    try:
+        candidate.relative_to(working)
+    except (ValueError, RuntimeError):
+        raise Http404
+    if candidate.is_symlink() or not stat.S_ISREG(candidate.lstat().st_mode):
+        raise Http404
+    try:
+        payload = candidate.read_bytes()
+    except (OSError, RuntimeError):
+        raise Http404
+    response = HttpResponse(payload, content_type="application/octet-stream")
+    response["Content-Disposition"] = f'attachment; filename="{candidate.name}"'
+    return response
+
+
 @never_cache
 @login_required
 @require_GET
@@ -680,6 +847,9 @@ def page(request, conversation_id=None):
     )
     history = ()
     chat_attachments = []
+    conversation_sources = []
+    result_files = []
+    working_files = []
     if conversation is not None:
         later_attempts = Message.objects.filter(prompt_id=OuterRef("prompt_id"), pk__gt=OuterRef("pk"))
         history = conversation.messages.annotate(
@@ -716,9 +886,7 @@ def page(request, conversation_id=None):
                             "result_url": reverse("skill-run-detail", args=(run.job_id,)),
                         })
             message.skill_failures = failures
-        attachments = ChatInput.objects.filter(
-            owner=request.user, message__conversation=conversation
-        ).only("pk", "name", "media_type", "message_id").order_by("message_id", "pk")
+        attachments = _conversation_sources(request.user, conversation).order_by("-pk")
         preview_kinds = {
             "png": "image", "jpg": "image", "jpeg": "image",
             "mp4": "video", "webm": "video", "pdf": "pdf",
@@ -731,6 +899,49 @@ def page(request, conversation_id=None):
                 "kind": kind,
                 "video_type": "video/webm" if suffix == "webm" else "video/mp4",
             })
+            conversation_sources.append({
+                "file": attachment,
+                "kind": kind,
+                "download_url": reverse("input-download", args=(attachment.pk,)),
+            })
+        latest_artifacts = {}
+        for artifact in (
+            SkillArtifact.objects.filter(
+                run__owner=request.user,
+                run__reply__conversation=conversation,
+            )
+            .select_related("run", "group")
+            .order_by("group_id", "-pk")
+        ):
+            if artifact.group_id not in latest_artifacts:
+                latest_artifacts[artifact.group_id] = artifact
+        result_files = [
+            {
+                "name": artifact.name,
+                "partial": artifact.partial,
+                "download_url": reverse("skill-artifact-download", args=(artifact.pk,)),
+            }
+            for artifact in latest_artifacts.values()
+        ]
+        from .conversation_workspaces import regular_working_files
+        workspace = ConversationWorkspace.objects.filter(
+            conversation=conversation,
+            owner=request.user,
+        ).first()
+        if workspace is not None:
+            try:
+                working_files = [
+                    {
+                        "name": relative,
+                        "download_url": reverse(
+                            "working-file-download",
+                            args=(conversation.pk, relative),
+                        ),
+                    }
+                    for relative, _ in regular_working_files(workspace)
+                ]
+            except OSError:
+                working_files = []
     available_skills = available_chat_skills()
     try:
         route_catalog = available_route_catalog()
@@ -797,6 +1008,9 @@ def page(request, conversation_id=None):
         "conversation": conversation,
         "history": history,
         "chat_attachments": chat_attachments,
+        "conversation_sources": conversation_sources,
+        "result_files": result_files,
+        "working_files": working_files,
         "active_model": conversation_route_id(model_selection),
         "model_options": model_options,
         "model_favorites": favorites,

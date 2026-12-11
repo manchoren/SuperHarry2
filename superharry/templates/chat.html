@@ -13,7 +13,10 @@
 {% block ui_content %}
 <header class="sh-heading chat-heading">
   <h1>{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</h1>
-  {% if conversation %}<a class="sh-button sh-button-quiet" href="{% url 'conversation-files' conversation.pk %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-folder"></use></svg> Conversation files</a>{% endif %}
+  <button class="sh-button sh-button-quiet" id="files-panel-toggle" type="button" aria-controls="conversation-files-panel" aria-expanded="false">
+    <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-folder"></use></svg>
+    Files
+  </button>
 </header>
 
 <section class="chat-scheduled-tasks" aria-label="Scheduled tasks">
@@ -155,33 +158,6 @@
   {% endfor %}
 </section>
 
-{% if chat_attachments %}
-<section class="chat-attachments" aria-label="Conversation attachments">
-  <h2>Attachments</h2>
-  <ul>
-    {% for entry in chat_attachments %}{% with attachment=entry.file %}
-      <li class="chat-attachment" data-attachment-kind="{{ entry.kind }}">
-        <div class="chat-attachment-details">
-          <strong>{{ attachment.name }}</strong>
-          <small>{{ attachment.media_type }}</small>
-        </div>
-        {% if entry.kind == "image" %}
-          <img class="chat-attachment-image" data-source="{% url 'input-download' attachment.pk %}" alt="Preview of {{ attachment.name }}" loading="lazy">
-        {% elif entry.kind == "video" %}
-          <video class="chat-attachment-video" controls preload="metadata" data-source="{% url 'input-download' attachment.pk %}" data-media-type="{{ entry.video_type }}" aria-label="Video {{ attachment.name }}"></video>
-        {% endif %}
-        <div class="chat-attachment-actions" role="group" aria-label="Actions for {{ attachment.name }}">
-          {% if entry.kind == "pdf" %}
-            <button class="sh-button sh-button-quiet preview-file" type="button" data-url="{% url 'input-download' attachment.pk %}" data-name="{{ attachment.name }}">Preview</button>
-          {% endif %}
-          <a class="sh-button sh-button-secondary" href="{% url 'input-download' attachment.pk %}">Download</a>
-        </div>
-      </li>
-    {% endwith %}{% endfor %}
-  </ul>
-</section>
-{% endif %}
-
 <p id="chat-status" class="sh-notice" role="status" aria-live="polite"></p>
 
 <form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}"{% if active_submission_cancel_url %} data-active-cancel-url="{{ active_submission_cancel_url }}"{% endif %}>
@@ -253,6 +229,53 @@
   </div>
 </form>
 {% if conversation_events %}<section id="conversation-events" aria-label="Conversation events">{% for event in conversation_events %}<p>{{ event.content }}</p>{% endfor %}</section>{% endif %}
+<aside id="conversation-files-panel" class="conversation-files-panel" aria-label="Conversation files"{% if not conversation_sources and not result_files and not working_files %} hidden{% endif %}>
+  <header><h2>Files</h2><button class="sh-button sh-button-secondary" type="button" id="files-panel-close">Close</button></header>
+  <form id="source-upload-form" class="source-upload-form" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'conversation-source-upload' conversation.pk %}{% else %}{% url 'source-upload' %}{% endif %}">
+    {% csrf_token %}
+    <label for="source-upload">Add files to Sources</label>
+    <input id="source-upload" type="file" name="attachment" multiple>
+    <button class="sh-button sh-button-primary" type="submit">Add files</button>
+  </form>
+  <p id="source-upload-status" class="sh-notice" role="status" aria-live="polite"></p>
+  <section aria-label="Conversation attachments" aria-labelledby="files-sources-heading">
+    <h3 id="files-sources-heading">Sources</h3>
+    <ul id="files-sources-list" class="conversation-file-list">
+      {% for entry in conversation_sources %}{% with file=entry.file %}
+      <li data-source-id="{{ file.pk }}">
+        <strong>{{ file.name }}</strong>
+        {% if entry.kind == "image" %}<img class="chat-attachment-image" data-source="{{ entry.download_url }}" alt="Preview of {{ file.name }}" loading="lazy">{% elif entry.kind == "video" %}<video class="chat-attachment-video" controls preload="metadata" data-source="{{ entry.download_url }}" data-media-type="{{ entry.video_type|default:'video/mp4' }}" aria-label="Video {{ file.name }}"></video>{% endif %}
+        <div class="conversation-file-actions">
+          {% if entry.kind == "pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ entry.download_url }}" data-name="{{ file.name }}">Preview</button>{% endif %}
+          <a class="sh-button sh-button-secondary" href="{{ entry.download_url }}">Download</a>
+        </div>
+      </li>
+      {% endwith %}{% empty %}<li class="sh-empty">No sources yet.</li>{% endfor %}
+    </ul>
+  </section>
+  <section aria-labelledby="files-results-heading">
+    <h3 id="files-results-heading">Results</h3>
+    <ul id="files-results-list" class="conversation-file-list">
+      {% for file in result_files %}
+      <li>
+        <strong>{{ file.name }}</strong>{% if file.partial %}<small>Partial result</small>{% endif %}
+        <div class="conversation-file-actions">
+          {% if file.name|lower|slice:"-4:" == ".pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ file.download_url }}" data-name="{{ file.name }}">Preview</button>{% endif %}
+          <a class="sh-button sh-button-secondary" href="{{ file.download_url }}">Download</a>
+        </div>
+      </li>
+      {% empty %}<li class="sh-empty">No results yet.</li>{% endfor %}
+    </ul>
+  </section>
+  <section aria-labelledby="files-working-heading">
+    <h3 id="files-working-heading">Working</h3>
+    <ul id="files-working-list" class="conversation-file-list">
+      {% for file in working_files %}
+      <li><strong>{{ file.name }}</strong><div class="conversation-file-actions"><a class="sh-button sh-button-secondary" href="{{ file.download_url }}">Download</a></div></li>
+      {% empty %}<li class="sh-empty">No working files yet.</li>{% endfor %}
+    </ul>
+  </section>
+</aside>
 <aside id="file-preview" class="file-preview" aria-label="File preview" hidden>
   <header><h2 id="preview-name">File preview</h2><button class="sh-button sh-button-secondary" type="button" id="preview-close">Close preview</button></header>
   <p id="preview-status" role="status"></p>
