@@ -79,6 +79,7 @@ if __name__ == "__main__":
                     headers={
                         "Location": "/chat/1/",
                         "X-Conversation-Id": "1",
+                        "X-Conversation-Title": "First delayed message",
                     },
                 )
 
@@ -98,8 +99,30 @@ if __name__ == "__main__":
             assert page.locator("#messages article.sh-message-user").filter(
                 has_text="First delayed message"
             ).count() == 1
+            row = page.locator(".conversation-nav a").filter(has_text="First delayed message")
+            row.wait_for(state="visible")
+            assert row.get_attribute("aria-current") == "page"
+            assert row.get_attribute("href") == "/chat/1/"
+            assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
+            screenshot_dir = os.environ.get("UI_ISSUE259_SCREENSHOT_DIR")
+            if screenshot_dir:
+                Path(screenshot_dir).mkdir(parents=True, exist_ok=True)
+                page.screenshot(
+                    path=str(Path(screenshot_dir) / "issue-259-first-send.png"),
+                    full_page=True,
+                )
 
-            page.unroute("**/chat/send/")
+            page.evaluate("document.querySelector('#message').readOnly = false; document.querySelector('.sh-send').disabled = false")
+            page.locator("#message").fill("Replay the accepted message")
+            page.route("**/chat/1/send/", lambda route: route.fulfill(
+                status=204,
+                headers={"Location": "/chat/1/", "X-Conversation-Id": "1", "X-Conversation-Title": "First delayed message"},
+            ))
+            page.evaluate("document.querySelector('#composer').requestSubmit()")
+            repeated = page.locator(".conversation-nav a").filter(has_text="First delayed message")
+            repeated.wait_for(state="visible")
+            assert repeated.count() == 1
+            page.unroute("**/chat/1/send/")
 
             def reject_after_delay(route):
                 route.fulfill(
@@ -118,6 +141,17 @@ if __name__ == "__main__":
             assert rejected.locator("p").inner_text() == "Recover this rejected text"
             assert "Send failed" in rejected.inner_text()
             assert page.locator("#message").input_value() == "Recover this rejected text"
+            assert page.locator(".conversation-nav a").filter(has_text="First delayed message").count() == 1
+
+            page.goto(base + "/")
+            before_reject = page.locator(".conversation-nav .conversation-row").count()
+            def reject_first(route):
+                route.fulfill(status=400, content_type="application/json", body='{"error":"Rejected first send."}')
+            page.route("**/chat/send/", reject_first)
+            page.locator("#message").fill("Rejected new chat")
+            page.evaluate("document.querySelector('#composer').requestSubmit()")
+            page.locator("#messages article[data-state='rejected']").wait_for(state="visible")
+            assert page.locator(".conversation-nav .conversation-row").count() == before_reject
 
             browser.close()
         print("Issue #236 optimistic chat send smoke passed")
