@@ -4,6 +4,11 @@
   gap: 1rem;
 }
 
+.chat-audit-filters > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
 .chat-audit-filter-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
