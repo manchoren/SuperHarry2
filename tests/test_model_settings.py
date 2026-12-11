@@ -139,6 +139,30 @@ class ModelSettingsTests(TestCase):
             ).exists()
         )
 
+    def test_bulk_action_reports_gateway_failure_without_writing(self):
+        ModelVisibility.objects.create(model_id="alpha/model", enabled=True)
+        self.client.force_login(self.admin)
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            side_effect=GatewayFailure("Catalog unavailable."),
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    "action": "bulk_availability",
+                    "enabled": "0",
+                    "models": ["alpha/model"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertJSONEqual(
+            response.content,
+            {"error": "Catalog unavailable."},
+        )
+        self.assertTrue(ModelVisibility.objects.get(model_id="alpha/model").enabled)
+
     def test_disabling_model_removes_all_stored_favorites(self):
         ModelFavorite.objects.bulk_create([
             ModelFavorite(user=self.user, model_id="test/model"),

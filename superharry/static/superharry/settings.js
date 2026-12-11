@@ -104,25 +104,138 @@
   const modelsPanel = document.querySelector("[data-models-panel]");
   if (modelsPanel) {
     const search = modelsPanel.querySelector("#model-settings-search");
+    const availabilityFilter = modelsPanel.querySelector("[data-model-settings-filter]");
     const rows = Array.from(modelsPanel.querySelectorAll("[data-model-row]"));
     const empty = modelsPanel.querySelector("[data-model-settings-empty]");
     const clear = modelsPanel.querySelector("[data-model-settings-clear]");
+    const selectAll = modelsPanel.querySelector("[data-model-select-all]");
+    const selectedCount = modelsPanel.querySelector("[data-model-selected-count]");
+    const enableSelected = modelsPanel.querySelector("[data-model-enable-selected]");
+    const disableSelected = modelsPanel.querySelector("[data-model-disable-selected]");
+    const bulkFeedback = modelsPanel.querySelector("[data-model-bulk-feedback]");
+    const selected = new Set();
+
+    const visibleRows = () => rows.filter((row) => !row.hidden);
+    const updateSelection = () => {
+      rows.forEach((row) => {
+        const checkbox = row.querySelector("[data-model-select]");
+        checkbox.checked = selected.has(row.dataset.model);
+      });
+      const count = selected.size;
+      selectedCount.textContent = `${count} selected`;
+      enableSelected.disabled = count === 0;
+      disableSelected.disabled = count === 0;
+      const visible = visibleRows();
+      selectAll.checked = visible.length > 0 && visible.every((row) => selected.has(row.dataset.model));
+      selectAll.indeterminate = !selectAll.checked && visible.some((row) => selected.has(row.dataset.model));
+    };
     const filterRows = () => {
       const query = search.value.trim().toLocaleLowerCase();
+      const availability = availabilityFilter.value;
       let visible = 0;
       rows.forEach((row) => {
-        const match = `${row.dataset.model} ${row.dataset.label}`.toLocaleLowerCase().includes(query);
+        const nameMatch = `${row.dataset.model} ${row.dataset.label}`.toLocaleLowerCase().includes(query);
+        const availabilityMatch = availability === "all" || row.dataset.enabled === availability;
+        const match = nameMatch && availabilityMatch;
         row.hidden = !match;
+        if (!match) {
+          selected.delete(row.dataset.model);
+          row.querySelector("[data-model-select]").checked = false;
+        }
         if (match) visible += 1;
       });
       empty.hidden = visible !== 0;
+      updateSelection();
     };
     search.addEventListener("input", filterRows);
+    availabilityFilter.addEventListener("change", filterRows);
     clear.addEventListener("click", () => {
       search.value = "";
+      availabilityFilter.value = "all";
       filterRows();
       search.focus();
     });
+    rows.forEach((row) => {
+      row.querySelector("[data-model-select]").addEventListener("change", (event) => {
+        if (event.currentTarget.checked) selected.add(row.dataset.model);
+        else selected.delete(row.dataset.model);
+        updateSelection();
+      });
+    });
+    selectAll.addEventListener("change", () => {
+      visibleRows().forEach((row) => {
+        if (selectAll.checked) selected.add(row.dataset.model);
+        else selected.delete(row.dataset.model);
+      });
+      updateSelection();
+    });
+
+    const runBulkUpdate = async (enabled) => {
+      const modelIds = Array.from(selected);
+      if (!modelIds.length) return;
+      const modelRows = modelIds.map((modelId) => rows.find((row) => row.dataset.model === modelId)).filter(Boolean);
+      const affected = enabled
+        ? modelRows.filter((row) => row.dataset.enabled === "disabled")
+        : modelRows.filter((row) => row.dataset.enabled === "available");
+      if (enabled) {
+        // Enable is immediate and applies only to models that are currently disabled.
+      } else if (!window.confirm(`Disable ${affected.length} selected ${affected.length === 1 ? "model" : "models"}? Their saved favorites will be removed.`)) {
+        return;
+      }
+      if (affected.length === 0) {
+        bulkFeedback.textContent = enabled ? "Enabled 0 models." : "Disabled 0 models. Removed 0 favorites.";
+        bulkFeedback.classList.remove("sh-notice-error");
+        bulkFeedback.hidden = false;
+        selected.clear();
+        updateSelection();
+        return;
+      }
+      const body = new FormData();
+      body.set("action", "bulk_availability");
+      body.set("enabled", enabled ? "1" : "0");
+      modelIds.forEach((modelId) => body.append("models", modelId));
+      const csrf = modelsPanel.querySelector("[data-model-settings-form]").querySelector("[name='csrfmiddlewaretoken']");
+      if (csrf) body.set("csrfmiddlewaretoken", csrf.value);
+      bulkFeedback.hidden = true;
+      enableSelected.disabled = true;
+      disableSelected.disabled = true;
+      try {
+        const response = await fetch(modelsPanel.querySelector("[data-model-settings-form]").getAttribute("action"), {
+          method: "POST",
+          body,
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "The selected models could not be updated.");
+        affected.forEach((row) => {
+          row.dataset.enabled = enabled ? "available" : "disabled";
+          const availability = row.querySelector("[data-model-availability]");
+          const favorite = row.querySelector("[data-model-favorite]");
+          const favoriteValue = row.querySelector("[data-model-favorite-value]");
+          availability.value = enabled ? "1" : "0";
+          favorite.disabled = !enabled;
+          if (!enabled) {
+            favorite.classList.remove("is-favorite");
+            favorite.setAttribute("aria-pressed", "false");
+            favorite.setAttribute("aria-label", `Add ${row.dataset.model} to favorites`);
+            favoriteValue.value = "1";
+          }
+        });
+        selected.clear();
+        filterRows();
+        bulkFeedback.textContent = data.message;
+        bulkFeedback.classList.remove("sh-notice-error");
+      } catch (error) {
+        bulkFeedback.textContent = error.message;
+        bulkFeedback.classList.add("sh-notice-error");
+      } finally {
+        updateSelection();
+        bulkFeedback.hidden = false;
+      }
+    };
+    enableSelected.addEventListener("click", () => runBulkUpdate(true));
+    disableSelected.addEventListener("click", () => runBulkUpdate(false));
 
     const updateModel = async (form, action) => {
       const row = form.closest("[data-model-row]");
@@ -146,6 +259,7 @@
         const favoriteValue = form.querySelector("[data-model-favorite-value]");
         if (action === "availability") {
           availability.value = data.enabled ? "1" : "0";
+          row.dataset.enabled = data.enabled ? "available" : "disabled";
           favorite.disabled = !data.enabled;
           if (!data.enabled) {
             favorite.classList.remove("is-favorite");
@@ -161,6 +275,7 @@
         }
         feedback.textContent = data.message;
         feedback.classList.remove("sh-notice-error");
+        filterRows();
       } catch (error) {
         feedback.textContent = error.message;
         feedback.classList.add("sh-notice-error");

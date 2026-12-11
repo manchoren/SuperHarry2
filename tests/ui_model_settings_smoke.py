@@ -74,6 +74,41 @@ with tempfile.TemporaryDirectory(prefix="superharry-model-settings-") as directo
                 assert page.get_by_text("No models found.").is_visible()
                 page.get_by_role("button", name="Clear search").click()
                 assert search.input_value() == ""
+                page.get_by_role("checkbox", name="Select alpha/model").check()
+                search.fill("beta")
+                assert page.get_by_text("0 selected").is_visible()
+                assert page.locator("[data-model='alpha/model']").is_hidden()
+                search.fill("")
+                page.get_by_role("checkbox", name="Select alpha/model").check()
+                assert page.get_by_text("1 selected").is_visible()
+                page.get_by_role("checkbox", name="Select visible models").check()
+                assert page.get_by_text("2 selected").is_visible()
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Disable selected").click()
+                page.get_by_text("Disabled 2 models. Removed 0 favorites.").wait_for()
+                assert page.get_by_text("0 selected").is_visible()
+
+                availability_filter = page.locator("#model-settings-filter")
+                availability_filter.select_option("disabled")
+                assert page.locator("[data-model='alpha/model']").is_visible()
+                assert page.locator("[data-model='beta/model']").is_visible()
+                page.get_by_role("checkbox", name="Select visible models").check()
+                assert page.get_by_text("2 selected").is_visible()
+                page.get_by_role("button", name="Enable selected").click()
+                page.get_by_text("Enabled 2 models.").wait_for()
+                assert page.get_by_text("0 selected").is_visible()
+                availability_filter.select_option("all")
+
+                alpha_availability = page.get_by_label("Availability for alpha/model")
+                alpha_availability.select_option("0", force=True)
+                page.get_by_text("Model disabled. Removed 0 favorites.").wait_for()
+                page.get_by_role("checkbox", name="Select alpha/model").check()
+                page.get_by_role("checkbox", name="Select beta/model").check()
+                assert page.get_by_text("2 selected").is_visible()
+                page.get_by_role("button", name="Enable selected").click()
+                page.get_by_text("Enabled 1 model.").wait_for()
+                assert page.get_by_text("0 selected").is_visible()
+                availability_filter.select_option("all")
 
                 availability = page.get_by_label("Availability for alpha/model")
                 availability.select_option("0", force=True)
@@ -87,6 +122,35 @@ with tempfile.TemporaryDirectory(prefix="superharry-model-settings-") as directo
                 assert page.locator(
                     "[data-model='alpha/model'] [data-model-favorite]"
                 ).get_attribute("aria-pressed") == "true"
+                page.screenshot(
+                    path=str(
+                        Path(__file__).resolve().parents[1]
+                        / "docs"
+                        / "issue-254-models-light.png"
+                    ),
+                    full_page=True,
+                )
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.screenshot(
+                    path=str(
+                        Path(__file__).resolve().parents[1]
+                        / "docs"
+                        / "issue-254-models-narrow.png"
+                    ),
+                    full_page=True,
+                )
+                page.locator("[data-theme-select]").evaluate(
+                    "(el) => { el.value = '2'; el.dispatchEvent(new Event('input', {bubbles: true})); }"
+                )
+                page.screenshot(
+                    path=str(
+                        Path(__file__).resolve().parents[1]
+                        / "docs"
+                        / "issue-254-models-dark.png"
+                    ),
+                    full_page=True,
+                )
+                page.set_viewport_size({"width": 1280, "height": 720})
 
                 page.get_by_role("tab", name="Workspaces").click()
                 page.get_by_label("Conversation byte limit").fill("1048576")
