@@ -34,7 +34,7 @@ with sync_playwright() as playwright:
         page.get_by_role("button", name="Apply filters").click()
         assert page.get_by_text("No Chat audit records match these filters.").is_visible()
         assert page.get_by_label("Model").input_value() == "no-such-model"
-        page.get_by_role("link", name="Clear").click()
+        page.get_by_role("link", name="Reset filters").click()
         page.get_by_role("link", name=first_diagnostic).click()
         assert page.get_by_text("Sanitized processing metadata only.").is_visible()
 
