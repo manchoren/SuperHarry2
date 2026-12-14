@@ -9,6 +9,8 @@
 !scripts/**
 !superharry/
 !superharry/**
+!locale/
+!locale/**
 !tests/
 !tests/**
 **/__pycache__/
