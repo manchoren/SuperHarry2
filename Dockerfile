@@ -95,6 +95,9 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     DJANGO_SETTINGS_MODULE=superharry.settings
 
 WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gettext \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY superharry/ superharry/
@@ -102,7 +105,8 @@ COPY locale/ locale/
 COPY SOUL.md SOUL.md
 COPY scripts/ scripts/
 COPY tests/ tests/
-RUN DJANGO_SECRET_KEY=build-only python -m django collectstatic --noinput
+RUN DJANGO_SECRET_KEY=build-only python -m django compilemessages \
+    && DJANGO_SECRET_KEY=build-only python -m django collectstatic --noinput
 
 USER app
 CMD ["sh", "-ec", "python -m django migrate --noinput && python -m django bootstrap_recovery && python -m django recover_chat_attempts && exec gunicorn --no-control-socket --workers 1 --threads 4 --bind 0.0.0.0:8000 superharry.wsgi:application"]

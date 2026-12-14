@@ -11,7 +11,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from PIL import Image, ImageOps, UnidentifiedImageError
-from django.utils.translation import gettext
+from django.utils.translation import gettext, gettext_lazy
 
 from .gateway import GatewayFailure, available_route_catalog
 from .models import ChatLimits, ModelFavorite, ModelVisibility, UserProfile
@@ -23,16 +23,16 @@ class ProfileForm(forms.ModelForm):
         model = get_user_model()
         fields = ("first_name", "last_name", "email")
         labels = {
-            "first_name": "First name",
-            "last_name": "Last name",
-            "email": "Email",
+            "first_name": gettext_lazy("First name"),
+            "last_name": gettext_lazy("Last name"),
+            "email": gettext_lazy("Email"),
         }
 
 
 class InterfaceLanguageForm(forms.Form):
     interface_language = forms.ChoiceField(
         choices=(("en", "English"), ("es-419", "Español (Latinoamérica)")),
-        label="Interface language",
+        label=gettext_lazy("Interface language"),
     )
 
 
@@ -46,10 +46,10 @@ class WorkspaceQuotaForm(forms.ModelForm):
             "workspace_account_files",
         )
         labels = {
-            "workspace_conversation_bytes": "Conversation byte limit",
-            "workspace_conversation_files": "Conversation file limit",
-            "workspace_account_bytes": "Account byte limit",
-            "workspace_account_files": "Account file limit",
+            "workspace_conversation_bytes": gettext_lazy("Conversation byte limit"),
+            "workspace_conversation_files": gettext_lazy("Conversation file limit"),
+            "workspace_account_bytes": gettext_lazy("Account byte limit"),
+            "workspace_account_files": gettext_lazy("Account file limit"),
         }
 
 
@@ -113,7 +113,7 @@ def settings(request):
                                 ],
                             },
                         )
-                profile_notice = "Profile updated."
+                profile_notice = gettext("Profile updated.")
                 profile_form = ProfileForm(instance=request.user)
                 interface_language_form = InterfaceLanguageForm(
                     {
@@ -130,16 +130,16 @@ def settings(request):
             if password_form.is_valid():
                 user = password_form.save()
                 update_session_auth_hash(request, user)
-                password_notice = "Password updated."
+                password_notice = gettext("Password updated.")
                 password_form = PasswordChangeForm(user)
         elif action == "remove-avatar":
             UserProfile.objects.filter(user=request.user).update(avatar=None)
             has_avatar = False
-            profile_notice = "Profile image removed."
+            profile_notice = gettext("Profile image removed.")
         elif action == "avatar":
             upload = request.FILES.get("avatar")
             if not upload or upload.size > django_settings.AVATAR_MAX_BYTES:
-                profile_error = "Choose a PNG or JPEG within the profile image size limit."
+                profile_error = gettext("Choose a PNG or JPEG within the profile image size limit.")
             else:
                 try:
                     with Image.open(upload) as image:
@@ -152,9 +152,9 @@ def settings(request):
                         image.save(output, format="PNG")
                     UserProfile.objects.update_or_create(user=request.user, defaults={"avatar": output.getvalue()})
                     has_avatar = True
-                    profile_notice = "Profile image updated."
+                    profile_notice = gettext("Profile image updated.")
                 except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-                    profile_error = "Choose a valid PNG or JPEG image."
+                    profile_error = gettext("Choose a valid PNG or JPEG image.")
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
