@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 from pathlib import Path
 
@@ -72,6 +73,29 @@ SERVER_IDS = {
     "This group has no files.",
     "Review deletion of all versions in",
     "No generated files yet.",
+    "What can we work on?",
+    "Messages",
+    "Scheduled tasks",
+    "Conversation sidebar",
+    "Toggle conversations",
+    "Search conversations",
+    "Search conversations (coming later)",
+    "Hide conversations",
+    "Delete conversation",
+    "Delete conversation: %(title)s",
+    "Active model",
+    "Active model: %(model)s",
+    "Available models",
+    "Favorite model",
+    "Add %(model)s to favorites",
+    "Remove %(model)s from favorites",
+    "Free",
+    "Use saved memories in this conversation",
+    "Incomplete reply",
+    "Retry reply",
+    "Context unknown",
+    "Context capacity unknown",
+    "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity",
 }
 
 JAVASCRIPT_IDS = {
@@ -87,16 +111,40 @@ JAVASCRIPT_IDS = {
     "Loading preview…",
     "Preview is not available for this file.",
     "Preview is unavailable for this file.",
+    "Active model: %(route)s",
+    "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity",
+    "Context capacity unknown",
+    "Context unknown",
+    "Add %(model)s to favorites",
+    "Remove %(model)s from favorites",
+    "Delete conversation: %(title)s",
+    "Delete conversation",
+    "Permanently delete this conversation?",
+    "Seen",
+    "Seen just now",
+    "Seen %(count)s y ago",
+    "Seen %(count)s wk ago",
+    "Seen %(count)s d ago",
+    "Seen %(count)s h ago",
+    "Seen %(count)s min ago",
 }
 
 
 def message_ids(path: Path) -> set[str]:
     result = set()
-    for line in path.read_text(encoding="utf-8").splitlines():
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
         if line.startswith("msgid "):
             value = line[len("msgid ") :].strip()
-            if value.startswith('"') and value.endswith('"'):
-                result.add(value[1:-1])
+            parts = [ast.literal_eval(value)] if value.startswith('"') else []
+            continuation = index + 1
+            while continuation < len(lines) and lines[continuation].startswith('"'):
+                parts.append(ast.literal_eval(lines[continuation].strip()))
+                continuation += 1
+            if parts:
+                message_id = "".join(parts)
+                if message_id:
+                    result.add(message_id)
     return result
 
 

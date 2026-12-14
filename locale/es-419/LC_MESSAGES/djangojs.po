@@ -46,3 +46,61 @@ msgstr "La vista previa no está disponible para este archivo."
 
 msgid "Preview is unavailable for this file."
 msgstr "La vista previa no está disponible para este archivo."
+
+msgid "Active model: %(route)s"
+msgstr "Modelo activo: %(route)s"
+
+msgid "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"
+msgstr "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s de capacidad"
+
+msgid "Context capacity unknown"
+msgstr "Capacidad de contexto desconocida"
+
+msgid "Context unknown"
+msgstr "Contexto desconocido"
+
+msgid "Add %(model)s to favorites"
+msgstr "Agregar %(model)s a favoritos"
+
+msgid "Remove %(model)s from favorites"
+msgstr "Quitar %(model)s de favoritos"
+
+msgid "Delete conversation: %(title)s"
+msgstr "Eliminar conversación: %(title)s"
+
+msgid "Delete conversation"
+msgstr "Eliminar conversación"
+
+msgid "Permanently delete this conversation?"
+msgstr "¿Eliminar permanentemente esta conversación?"
+
+msgid "Seen"
+msgstr "Visto"
+
+msgid "Seen just now"
+msgstr "Visto justo ahora"
+
+msgid "Seen %(count)s y ago"
+msgid_plural "Seen %(count)s y ago"
+msgstr[0] "Visto hace %(count)s año"
+msgstr[1] "Visto hace %(count)s años"
+
+msgid "Seen %(count)s wk ago"
+msgid_plural "Seen %(count)s wk ago"
+msgstr[0] "Visto hace %(count)s semana"
+msgstr[1] "Visto hace %(count)s semanas"
+
+msgid "Seen %(count)s d ago"
+msgid_plural "Seen %(count)s d ago"
+msgstr[0] "Visto hace %(count)s día"
+msgstr[1] "Visto hace %(count)s días"
+
+msgid "Seen %(count)s h ago"
+msgid_plural "Seen %(count)s h ago"
+msgstr[0] "Visto hace %(count)s hora"
+msgstr[1] "Visto hace %(count)s horas"
+
+msgid "Seen %(count)s min ago"
+msgid_plural "Seen %(count)s min ago"
+msgstr[0] "Visto hace %(count)s minuto"
+msgstr[1] "Visto hace %(count)s minutos"

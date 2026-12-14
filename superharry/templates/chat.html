@@ -12,14 +12,14 @@
 {% block navigation %}{% include 'includes/navigation.html' with show_conversations=True %}{% endblock %}
 {% block ui_content %}
 <header class="sh-heading chat-heading">
-  <h1>{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</h1>
+  <h1>{% if conversation %}{{ conversation.title }}{% else %}{% translate "New chat" %}{% endif %}</h1>
   <button class="sh-button sh-button-quiet" id="files-panel-toggle" type="button" aria-controls="conversation-files-panel" aria-expanded="false">
     <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-folder"></use></svg>
     {% translate "Files" %}
   </button>
 </header>
 
-<section class="chat-scheduled-tasks" aria-label="Scheduled tasks">
+<section class="chat-scheduled-tasks" aria-label="{% translate "Scheduled tasks" %}">
   {% for schedule in schedules %}
     <article class="sh-schedule-line">
       <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-calendar"></use></svg>
@@ -35,8 +35,8 @@
   {% endfor %}
 </section>
 
-<section id="messages" class="sh-transcript" aria-label="Messages">
-  {% if not conversation %}<p class="chat-welcome">What can we work on?</p>{% endif %}
+<section id="messages" class="sh-transcript" aria-label="{% translate "Messages" %}">
+  {% if not conversation %}<p class="chat-welcome">{% translate "What can we work on?" %}</p>{% endif %}
   {% for message in history %}
     <article class="sh-message{% if message.role == 'user' %} sh-message-user{% endif %}">
       <header class="message-header">
@@ -144,12 +144,12 @@
         <small class="sh-status sh-status-info">Reply in progress</small>
       {% elif not message.complete %}
         <div class="message-retry-row">
-          <small class="sh-status sh-status-warning">Incomplete reply</small>
+          <small class="sh-status sh-status-warning">{% translate "Incomplete reply" %}</small>
           {% if message.prompt_id and not message.has_later_attempt %}
             <form class="chat-retry" method="post" action="{% url 'chat-retry' conversation.pk message.pk %}">
               {% csrf_token %}
               <input type="hidden" name="submission_id" value="{{ submission_id }}">
-              <button class="sh-button sh-button-secondary" type="submit">Retry reply</button>
+              <button class="sh-button sh-button-secondary" type="submit">{% translate "Retry reply" %}</button>
             </form>
           {% endif %}
         </div>
@@ -163,8 +163,8 @@
 <form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}"{% if active_submission_cancel_url %} data-active-cancel-url="{{ active_submission_cancel_url }}"{% endif %}{% if active_submission_key %} data-active-response="true"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="submission_id" value="{{ submission_id }}">
-  <div class="composer-active-model" role="status" aria-live="polite" aria-label="Active model: {{ active_model }}" title="{{ active_model }}">
-    <span>Active model</span><span class="composer-active-model-name">{{ active_model }}</span>
+  <div class="composer-active-model" role="status" aria-live="polite" aria-label="{% blocktranslate with model=active_model %}Active model: {{ model }}{% endblocktranslate %}" title="{{ active_model }}">
+    <span>{% translate "Active model" %}</span><span class="composer-active-model-name">{{ active_model }}</span>
   </div>
   <label class="visually-hidden" for="message">{% translate "Message" %}</label>
   <div class="composer-message">
@@ -174,8 +174,8 @@
     <span id="skill-suggestion-status" class="visually-hidden" role="status" aria-live="polite"></span>
   </div>
   <div class="composer-options sh-composer-toolbar">
-    <span id="context-capacity" class="context-doughnut" role="img" aria-label="{% if context_limit %}Approximate context: {{ context_estimate }} used, {{ response_reservation_tokens }} reserved, {{ context_limit }} capacity{% else %}Context capacity unknown{% endif %}"{% if context_used_percent != None %} style="--context-used: {{ context_used_percent }}%"{% endif %}{% if conversation %} data-context-url="{% url 'conversation-context' conversation.pk %}"{% endif %}>
-      <span>{% if context_limit %}~{{ context_estimate }} / {{ context_limit }}{% else %}Context unknown{% endif %}</span>
+    <span id="context-capacity" class="context-doughnut" role="img" aria-label="{% if context_limit %}{% blocktranslate with used=context_estimate reserved=response_reservation_tokens capacity=context_limit %}Approximate context: {{ used }} used, {{ reserved }} reserved, {{ capacity }} capacity{% endblocktranslate %}{% else %}{% translate "Context capacity unknown" %}{% endif %}"{% if context_used_percent != None %} style="--context-used: {{ context_used_percent }}%"{% endif %}{% if conversation %} data-context-url="{% url 'conversation-context' conversation.pk %}"{% endif %}>
+      <span>{% if context_limit %}~{{ context_estimate }} / {{ context_limit }}{% else %}{% translate "Context unknown" %}{% endif %}</span>
     </span>
     <button type="button" id="compact-context" class="sh-button sh-button-quiet composer-action"{% if conversation %} data-endpoint="{% url 'conversation-compact' conversation.pk %}"{% endif %}{% if not conversation or not context_compact_eligible %} disabled{% endif %}>{% translate "Compact context" %}</button>
     <details class="composer-popover sh-disclosure">
@@ -201,10 +201,10 @@
           {% if not conversation %}
             <div class="memory-toggle-wrap">
               <input type="hidden" name="memory_enabled" value="off">
-              <label class="memory-toggle" title="Use saved memories in this conversation">
-                <input type="checkbox" name="memory_enabled" value="on" aria-label="Use saved memories in this conversation" aria-describedby="memory-toggle-tooltip" checked>
+              <label class="memory-toggle" title="{% translate "Use saved memories in this conversation" %}">
+                <input type="checkbox" name="memory_enabled" value="on" aria-label="{% translate "Use saved memories in this conversation" %}" aria-describedby="memory-toggle-tooltip" checked>
                 <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-brain"></use></svg>
-                <span id="memory-toggle-tooltip" class="memory-toggle-tooltip" role="tooltip">Use saved memories in this conversation</span>
+                <span id="memory-toggle-tooltip" class="memory-toggle-tooltip" role="tooltip">{% translate "Use saved memories in this conversation" %}</span>
               </label>
             </div>
           {% else %}
@@ -215,8 +215,8 @@
           {% endif %}
         </div>
         <div class="sh-model model-picker-scroll">
-          <span class="model-choice-list" role="group" aria-label="Available models" data-selection="{{ model_selection }}" data-model-picker-list{% if conversation %} data-endpoint="{% url 'conversation-model' conversation.pk %}"{% endif %}>
-          {% for option in model_options %}<span class="model-choice" data-model="{{ option.id }}" data-label="{{ option.label|escape }}" data-favorite="{% if option.id in model_favorites %}true{% else %}false{% endif %}" data-catalog-disabled="{{ option.catalog_disabled|yesno:'true,false' }}" data-context-limit="{% if option.context_limit %}{{ option.context_limit }}{% endif %}"><label><input type="radio" name="model" value="{{ option.id }}" data-efforts="{% for effort in option.efforts %}{{ effort }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if option.id == model_selection %} checked{% endif %}{% if option.disabled %} disabled{% endif %} data-route="{{ option.route }}"> {{ option.label }}</label>{% if option.id != 'auto' and option.id != 'free' and not option.disabled and not option.catalog_disabled %}<button type="button" class="model-favorite" data-model="{{ option.id }}" data-endpoint="{% url 'model-favorite' %}" aria-label="{% if option.id in model_favorites %}Remove {{ option.label }} from favorites{% else %}Add {{ option.label }} to favorites{% endif %}" aria-pressed="{% if option.id in model_favorites %}true{% else %}false{% endif %}" title="Favorite model"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg></button>{% endif %}</span>{% endfor %}
+          <span class="model-choice-list" role="group" aria-label="{% translate "Available models" %}" data-selection="{{ model_selection }}" data-model-picker-list{% if conversation %} data-endpoint="{% url 'conversation-model' conversation.pk %}"{% endif %}>
+          {% for option in model_options %}<span class="model-choice" data-model="{{ option.id }}" data-label="{% if option.id == 'free' and 'unavailable' not in option.label %}{% translate 'Free' %}{% else %}{{ option.label|escape }}{% endif %}" data-favorite="{% if option.id in model_favorites %}true{% else %}false{% endif %}" data-catalog-disabled="{{ option.catalog_disabled|yesno:'true,false' }}" data-context-limit="{% if option.context_limit %}{{ option.context_limit }}{% endif %}"><label><input type="radio" name="model" value="{{ option.id }}" data-efforts="{% for effort in option.efforts %}{{ effort }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if option.id == model_selection %} checked{% endif %}{% if option.disabled %} disabled{% endif %} data-route="{{ option.route }}"> {% if option.id == 'free' %}{% if 'unavailable' in option.label %}{% translate "Free" %} ({% translate "unavailable" %}){% else %}{% translate "Free" %}{% endif %}{% else %}{{ option.label }}{% endif %}</label>{% if option.id != 'auto' and option.id != 'free' and not option.disabled and not option.catalog_disabled %}<button type="button" class="model-favorite" data-model="{{ option.id }}" data-endpoint="{% url 'model-favorite' %}" aria-label="{% if option.id in model_favorites %}{% blocktranslate with model=option.label %}Remove {{ model }} from favorites{% endblocktranslate %}{% else %}{% blocktranslate with model=option.label %}Add {{ model }} to favorites{% endblocktranslate %}{% endif %}" aria-pressed="{% if option.id in model_favorites %}true{% else %}false{% endif %}" title="{% translate "Favorite model" %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg></button>{% endif %}</span>{% endfor %}
           </span>
         </div>
         <label class="reasoning-control sh-model" for="reasoning-effort"{% if not reasoning_options %} hidden{% endif %}>Reasoning
