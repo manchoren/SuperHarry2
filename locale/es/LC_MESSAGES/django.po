@@ -409,6 +409,247 @@ msgstr ""
 msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
 msgstr ""
 
+msgid "What can we work on?"
+msgstr "¿En qué podemos trabajar?"
+
+msgid "Messages"
+msgstr "Mensajes"
+
+msgid "Scheduled tasks"
+msgstr "Tareas programadas"
+
+msgid "Conversation sidebar"
+msgstr "Barra lateral de conversaciones"
+
+msgid "Toggle conversations"
+msgstr "Mostrar u ocultar conversaciones"
+
+msgid "Search conversations"
+msgstr "Buscar conversaciones"
+
+msgid "Search conversations (coming later)"
+msgstr "Buscar conversaciones (próximamente)"
+
+msgid "Hide conversations"
+msgstr "Ocultar conversaciones"
+
+msgid "Delete conversation"
+msgstr "Eliminar conversación"
+
+msgid "Delete conversation: %(title)s"
+msgstr "Eliminar conversación: %(title)s"
+
+msgid "Active model"
+msgstr "Modelo activo"
+
+msgid "Active model: %(model)s"
+msgstr "Modelo activo: %(model)s"
+
+msgid "Available models"
+msgstr "Modelos disponibles"
+
+msgid "Favorite model"
+msgstr "Modelo favorito"
+
+msgid "Add %(model)s to favorites"
+msgstr "Agregar %(model)s a favoritos"
+
+msgid "Remove %(model)s from favorites"
+msgstr "Quitar %(model)s de favoritos"
+
+msgid "Free"
+msgstr "Gratis"
+
+msgid "unavailable"
+msgstr "no disponible"
+
+msgid "Use saved memories in this conversation"
+msgstr "Usar memorias guardadas en esta conversación"
+
+msgid "Seen"
+msgstr "Visto"
+
+msgid "Incomplete reply"
+msgstr "Respuesta incompleta"
+
+msgid "Retry reply"
+msgstr "Reintentar respuesta"
+
+msgid "Context unknown"
+msgstr "Contexto desconocido"
+
+msgid "Context capacity unknown"
+msgstr "Capacidad de contexto desconocida"
+
+msgid ""
+"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+"capacity"
+msgstr ""
+"Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
+" de capacidad"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Assistant attempt activity"
+msgstr "Actividad del intento del asistente"
+
+msgid "Reasoning"
+msgstr "Razonamiento"
+
+msgid "Interrupted"
+msgstr "Interrumpido"
+
+msgid "Running"
+msgstr "En ejecución"
+
+msgid "No saved memories yet"
+msgstr "Aún no hay memorias guardadas"
+
+msgid ""
+"Add a memory when you are ready. You choose whether a conversation can use "
+"it."
+msgstr ""
+"Agrega una memoria cuando estés listo. Tú decides si una conversación puede "
+"usarla."
+
+msgid "Daily"
+msgstr "Diariamente"
+
+msgid "Weekly"
+msgstr "Semanalmente"
+
+msgid "at"
+msgstr "a las"
+
+msgid "weekday"
+msgstr "día de la semana"
+
+msgid "No result yet"
+msgstr "Aún no hay resultado"
+
+msgid "Failed"
+msgstr "Falló"
+
+msgid "Queued"
+msgstr "En cola"
+
+msgid "Skipped"
+msgstr "Omitido"
+
+msgid "Timed out"
+msgstr "Caducó"
+
+msgid "Scheduled"
+msgstr "Programada"
+
+msgid "Canceled"
+msgstr "Cancelada"
+
+msgid "Use active model"
+msgstr "Usar el modelo activo"
+
+msgid "Save model"
+msgstr "Guardar modelo"
+
+msgid "Cancel schedule"
+msgstr "Cancelar tarea programada"
+
+msgid "Manage this task"
+msgstr "Administrar esta tarea"
+
+msgid "You"
+msgstr "Tú"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "%(counter)s tool action"
+msgid_plural "%(counter)s tool actions"
+msgstr[0] "%(counter)s acción de herramienta"
+msgstr[1] "%(counter)s acciones de herramienta"
+
+msgid "%(counter)s failed"
+msgid_plural "%(counter)s failed"
+msgstr[0] "%(counter)s falló"
+msgstr[1] "%(counter)s fallaron"
+
+msgid "Queued; view run"
+msgstr "En cola; ver ejecución"
+
+msgid "View result"
+msgstr "Ver resultado"
+
+msgid "Operation"
+msgstr "Operación"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Timeout"
+msgstr "Tiempo de espera"
+
+msgid "Input IDs"
+msgstr "ID de entrada"
+
+msgid "Artifact IDs"
+msgstr "ID de artefactos"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Exit code"
+msgstr "Código de salida"
+
+msgid "Agent activity"
+msgstr "Actividad del agente"
+
+msgid "Complete"
+msgstr "Completado"
+
+msgid "Worker offline"
+msgstr "Trabajador sin conexión"
+
+msgid "Completed"
+msgstr "Completado"
+
+msgid "No scheduled tasks"
+msgstr "No hay tareas programadas"
+
+msgid ""
+"When a conversation has scheduled work, its next run and latest result will "
+"appear here."
+msgstr ""
+"Cuando una conversación tenga trabajo programado, su próxima ejecución y "
+"último resultado aparecerán aquí."
+
+msgid "%(counter)s tool actions"
+msgstr "%(counter)s acciones de herramienta"
+
+msgid "Reply in progress"
+msgstr "Respuesta en progreso"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Saved memory is on"
+msgstr "Memoria guardada activada"
+
+msgid "Saved memory is off"
+msgstr "Memoria guardada desactivada"
+
+msgid "On"
+msgstr "Activada"
+
+msgid "Off"
+msgstr "Desactivada"
+
+msgid "Conversation events"
+msgstr "Eventos de la conversación"
+
+msgid "Conversation context compacted manually"
+msgstr "Contexto de la conversación compactado manualmente."
+
 #~ msgid "No se ejecutó a tiempo"
 #~ msgstr ""
 

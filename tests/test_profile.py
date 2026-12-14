@@ -4,9 +4,10 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils.html import escape
+from django.utils import timezone
 from PIL import Image
 
-from superharry.models import Conversation, Message, UserProfile
+from superharry.models import ChatSubmission, Conversation, Message, UserProfile
 
 
 class ProfileTests(TestCase):
@@ -90,11 +91,39 @@ class ProfileTests(TestCase):
     def test_spanish_chat_navigation_and_appearance_strings_use_audit_wording(self):
         UserProfile.objects.create(user=self.user, interface_language="es-419")
         conversation = Conversation.objects.create(owner=self.user, title="Preserved title")
-        Message.objects.create(
+        prompt = Message.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Preserved prompt",
+        )
+        retryable = Message.objects.create(
             conversation=conversation,
             role="assistant",
             content="Preserved model output",
             complete=False,
+            prompt_id=prompt.pk,
+            activity=[
+                {
+                    "kind": "reasoning",
+                    "label": "Reasoning",
+                    "state": "interrupted",
+                    "segments": ["Synthetic interrupted reasoning"],
+                },
+                {
+                    "kind": "tool",
+                    "label": "Synthetic tool",
+                    "state": "failed",
+                    "operation": "inspect",
+                    "outcome": "Synthetic outcome",
+                },
+            ],
+        )
+        ChatSubmission.objects.create(
+            owner=self.user,
+            reply=retryable,
+            fingerprint="synthetic-issue-268",
+            active=False,
+            cancel_requested_at=timezone.now(),
         )
 
         response = self.client.get(f"/chat/{conversation.pk}/")
@@ -115,6 +144,14 @@ class ProfileTests(TestCase):
         self.assertContains(response, "Sistema")
         self.assertContains(response, "Preserved title")
         self.assertContains(response, "Preserved model output")
+        self.assertContains(response, "Respuesta incompleta")
+        self.assertContains(response, "Reintentar respuesta")
+        self.assertContains(response, "Cancelado")
+        self.assertContains(response, "Razonamiento")
+        self.assertContains(response, "Interrumpido")
+        self.assertContains(response, "acción de herramienta")
+        self.assertContains(response, "Falló")
+        self.assertContains(response, "Actividad del intento del asistente")
 
     def test_login_starts_english_temp_selection_and_profile_precedence(self):
         browser = Client()

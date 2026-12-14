@@ -1,3 +1,4 @@
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: SuperHarry2\n"
@@ -50,8 +51,11 @@ msgstr "Correo electrónico"
 msgid "Accounts"
 msgstr "Cuentas"
 
-msgid "Find accounts you can manage. Passwords are never shown after they are set."
-msgstr "Encuentra cuentas que puedes administrar. Las contraseñas nunca se muestran después de configurarse."
+msgid ""
+"Find accounts you can manage. Passwords are never shown after they are set."
+msgstr ""
+"Encuentra cuentas que puedes administrar. Las contraseñas nunca se muestran "
+"después de configurarse."
 
 msgid "Main navigation"
 msgstr "Navegación principal"
@@ -290,8 +294,30 @@ msgstr "Contexto desconocido"
 msgid "Context capacity unknown"
 msgstr "Capacidad de contexto desconocida"
 
-msgid "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"
-msgstr "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s de capacidad"
+msgid ""
+"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+"capacity"
+msgstr ""
+"Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
+" de capacidad"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Assistant attempt activity"
+msgstr "Actividad del intento del asistente"
+
+msgid "Reasoning"
+msgstr "Razonamiento"
+
+msgid "Interrupted"
+msgstr "Interrumpido"
+
+msgid "Running"
+msgstr "En ejecución"
+
+msgid "Complete"
+msgstr "Completo"
 
 msgid "Partial result"
 msgstr "Resultado parcial"
@@ -302,8 +328,12 @@ msgstr "Vista previa del archivo"
 msgid "Close preview"
 msgstr "Cerrar vista previa"
 
-msgid "Generated files with related names are grouped. Move a file to correct a group, or separate it into a new group."
-msgstr "Los archivos generados con nombres relacionados están agrupados. Mueve un archivo para corregir un grupo o sepáralo en un grupo nuevo."
+msgid ""
+"Generated files with related names are grouped. Move a file to correct a "
+"group, or separate it into a new group."
+msgstr ""
+"Los archivos generados con nombres relacionados están agrupados. Mueve un "
+"archivo para corregir un grupo o sepáralo en un grupo nuevo."
 
 msgid "File"
 msgstr "Archivo"
@@ -392,8 +422,12 @@ msgstr "Esto elimina la memoria de tu cuenta de forma permanente."
 msgid "No saved memories yet"
 msgstr "Aún no hay memorias guardadas"
 
-msgid "Add a memory when you are ready. You choose whether a conversation can use it."
-msgstr "Agrega una memoria cuando estés listo. Tú decides si una conversación puede usarla."
+msgid ""
+"Add a memory when you are ready. You choose whether a conversation can use "
+"it."
+msgstr ""
+"Agrega una memoria cuando estés listo. Tú decides si una conversación puede "
+"usarla."
 
 msgid "Review upcoming work and its latest result."
 msgstr "Consulta las próximas tareas y su último resultado."
@@ -524,6 +558,61 @@ msgstr "Migas de pan"
 msgid "Manage this task"
 msgstr "Administrar esta tarea"
 
+msgid "You"
+msgstr "Tú"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "%(counter)s tool action"
+msgid_plural "%(counter)s tool actions"
+msgstr[0] "%(counter)s acción de herramienta"
+msgstr[1] "%(counter)s acciones de herramienta"
+
+msgid "%(counter)s failed"
+msgid_plural "%(counter)s failed"
+msgstr[0] "%(counter)s falló"
+msgstr[1] "%(counter)s fallaron"
+
+msgid "Queued; view run"
+msgstr "En cola; ver ejecución"
+
+msgid "View result"
+msgstr "Ver resultado"
+
+msgid "Operation"
+msgstr "Operación"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Timeout"
+msgstr "Tiempo de espera"
+
+msgid "Input IDs"
+msgstr "ID de entrada"
+
+msgid "Artifact IDs"
+msgstr "ID de artefactos"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Exit code"
+msgstr "Código de salida"
+
+msgid "Agent activity"
+msgstr "Actividad del agente"
+
+msgid "Complete"
+msgstr "Completado"
+
+msgid "Worker offline"
+msgstr "Trabajador sin conexión"
+
+msgid "Completed"
+msgstr "Completado"
+
 msgid "Execution details"
 msgstr "Detalles de la ejecución"
 
@@ -537,10 +626,43 @@ msgid "Details"
 msgstr "Detalles"
 
 msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
-msgstr "Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º %(run_id)s)"
+msgstr ""
+"Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º "
+"%(run_id)s)"
 
 msgid "No scheduled tasks"
 msgstr "No hay tareas programadas"
 
-msgid "When a conversation has scheduled work, its next run and latest result will appear here."
-msgstr "Cuando una conversación tenga trabajo programado, su próxima ejecución y último resultado aparecerán aquí."
+msgid ""
+"When a conversation has scheduled work, its next run and latest result will "
+"appear here."
+msgstr ""
+"Cuando una conversación tenga trabajo programado, su próxima ejecución y "
+"último resultado aparecerán aquí."
+
+msgid "%(counter)s tool actions"
+msgstr "%(counter)s acciones de herramienta"
+
+msgid "Reply in progress"
+msgstr "Respuesta en progreso"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Saved memory is on"
+msgstr "Memoria guardada activada"
+
+msgid "Saved memory is off"
+msgstr "Memoria guardada desactivada"
+
+msgid "On"
+msgstr "Activada"
+
+msgid "Off"
+msgstr "Desactivada"
+
+msgid "Conversation events"
+msgstr "Eventos de la conversación"
+
+msgid "Conversation context compacted manually"
+msgstr "Contexto de la conversación compactado manualmente."

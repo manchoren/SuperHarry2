@@ -74,7 +74,7 @@ document.querySelectorAll(".model-favorite").forEach((button) => button.addEvent
   const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "";
   const body = new FormData(); body.set("model", button.dataset.model); body.set("csrfmiddlewaretoken", token);
   const response = await fetch(button.dataset.endpoint, {method: "POST", body});
-  if (!response.ok) { if (statusMessage) statusMessage.textContent = (await response.json().catch(() => ({}))).error || "Favorite could not be updated."; return; }
+  if (!response.ok) { if (statusMessage) statusMessage.textContent = (await response.json().catch(() => ({}))).error || gettext("Favorite could not be updated."); return; }
   const result = await response.json();
   button.setAttribute("aria-pressed", String(result.favorite));
   const favoriteLabel = result.favorite
@@ -131,25 +131,25 @@ if (modelPickerSearch && conversationModel) {
 compactContext?.addEventListener("click", async () => {
   const wasEnabled = !compactContext.disabled;
   compactContext.disabled = true;
-  statusMessage.textContent = "Compacting conversation context…";
+  statusMessage.textContent = gettext("Compacting conversation context…");
   try {
     const form = new FormData();
     form.set("csrfmiddlewaretoken", document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "");
     const response = await fetch(compactContext.dataset.endpoint, {method: "POST", body: form});
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || "The conversation could not be compacted.");
+    if (!response.ok) throw new Error(result.error || gettext("The conversation could not be compacted."));
     statusMessage.textContent = result.message;
     if (result.context) updateContextControls(result.context);
     if (result.compacted) {
       const history = document.querySelector("#conversation-events") || (() => {
         const section = document.createElement("section");
         section.id = "conversation-events";
-        section.setAttribute("aria-label", "Conversation events");
+        section.setAttribute("aria-label", gettext("Conversation events"));
         document.querySelector("#composer")?.after(section);
         return section;
       })();
       const notice = document.createElement("p");
-      notice.textContent = "Conversation context compacted manually.";
+      notice.textContent = gettext("Conversation context compacted manually.");
       history.append(notice);
     }
   } catch (error) {
@@ -171,14 +171,14 @@ function applyReasoningOptions(option, requested = "none") {
   reasoningControl.closest("label")?.toggleAttribute("hidden", efforts.length === 0);
   const effort = choices.includes(requested) ? requested : "none";
   reasoningControl.value = String(Math.max(0, choices.indexOf(effort)));
-  if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? "Off" : effort[0].toUpperCase() + effort.slice(1);
+  if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? gettext("Off") : effort[0].toUpperCase() + effort.slice(1);
   return effort;
 }
 
 reasoningControl?.addEventListener("input", () => {
   const choices = reasoningControl.dataset.choices.split(",");
   const effort = choices[Number(reasoningControl.value)] || "none";
-  if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? "Off" : effort[0].toUpperCase() + effort.slice(1);
+  if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? gettext("Off") : effort[0].toUpperCase() + effort.slice(1);
 });
 
 reasoningControl?.addEventListener("change", async () => {
@@ -189,7 +189,7 @@ reasoningControl?.addEventListener("change", async () => {
   form.set("csrfmiddlewaretoken", document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "");
   const response = await fetch(reasoningControl.dataset.endpoint, {method: "POST", body: form});
   if (!response.ok) {
-    if (statusMessage) statusMessage.textContent = (await response.json().catch(() => ({}))).error || "The reasoning setting could not be saved.";
+    if (statusMessage) statusMessage.textContent = (await response.json().catch(() => ({}))).error || gettext("The reasoning setting could not be saved.");
     window.location.reload();
   }
 });
@@ -202,7 +202,7 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   const previousOption = conversationModel.querySelector(`input[value="${CSS.escape(previous || "")}"]`);
   if (!conversationModel.dataset.endpoint) {
     conversationModel.dataset.selection = selectedModel.value;
-    if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
+    if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || gettext("Model");
     updateActiveModel(selectedModel);
     applyReasoningOptions(selectedModel);
     const row = selectedModel.closest(".model-choice");
@@ -210,9 +210,9 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
     updateContextControls({context_limit: limit, context_estimate: 0, response_reservation_tokens: 0, context_used_percent: null, compact_eligible: false});
     return;
   }
-  if (!window.confirm("Changing the model can affect conversation coherence. Change it?")) {
+  if (!window.confirm(gettext("Changing the model can affect conversation coherence. Change it?"))) {
     selectedModel.checked = false; previousOption.checked = true;
-    if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || "Model";
+    if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || gettext("Model");
     applyReasoningOptions(previousOption);
     return;
   }
@@ -228,14 +228,14 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   if (!response.ok) {
     selectedModel.checked = false; previousOption.checked = true;
     previousOption.dataset.efforts = oldEfforts;
-    if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || "Model";
+    if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || gettext("Model");
     applyReasoningOptions(previousOption, previousEffort);
-    if (statusMessage) statusMessage.textContent = (await response.json()).error || "The model could not be changed.";
+    if (statusMessage) statusMessage.textContent = (await response.json()).error || gettext("The model could not be changed.");
     return;
   }
   const result = await response.json().catch(() => ({}));
   conversationModel.dataset.selection = selectedModel.value;
-  if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || "Model";
+  if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || gettext("Model");
   updateActiveModel(selectedModel);
   if (result.context) updateContextControls(result.context);
   if (reasoningControl) {
@@ -249,12 +249,12 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   const events = document.querySelector("#conversation-events") || (() => {
     const section = document.createElement("section");
     section.id = "conversation-events";
-    section.setAttribute("aria-label", "Conversation events");
+    section.setAttribute("aria-label", gettext("Conversation events"));
     document.querySelector("#composer")?.after(section);
     return section;
   })();
   const event = document.createElement("p");
-  event.textContent = `Model changed to ${selectedModel.parentElement.textContent.trim()}.`;
+  event.textContent = interpolate(gettext("Model changed to %(model)s."), {model: selectedModel.parentElement.textContent.trim()});
   events.append(event);
 });
 function insertSkillMenuMention() {
@@ -432,7 +432,7 @@ function appendMessage(role, text, state = null) {
   const label = document.createElement("strong");
   label.className = "sh-message-label";
   const content = document.createElement("p");
-  label.textContent = role;
+  label.textContent = role === "You" ? gettext("You") : role === "Assistant" ? gettext("Assistant") : role;
   content.textContent = text;
   header.append(label);
   if (role === "You") {
@@ -451,7 +451,7 @@ function ensureAssistantActivity(output) {
   if (!activity) {
     activity = document.createElement("div");
     activity.className = "assistant-activity sh-assistant-activity";
-    activity.setAttribute("aria-label", "Assistant attempt activity");
+    activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
     article.insertBefore(activity, output);
   }
   return activity;
@@ -538,8 +538,15 @@ function renderLiveActivity(activity, rows) {
       if (existing >= 0 && row.state !== "running") toolActionRows[existing] = row;
       else if (!toolActionRows.some(item => item === row)) toolActionRows.push(row);
       toolActions.replaceChildren();
-      toolDetails.querySelector("summary .assistant-activity-count").textContent =
-        `${toolActionRows.length} tool action${toolActionRows.length === 1 ? "" : "s"}${toolActionRows.filter(item => item.state === "failed").length ? ` · ${toolActionRows.filter(item => item.state === "failed").length} failed` : ""}`;
+      const toolCount = toolActionRows.length;
+      const failedCount = toolActionRows.filter(item => item.state === "failed").length;
+      const toolLabel = ngettext("%(count)s tool action", "%(count)s tool actions", toolCount);
+      let summaryText = interpolate(toolLabel, {count: toolCount});
+      if (failedCount) {
+        const failedLabel = ngettext("%(count)s failed", "%(count)s failed", failedCount);
+        summaryText += ` · ${interpolate(failedLabel, {count: failedCount})}`;
+      }
+      toolDetails.querySelector("summary .assistant-activity-count").textContent = summaryText;
       for (const action of toolActionRows) {
         const item = document.createElement("li");
         item.className = "assistant-activity-action";
@@ -553,10 +560,18 @@ function renderLiveActivity(activity, rows) {
         if (action.url) {
           const link = document.createElement("a");
           link.href = action.url;
-          link.textContent = action.state === "queued" ? "Queued; view run" : "View result";
+          link.textContent = action.state === "queued" ? gettext("Queued; view run") : gettext("View result");
           state.append(link);
         } else {
-          state.textContent = action.state === "interrupted" ? "Interrupted" : action.state[0].toUpperCase() + action.state.slice(1);
+          state.textContent = action.state === "interrupted"
+            ? gettext("Interrupted")
+            : action.state === "failed"
+              ? gettext("Failed")
+              : action.state === "running"
+                ? gettext("Running")
+                : action.state === "complete"
+                  ? gettext("Complete")
+                  : action.state;
         }
         state.dataset.state = action.state;
         heading.append(label, state);
@@ -573,18 +588,18 @@ function renderLiveActivity(activity, rows) {
             row.append(term, description);
             details.append(row);
           };
-          if (action.operation) appendDetail("Operation", action.operation);
+          if (action.operation) appendDetail(gettext("Operation"), action.operation);
           if (action.parameters && typeof action.parameters === "object") {
             for (const [name, value] of Object.entries(action.parameters)) {
-              if (name === "command") appendDetail("Command", value);
-              else if (name === "timeout") appendDetail("Timeout", value);
-              else if (name === "input_ids") appendDetail("Input IDs", value);
-              else if (name === "artifact_ids") appendDetail("Artifact IDs", value);
+              if (name === "command") appendDetail(gettext("Command"), value);
+              else if (name === "timeout") appendDetail(gettext("Timeout"), value);
+              else if (name === "input_ids") appendDetail(gettext("Input IDs"), value);
+              else if (name === "artifact_ids") appendDetail(gettext("Artifact IDs"), value);
               else appendDetail(name.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()), value);
             }
           }
-          if (action.outcome) appendDetail("Outcome", action.outcome);
-          if (action.exit_code != null) appendDetail("Exit code", action.exit_code);
+          if (action.outcome) appendDetail(gettext("Outcome"), action.outcome);
+          if (action.exit_code != null) appendDetail(gettext("Exit code"), action.exit_code);
           item.append(details);
         }
         toolActions.append(item);
@@ -603,7 +618,7 @@ function renderLiveActivity(activity, rows) {
         const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
         use.setAttribute("href", "/static/superharry/components-icons.svg#icon-audit");
         icon.append(use);
-        summary.append(icon, document.createTextNode("Agent activity"));
+        summary.append(icon, document.createTextNode(gettext("Agent activity")));
         noticeDetails.append(summary);
         noticeActions = document.createElement("ul");
         noticeDetails.append(noticeActions);
@@ -634,10 +649,10 @@ function renderLiveActivity(activity, rows) {
       use.setAttribute("href", "/static/superharry/vendor/fontawesome-icons.svg#brain");
       icon.append(use);
       const label = document.createElement("span");
-      label.textContent = "Reasoning";
+      label.textContent = gettext("Reasoning");
       const state = document.createElement("span");
       state.className = "sh-reasoning-duration";
-      state.textContent = row.duration_ms != null ? `${row.duration_ms} ms` : (row.state === "interrupted" ? "Interrupted" : "Running");
+      state.textContent = row.duration_ms != null ? `${row.duration_ms} ms` : (row.state === "interrupted" ? gettext("Interrupted") : gettext("Running"));
       summary.append(icon, label, state);
       const content = document.createElement("p");
       content.textContent = (row.segments || []).join("");
@@ -660,7 +675,7 @@ async function readReply(body, output) {
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) throw new Error("The model reply was interrupted.");
+      if (done) throw new Error(gettext("The model reply was interrupted."));
       const lines = (pending + value).split("\n");
       pending = lines.pop();
       for (const line of lines) {
@@ -713,7 +728,7 @@ async function readReply(body, output) {
               notice.append(document.createTextNode(" "));
               const link = document.createElement("a");
               link.href = failure.result_url;
-              link.textContent = "View recorded result";
+              link.textContent = gettext("View recorded result");
               notice.append(link);
             }
             article.insertBefore(notice, output);
@@ -758,7 +773,7 @@ function markAttemptCancelled(article) {
   const marker = document.createElement("span");
   marker.className = "sh-attempt-cancelled";
   marker.setAttribute("role", "status");
-  marker.setAttribute("aria-label", "Cancelled");
+  marker.setAttribute("aria-label", gettext("Cancelled"));
   const icon = document.createElement("svg");
   icon.className = "sh-icon";
   icon.setAttribute("aria-hidden", "true");
@@ -766,7 +781,7 @@ function markAttemptCancelled(article) {
   use.setAttribute("href", "/static/superharry/components-icons.svg#icon-x");
   icon.append(use);
   const label = document.createElement("span");
-  label.textContent = "Cancelled";
+  label.textContent = gettext("Cancelled");
   marker.append(icon, label);
   article.querySelector(".message-header")?.append(marker);
 }
@@ -777,7 +792,7 @@ function restoreComposerSend() {
   if (!button) return;
   button.type = "submit";
   button.classList.remove("sh-cancel-attempt");
-  button.textContent = "Send";
+  button.textContent = gettext("Send");
   button.disabled = false;
   delete button.dataset.cancelUrl;
   if (composerCancellationPoll) window.clearInterval(composerCancellationPoll);
@@ -797,10 +812,10 @@ function startComposerCancellationPolling(button, cancelUrl) {
         if (data.status === "cancelled") {
           const articles = document.querySelectorAll("#messages article");
           markAttemptCancelled(articles[articles.length - 1]);
-          statusMessage.textContent = "Assistant attempt cancelled.";
+          statusMessage.textContent = gettext("Assistant attempt cancelled.");
           restoreComposerSend();
         } else if (data.status === "complete") {
-          statusMessage.textContent = "Assistant attempt complete.";
+          statusMessage.textContent = gettext("Assistant attempt complete.");
           restoreComposerSend();
         } else if (data.status === "failed") {
           restoreComposerSend();
@@ -815,7 +830,7 @@ function startComposerCancellationPolling(button, cancelUrl) {
 async function requestComposerCancel(button) {
   const cancelUrl = button.dataset.cancelUrl;
   if (!cancelUrl) return;
-  button.textContent = "Cancelling…";
+  button.textContent = gettext("Cancelling…");
   button.disabled = false;
   const token = composer.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
   try {
@@ -829,9 +844,9 @@ async function requestComposerCancel(button) {
       if (data.status === "cancelled") {
         const articles = document.querySelectorAll("#messages article");
         markAttemptCancelled(articles[articles.length - 1]);
-        statusMessage.textContent = "Assistant attempt cancelled.";
+        statusMessage.textContent = gettext("Assistant attempt cancelled.");
       } else {
-        statusMessage.textContent = "Assistant attempt complete.";
+        statusMessage.textContent = gettext("Assistant attempt complete.");
       }
       restoreComposerSend();
       return;
@@ -847,7 +862,7 @@ function switchComposerToCancel(button, submissionKey) {
   if (!button || !submissionKey) return;
   button.type = "button";
   button.classList.add("sh-cancel-attempt");
-  button.textContent = "Cancel";
+  button.textContent = gettext("Cancel");
   button.disabled = false;
   button.dataset.cancelUrl = `/chat/submissions/${submissionKey}/cancel/`;
   button.onclick = () => requestComposerCancel(button);
@@ -857,7 +872,7 @@ if (composer) {
   const initialCancelButton = composer.querySelector(".sh-cancel-attempt");
   if (initialCancelButton) {
     initialCancelButton.onclick = () => requestComposerCancel(initialCancelButton);
-    if (initialCancelButton.textContent.trim() === "Cancelling…") {
+    if (initialCancelButton.textContent.trim() === gettext("Cancelling…")) {
       startComposerCancellationPolling(initialCancelButton, initialCancelButton.dataset.cancelUrl);
     }
   }
@@ -1072,9 +1087,9 @@ function continueWithFirstConversation(location, title) {
       const state = document.createElement("p");
       state.className = "conversation-memory-state";
       state.setAttribute("role", "status");
-      state.setAttribute("aria-label", `Saved memory is ${enabled ? "on" : "off"}`);
-      state.setAttribute("title", `Saved memory is ${enabled ? "on" : "off"}`);
-      state.innerHTML = `Saved memory <strong>${enabled ? "On" : "Off"}</strong>`;
+      state.setAttribute("aria-label", interpolate(gettext("Saved memory is %(state)s"), {state: enabled ? gettext("on") : gettext("off")}));
+      state.setAttribute("title", interpolate(gettext("Saved memory is %(state)s"), {state: enabled ? gettext("on") : gettext("off")}));
+      state.innerHTML = `${gettext("Saved memory")} <strong>${enabled ? gettext("On") : gettext("Off")}</strong>`;
       memoryWrap.replaceWith(state);
     }
   }
@@ -1086,7 +1101,7 @@ function markRejectedOptimisticMessage(message) {
   if (message.querySelector(".message-send-state")) return;
   const failed = document.createElement("small");
   failed.className = "message-send-state";
-  failed.textContent = "Send failed — text kept in the composer; edit and resend.";
+  failed.textContent = gettext("Send failed — text kept in the composer; edit and resend.");
   message.append(failed);
 }
 
@@ -1157,7 +1172,7 @@ async function submitChat(event) {
       markRejectedOptimisticMessage(optimisticUser);
       const error = await response.json().catch(() => ({}));
       const diagnostic = error.diagnostic_id ? ` Diagnostic ID: ${error.diagnostic_id}.` : "";
-      throw new Error((error.error || "Your message could not be sent.") + diagnostic);
+      throw new Error((error.error || gettext("Your message could not be sent.")) + diagnostic);
     }
     if (sendingMessage && optimisticUser) optimisticUser.dataset.state = "accepted";
     const conversationId = response.headers.get("X-Conversation-Id");
@@ -1187,7 +1202,7 @@ async function submitChat(event) {
       return;
     }
     if (!response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
-      throw new Error("Sign in again to continue.");
+      throw new Error(gettext("Sign in again to continue."));
     }
     if (sendingMessage) {
       if (optimisticUser) optimisticUser.dataset.state = "accepted";
@@ -1226,7 +1241,7 @@ async function submitChat(event) {
     if (sendingMessage && error.name === "AbortError") {
       const articles = document.querySelectorAll("#messages article");
       markAttemptCancelled(articles[articles.length - 1]);
-      statusMessage.textContent = "Assistant attempt cancelled.";
+      statusMessage.textContent = gettext("Assistant attempt cancelled.");
       restoreComposerSend();
       endActiveChatStream();
       return;
@@ -1303,7 +1318,11 @@ if (conversationNav) {
         const row = ensureConversationSidebarRow(item);
         if (row && list) list.prepend(row);
         const label = conversationNav.querySelector(`[data-conversation-id="${item.id}"]`);
-        if (label) label.textContent = item.state === "thinking" ? "◌ Thinking…" : item.state === "unread" ? "● New response" : `✓ ${relative(item.last_opened)}`;
+        if (label) label.textContent = item.state === "thinking"
+          ? `◌ ${gettext("Thinking…")}`
+          : item.state === "unread"
+            ? `● ${gettext("New response")}`
+            : `✓ ${relative(item.last_opened)}`;
       });
     } catch { /* Retry on the next poll. */ }
     finally { busy = false; }
@@ -1324,14 +1343,14 @@ function setupSkillArtifacts(container) {
       status.className = "skill-run-status";
       status.dataset.state = value.status || "queued";
       const statusLabels = {
-        queued: "Queued",
-        offline: "Worker offline",
-        running: "Running",
-        complete: "Completed",
-        failed: "Failed",
-        timeout: "Timed out",
+        queued: gettext("Queued"),
+        offline: gettext("Worker offline"),
+        running: gettext("Running"),
+        complete: gettext("Completed"),
+        failed: gettext("Failed"),
+        timeout: gettext("Timed out"),
       };
-      status.textContent = statusLabels[value.status] || "Queued";
+      status.textContent =       statusLabels[value.status] || gettext("Queued");
       container.append(status);
       if (value.artifacts.length) {
         window.dispatchEvent(new CustomEvent("conversation-result-published", {
@@ -1347,11 +1366,11 @@ function setupSkillArtifacts(container) {
         }
         const link = document.createElement("a");
         link.href = artifact.url;
-        link.textContent = `Download ${artifact.name}`;
+        link.textContent = interpolate(gettext("Download %(name)s"), {name: artifact.name});
         row.append(link);
         const preview = document.createElement("button");
         preview.type = "button";
-        preview.textContent = "Preview";
+        preview.textContent = gettext("Preview");
         preview.addEventListener("click", async () => {
           if (!window.previewChatFile) await import("./file-preview.js");
           window.previewChatFile(artifact.name, artifact.url);
@@ -1368,10 +1387,10 @@ function setupSkillArtifacts(container) {
         notice.setAttribute("aria-live", "polite");
         const label = document.createElement("strong");
         label.textContent = value.uncertain
-          ? `Skill outcome uncertain: ${value.skill_name}`
+          ? interpolate(gettext("Skill outcome uncertain: %(skill)s"), {skill: value.skill_name})
           : value.status === "timeout"
-            ? `Skill timed out: ${value.skill_name}`
-            : `Skill failed: ${value.skill_name}`;
+            ? interpolate(gettext("Skill timed out: %(skill)s"), {skill: value.skill_name})
+            : interpolate(gettext("Skill failed: %(skill)s"), {skill: value.skill_name});
         notice.append(label);
         const reason = value.message || value.reason;
         if (reason) {
@@ -1381,7 +1400,7 @@ function setupSkillArtifacts(container) {
           notice.append(document.createTextNode(" "));
           const link = document.createElement("a");
           link.href = value.result_url;
-          link.textContent = "View recorded result";
+          link.textContent = gettext("View recorded result");
           notice.append(link);
         }
         if (value.uncertain && value.retry_url) {
@@ -1400,14 +1419,14 @@ function setupSkillArtifacts(container) {
           const button = document.createElement("button");
           button.type = "submit";
           button.className = "sh-button sh-button-secondary";
-          button.textContent = "Retry";
+          button.textContent = gettext("Retry");
           retryForm.append(button);
           notice.append(document.createTextNode(" "), retryForm);
         }
         container.before(notice);
       }
       if (value.pending) window.setTimeout(refresh, 3000);
-      else if (value.status !== "complete" && value.artifacts.length) container.append(document.createTextNode("Execution failed or timed out; these files are partial."));
+      else if (value.status !== "complete" && value.artifacts.length) container.append(document.createTextNode(gettext("Execution failed or timed out; these files are partial.")));
     } catch {
       window.setTimeout(refresh, 5000);
     }
@@ -1457,11 +1476,11 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
     const status = document.querySelector("#source-upload-status");
     const input = form.querySelector("#source-upload");
     if (!input?.files.length) {
-      status.textContent = "Choose at least one file.";
+      status.textContent = gettext("Choose at least one file.");
       return;
     }
     const data = new FormData(form);
-    status.textContent = "Adding files…";
+    status.textContent = gettext("Adding files…");
     try {
       const response = await fetch(form.action, {
         method: "POST",
@@ -1470,7 +1489,7 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
       });
       const payload = await response.json();
       if (!response.ok) {
-        status.textContent = payload.error || "The upload was rejected.";
+        status.textContent = payload.error || gettext("The upload was rejected.");
         input.value = "";
         return;
       }
@@ -1496,7 +1515,7 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
           const download = document.createElement("a");
           download.className = "sh-button sh-button-secondary";
           download.href = `/inputs/${source.id}/download/`;
-          download.textContent = "Download";
+          download.textContent = gettext("Download");
           actions.append(download);
           row.append(name, actions);
           list?.append(row);
@@ -1519,7 +1538,7 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
         const download = document.createElement("a");
         download.className = "sh-button sh-button-secondary";
         download.href = `/inputs/${source.id}/download/`;
-        download.textContent = "Download";
+        download.textContent = gettext("Download");
         actions.append(download);
         row.append(name, actions);
         list.append(row);
@@ -1548,7 +1567,7 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
       row.append(name);
       if (artifact.partial) {
         const partial = document.createElement("small");
-        partial.textContent = "Partial result";
+        partial.textContent = gettext("Partial result");
         row.append(partial);
       }
       const actions = document.createElement("div");
@@ -1559,13 +1578,13 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
         preview.className = "sh-button sh-button-quiet preview-file";
         preview.dataset.url = artifact.url;
         preview.dataset.name = artifact.name;
-        preview.textContent = "Preview";
+        preview.textContent = gettext("Preview");
         actions.append(preview);
       }
       const download = document.createElement("a");
       download.className = "sh-button sh-button-secondary";
       download.href = artifact.url;
-      download.textContent = "Download";
+      download.textContent = gettext("Download");
       actions.append(download);
       row.append(actions);
       if (!existing) list.append(row);
