@@ -99,6 +99,64 @@ with tempfile.TemporaryDirectory(prefix="superharry-settings-locale-") as direct
                 page.get_by_role("button", name="Remove image").click()
                 page.get_by_text("Profile image removed.", exact=True).wait_for()
                 assert page.get_by_role("button", name="Remove image").count() == 0
+                page.locator("#id_old_password").fill("wrong-password")
+                page.locator("#id_new_password1").fill("new-synthetic-password-68")
+                page.locator("#id_new_password2").fill("new-synthetic-password-68")
+                page.get_by_role("button", name="Change password").click()
+                assert page.get_by_role("alert").is_visible()
+                page.locator("#id_old_password").fill("synthetic-password-32")
+                page.locator("#id_new_password1").fill("new-synthetic-password-68")
+                page.locator("#id_new_password2").fill("new-synthetic-password-68")
+                page.get_by_role("button", name="Change password").click()
+                page.get_by_text("Password updated.", exact=True).wait_for()
+
+                page.get_by_role("tab", name="Workspaces").click()
+                page.get_by_label("Conversation byte limit").fill("-1")
+                page.locator("[data-workspace-quota-form]").evaluate(
+                    "(form) => form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))"
+                )
+                page.locator("[data-workspace-quota-feedback]").wait_for()
+                assert page.locator("[data-workspace-quota-feedback]").is_visible()
+                page.get_by_label("Conversation byte limit").fill("1048576")
+                page.get_by_label("Conversation file limit").fill("100")
+                page.get_by_label("Account byte limit").fill("10485760")
+                page.get_by_label("Account file limit").fill("1000")
+                page.get_by_role("button", name="Save workspace limits").click()
+                page.get_by_text("Workspace limits updated.", exact=True).wait_for()
+                page.get_by_role("tab", name="Profile").click()
+
+                page.get_by_role("tab", name="Models").click()
+                english_search = page.get_by_label("Search models")
+                english_search.fill("missing")
+                assert page.get_by_text("No models found.", exact=True).is_visible()
+                page.get_by_role("button", name="Clear search").click()
+                english_filter = page.locator("#model-settings-filter")
+                english_filter.select_option("available")
+                assert page.locator("[data-model='alpha/model']").is_visible()
+                english_filter.select_option("disabled")
+                assert page.locator("[data-model='alpha/model']").is_hidden()
+                english_filter.select_option("all")
+                page.get_by_role("checkbox", name="Select alpha/model").check()
+                page.get_by_role("checkbox", name="Select beta/model").check()
+                english_dialog = []
+                page.once(
+                    "dialog",
+                    lambda dialog: (
+                        english_dialog.append(dialog.message),
+                        dialog.accept(),
+                    )[-1],
+                )
+                page.get_by_role("button", name="Disable selected", exact=True).click()
+                assert english_dialog == [
+                    "Disable 2 selected models? Their saved favorites will be removed."
+                ]
+                page.get_by_text("Disabled 2 models. Removed 0 favorites.", exact=True).wait_for()
+                english_filter.select_option("disabled")
+                page.get_by_role("checkbox", name="Select visible models").check()
+                page.get_by_role("button", name="Enable selected", exact=True).click()
+                page.get_by_text("Enabled 2 models.", exact=True).wait_for()
+                english_filter.select_option("all")
+                page.get_by_role("tab", name="Profile").click()
 
                 page.screenshot(
                     path=str(Path(__file__).resolve().parents[1] / "docs" / "issue-269-settings-en.png"),
@@ -133,6 +191,11 @@ with tempfile.TemporaryDirectory(prefix="superharry-settings-locale-") as direct
                 page.locator("#id_new_password2").fill("new-synthetic-password-68")
                 page.get_by_role("button", name="Cambiar contraseña").click()
                 assert page.get_by_role("alert").is_visible()
+                page.locator("#id_old_password").fill("new-synthetic-password-68")
+                page.locator("#id_new_password1").fill("Fresh-Spanish-932-Zulu!")
+                page.locator("#id_new_password2").fill("Fresh-Spanish-932-Zulu!")
+                page.get_by_role("button", name="Cambiar contraseña").click()
+                page.get_by_text("Contraseña actualizada.", exact=True).wait_for()
 
                 page.get_by_role("tab", name="Agente").click()
                 assert page.get_by_label("SOUL.md actual del repositorio (solo lectura)").is_visible()
@@ -140,6 +203,18 @@ with tempfile.TemporaryDirectory(prefix="superharry-settings-locale-") as direct
                 page.get_by_role("tab", name="Espacios de trabajo").click()
                 assert page.get_by_role("heading", name="Espacios de trabajo").is_visible()
                 assert page.get_by_role("button", name="Guardar límites del espacio de trabajo").is_visible()
+                page.get_by_label("Conversation byte limit").fill("-1")
+                page.locator("[data-workspace-quota-form]").evaluate(
+                    "(form) => form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))"
+                )
+                page.locator("[data-workspace-quota-feedback]").wait_for()
+                assert page.locator("[data-workspace-quota-feedback]").is_visible()
+                page.get_by_label("Conversation byte limit").fill("1048576")
+                page.get_by_label("Conversation file limit").fill("100")
+                page.get_by_label("Account byte limit").fill("10485760")
+                page.get_by_label("Account file limit").fill("1000")
+                page.get_by_role("button", name="Guardar límites del espacio de trabajo").click()
+                page.get_by_text("Límites del espacio de trabajo actualizados.", exact=True).wait_for()
 
                 page.get_by_role("tab", name="Modelos").click()
                 assert page.get_by_label("Buscar modelos").is_visible()
@@ -157,6 +232,9 @@ with tempfile.TemporaryDirectory(prefix="superharry-settings-locale-") as direct
                 assert page.locator("[data-model='alpha/model']").is_hidden()
                 assert page.locator("[data-model='beta/model']").is_hidden()
                 availability_filter.select_option("all")
+                page.get_by_role("checkbox", name="Seleccionar alpha/model").check()
+                assert page.get_by_text("1 seleccionado").is_visible()
+                page.get_by_role("checkbox", name="Seleccionar alpha/model").uncheck()
 
                 page.get_by_role("checkbox", name="Seleccionar alpha/model").check()
                 page.get_by_role("checkbox", name="Seleccionar beta/model").check()
@@ -186,6 +264,16 @@ with tempfile.TemporaryDirectory(prefix="superharry-settings-locale-") as direct
                 page.get_by_text("Se habilitaron 2 modelos.", exact=True).wait_for()
                 assert page.get_by_text("0 seleccionados").is_visible()
                 availability_filter.select_option("all")
+                catalog.pop("beta/model")
+                page.get_by_role("checkbox", name="Seleccionar beta/model").check()
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Deshabilitar seleccionados", exact=True).click()
+                page.get_by_text(
+                    "Un modelo seleccionado ya no está en el catálogo de la puerta de enlace. Actualiza la lista y vuelve a intentarlo.",
+                    exact=True,
+                ).wait_for()
+                assert page.get_by_text("1 seleccionado").is_visible()
+                catalog["beta/model"] = {"name": "Beta"}
 
                 page.screenshot(
                     path=str(Path(__file__).resolve().parents[1] / "docs" / "issue-269-settings-es419.png"),

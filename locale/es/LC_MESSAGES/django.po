@@ -278,90 +278,114 @@ msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
 msgid "Profile image"
-msgstr ""
+msgstr "Imagen de perfil"
 
 msgid "Update image"
-msgstr ""
+msgstr "Actualizar imagen"
 
 msgid "Remove image"
-msgstr ""
+msgstr "Quitar imagen"
 
 msgid "Cancel selection"
-msgstr ""
+msgstr "Cancelar selección"
 
 msgid "Choose a PNG or JPEG image. Maximum file size: %(size)s."
-msgstr ""
+msgstr "Elige una imagen PNG o JPEG. Tamaño máximo del archivo: %(size)s."
 
 msgid "Password"
-msgstr ""
+msgstr "Contraseña"
 
 msgid "Show passwords"
-msgstr ""
+msgstr "Mostrar contraseñas"
 
 msgid "Change password"
-msgstr ""
+msgstr "Cambiar contraseña"
 
 msgid ""
 "SOUL.md contains general agent guidance. Application permissions and "
 "safeguards are enforced separately."
-msgstr ""
+msgstr "SOUL.md contiene orientación general del agente. Los permisos y las protecciones de la aplicación se aplican por separado."
 
 msgid "Current repository-managed SOUL.md (read only)"
-msgstr ""
+msgstr "SOUL.md actual del repositorio (solo lectura)"
 
 msgid "Save workspace limits"
-msgstr ""
+msgstr "Guardar límites del espacio de trabajo"
 
 msgid "Name or model ID"
-msgstr ""
+msgstr "Nombre o ID del modelo"
 
 msgid "All"
-msgstr ""
+msgstr "Todos"
 
 msgid "Available"
-msgstr ""
+msgstr "Disponible"
 
 msgid "Disabled"
-msgstr ""
+msgstr "Deshabilitado"
 
 msgid "Select visible models"
-msgstr ""
+msgstr "Seleccionar modelos visibles"
 
 msgid "Enable selected"
-msgstr ""
+msgstr "Habilitar seleccionados"
 
 msgid "Disable selected"
-msgstr ""
+msgstr "Deshabilitar seleccionados"
 
 msgid "No models found."
-msgstr ""
+msgstr "No se encontraron modelos."
 
 msgid "Clear search"
-msgstr ""
+msgstr "Limpiar búsqueda"
 
 msgid "Save availability"
-msgstr ""
+msgstr "Guardar disponibilidad"
 
 msgid "Enabled %(count)d model."
-msgstr ""
+msgstr "Se habilitó %(count)d modelo."
 
 msgid "Enabled %(count)d models."
-msgstr ""
+msgstr "Se habilitaron %(count)d modelos."
 
 msgid "Disabled %(count)d model."
-msgstr ""
+msgstr "Se deshabilitó %(count)d modelo."
 
 msgid "Disabled %(count)d models."
-msgstr ""
+msgstr "Se deshabilitaron %(count)d modelos."
 
 msgid "Removed %(count)d favorite."
-msgstr ""
+msgstr "Se quitó %(count)d favorito."
 
 msgid "Removed %(count)d favorites."
-msgstr ""
+msgstr "Se quitaron %(count)d favoritos."
+
+msgid "Workspace limits updated."
+msgstr "Límites del espacio de trabajo actualizados."
+
+msgid "Enter valid positive workspace limits."
+msgstr "Ingresa límites válidos y positivos para el espacio de trabajo."
+
+msgid "A selected model is no longer in the gateway catalog. Refresh the list and try again."
+msgstr "Un modelo seleccionado ya no está en el catálogo de la puerta de enlace. Actualiza la lista y vuelve a intentarlo."
+
+msgid "Model available. %(model_id)s can be selected in chat."
+msgstr "Modelo disponible. %(model_id)s se puede seleccionar en el chat."
+
+msgid "Model disabled. Removed %(count)d favorites."
+msgstr "Modelo deshabilitado. Se quitaron %(count)d favoritos."
+
+msgid "Model disabled. Removed %(count)d favorite."
+msgstr "Modelo deshabilitado. Se quitó %(count)d favorito."
+
+msgid "%(model_id)s added to favorites."
+msgstr "%(model_id)s agregado a favoritos."
+
+msgid "%(model_id)s removed from favorites."
+msgstr "%(model_id)s quitado de favoritos."
 
 msgid "Select %(model_id)s"
-msgstr ""
+msgstr "Seleccionar %(model_id)s"
 
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"

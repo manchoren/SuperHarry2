@@ -43,41 +43,41 @@ msgid "Preview is unavailable for this file."
 msgstr "La vista previa no está disponible para este archivo."
 
 msgid "Workspace limits could not be updated."
-msgstr ""
+msgstr "No se pudieron actualizar los límites del espacio de trabajo."
 
 msgid "Enabled 0 models."
-msgstr ""
+msgstr "Se habilitaron 0 modelos."
 
 msgid "Disabled 0 models. Removed 0 favorites."
-msgstr ""
+msgstr "Se deshabilitaron 0 modelos. Se quitaron 0 favoritos."
 
 msgid "The selected models could not be updated."
-msgstr ""
+msgstr "No se pudieron actualizar los modelos seleccionados."
 
 msgid "Add %(model_id)s to favorites"
-msgstr ""
+msgstr "Agregar %(model_id)s a favoritos"
 
 msgid "Remove %(model_id)s from favorites"
-msgstr ""
+msgstr "Quitar %(model_id)s de favoritos"
 
 msgid "The model could not be updated."
-msgstr ""
+msgstr "No se pudo actualizar el modelo."
 
 msgid "%(count)d selected"
-msgstr ""
+msgstr "%(count)d seleccionados"
 
 msgid "0 selected"
-msgstr ""
+msgstr "0 seleccionados"
 
 msgid "1 selected"
-msgstr ""
+msgstr "1 seleccionado"
 
 msgid "Disable %(count)d selected model? Its saved favorites will be removed."
-msgstr ""
+msgstr "¿Deshabilitar %(count)d modelo seleccionado? Se quitarán sus favoritos guardados."
 
 msgid ""
 "Disable %(count)d selected models? Their saved favorites will be removed."
-msgstr ""
+msgstr "¿Deshabilitar %(count)d modelos seleccionados? Se quitarán sus favoritos guardados."
 
 #~ msgid "Interface language: English"
 #~ msgstr "Idioma de la interfaz: English"
