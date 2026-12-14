@@ -42,70 +42,94 @@ msgstr "La vista previa no está disponible para este archivo."
 msgid "Preview is unavailable for this file."
 msgstr "La vista previa no está disponible para este archivo."
 
-msgid "Interface language: English"
-msgstr "Idioma de la interfaz: English"
-
-msgid "Interface language: Español (Latinoamérica)"
-msgstr "Idioma de la interfaz: Español (Latinoamérica)"
-
-msgid "Active model: %(route)s"
-msgstr "Modelo activo: %(route)s"
-
-msgid ""
-"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
-"capacity"
+msgid "Workspace limits could not be updated."
 msgstr ""
-"Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
-" de capacidad"
 
-msgid "Context capacity unknown"
-msgstr "Capacidad de contexto desconocida"
+msgid "Enabled 0 models."
+msgstr ""
 
-msgid "Context unknown"
-msgstr "Contexto desconocido"
+msgid "Disabled 0 models. Removed 0 favorites."
+msgstr ""
 
-msgid "Add %(model)s to favorites"
-msgstr "Agregar %(model)s a favoritos"
+msgid "The selected models could not be updated."
+msgstr ""
 
-msgid "Remove %(model)s from favorites"
-msgstr "Quitar %(model)s de favoritos"
+msgid "Add %(model_id)s to favorites"
+msgstr ""
 
-msgid "Delete conversation: %(title)s"
-msgstr "Eliminar conversación: %(title)s"
+msgid "Remove %(model_id)s from favorites"
+msgstr ""
 
-msgid "Delete conversation"
-msgstr "Eliminar conversación"
+msgid "The model could not be updated."
+msgstr ""
 
-msgid "Permanently delete this conversation?"
-msgstr "¿Eliminar permanentemente esta conversación?"
+msgid "%(count)d selected"
+msgstr ""
 
-msgid "Seen"
-msgstr "Visto"
+#~ msgid "Interface language: English"
+#~ msgstr "Idioma de la interfaz: English"
 
-msgid "Seen just now"
-msgstr "Visto justo ahora"
+#~ msgid "Interface language: Español (Latinoamérica)"
+#~ msgstr "Idioma de la interfaz: Español (Latinoamérica)"
 
-msgid "Seen %(count)s y ago"
-msgid_plural "Seen %(count)s y ago"
-msgstr[0] "Visto hace %(count)s año"
-msgstr[1] "Visto hace %(count)s años"
+#~ msgid "Active model: %(route)s"
+#~ msgstr "Modelo activo: %(route)s"
 
-msgid "Seen %(count)s wk ago"
-msgid_plural "Seen %(count)s wk ago"
-msgstr[0] "Visto hace %(count)s semana"
-msgstr[1] "Visto hace %(count)s semanas"
+#~ msgid ""
+#~ "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+#~ "capacity"
+#~ msgstr ""
+#~ "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
+#~ " de capacidad"
 
-msgid "Seen %(count)s d ago"
-msgid_plural "Seen %(count)s d ago"
-msgstr[0] "Visto hace %(count)s día"
-msgstr[1] "Visto hace %(count)s días"
+#~ msgid "Context capacity unknown"
+#~ msgstr "Capacidad de contexto desconocida"
 
-msgid "Seen %(count)s h ago"
-msgid_plural "Seen %(count)s h ago"
-msgstr[0] "Visto hace %(count)s hora"
-msgstr[1] "Visto hace %(count)s horas"
+#~ msgid "Context unknown"
+#~ msgstr "Contexto desconocido"
 
-msgid "Seen %(count)s min ago"
-msgid_plural "Seen %(count)s min ago"
-msgstr[0] "Visto hace %(count)s minuto"
-msgstr[1] "Visto hace %(count)s minutos"
+#~ msgid "Add %(model)s to favorites"
+#~ msgstr "Agregar %(model)s a favoritos"
+
+#~ msgid "Remove %(model)s from favorites"
+#~ msgstr "Quitar %(model)s de favoritos"
+
+#~ msgid "Delete conversation: %(title)s"
+#~ msgstr "Eliminar conversación: %(title)s"
+
+#~ msgid "Delete conversation"
+#~ msgstr "Eliminar conversación"
+
+#~ msgid "Permanently delete this conversation?"
+#~ msgstr "¿Eliminar permanentemente esta conversación?"
+
+#~ msgid "Seen"
+#~ msgstr "Visto"
+
+#~ msgid "Seen just now"
+#~ msgstr "Visto justo ahora"
+
+#~ msgid "Seen %(count)s y ago"
+#~ msgid_plural "Seen %(count)s y ago"
+#~ msgstr[0] "Visto hace %(count)s año"
+#~ msgstr[1] "Visto hace %(count)s años"
+
+#~ msgid "Seen %(count)s wk ago"
+#~ msgid_plural "Seen %(count)s wk ago"
+#~ msgstr[0] "Visto hace %(count)s semana"
+#~ msgstr[1] "Visto hace %(count)s semanas"
+
+#~ msgid "Seen %(count)s d ago"
+#~ msgid_plural "Seen %(count)s d ago"
+#~ msgstr[0] "Visto hace %(count)s día"
+#~ msgstr[1] "Visto hace %(count)s días"
+
+#~ msgid "Seen %(count)s h ago"
+#~ msgid_plural "Seen %(count)s h ago"
+#~ msgstr[0] "Visto hace %(count)s hora"
+#~ msgstr[1] "Visto hace %(count)s horas"
+
+#~ msgid "Seen %(count)s min ago"
+#~ msgid_plural "Seen %(count)s min ago"
+#~ msgstr[0] "Visto hace %(count)s minuto"
+#~ msgstr[1] "Visto hace %(count)s minutos"

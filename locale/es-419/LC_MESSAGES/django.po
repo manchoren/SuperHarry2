@@ -344,203 +344,163 @@ msgstr "Revisar la eliminación de todas las versiones en"
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
-msgid "Only you can inspect and manage your saved memories."
-msgstr "Solo tú puedes consultar y administrar tus memorias guardadas."
+msgid "Profile image"
+msgstr "Imagen de perfil"
 
-msgid "Add a memory"
-msgstr "Agregar memoria"
+msgid "Update image"
+msgstr "Actualizar imagen"
 
-msgid "Add memory"
-msgstr "Agregar memoria"
+msgid "Remove image"
+msgstr "Quitar imagen"
 
-msgid "Memory"
-msgstr "Memoria"
+msgid "Cancel selection"
+msgstr "Cancelar selección"
 
-msgid "View memory"
-msgstr "Ver memoria"
+msgid "Choose a PNG or JPEG image. Maximum file size: %(size)s."
+msgstr "Elige una imagen PNG o JPEG. Tamaño máximo del archivo: %(size)s."
 
-msgid "Memory details"
-msgstr "Detalles de la memoria"
+msgid "Current profile image"
+msgstr "Imagen de perfil actual"
 
-msgid "Saved memory"
-msgstr "Memoria guardada"
+msgid "Selected profile image preview"
+msgstr "Vista previa de la imagen de perfil seleccionada"
 
-msgid "Private to your account."
-msgstr "Solo tu cuenta puede acceder."
+msgid "Password"
+msgstr "Contraseña"
 
-msgid "Only your account can access this saved memory."
-msgstr "Solo tu cuenta puede acceder a esta memoria guardada."
+msgid "Show passwords"
+msgstr "Mostrar contraseñas"
 
-msgid "Content"
-msgstr "Contenido"
+msgid "Change password"
+msgstr "Cambiar contraseña"
 
-msgid "Save memory"
-msgstr "Guardar memoria"
+msgid "SOUL.md contains general agent guidance. Application permissions and safeguards are enforced separately."
+msgstr "SOUL.md contiene orientación general del agente. Los permisos y las protecciones de la aplicación se aplican por separado."
 
-msgid "Edit memory"
-msgstr "Editar memoria"
+msgid "Current repository-managed SOUL.md (read only)"
+msgstr "SOUL.md actual del repositorio (solo lectura)"
 
-msgid "Delete memory?"
-msgstr "¿Eliminar la memoria?"
+msgid "Set byte and file-count limits for conversation workspaces and all workspaces owned by an account."
+msgstr "Establece límites de bytes y cantidad de archivos para los espacios de trabajo de las conversaciones y todos los espacios de trabajo propiedad de una cuenta."
 
-msgid "Delete memory"
-msgstr "Eliminar memoria"
+msgid "Save workspace limits"
+msgstr "Guardar límites del espacio de trabajo"
 
-msgid "This permanently removes the memory from your account."
-msgstr "Esto elimina la memoria de tu cuenta de forma permanente."
+msgid "Models"
+msgstr "Modelos"
 
-msgid "No saved memories yet"
-msgstr "Aún no hay memorias guardadas"
+msgid "Control which gateway models users can newly select. Your star remains personal."
+msgstr "Controla qué modelos de la puerta de enlace los usuarios pueden seleccionar. Tu estrella permanece personal."
 
-msgid "Add a memory when you are ready. You choose whether a conversation can use it."
-msgstr "Agrega una memoria cuando estés listo. Tú decides si una conversación puede usarla."
+msgid "Name or model ID"
+msgstr "Nombre o ID del modelo"
 
-msgid "Review upcoming work and its latest result."
-msgstr "Consulta las próximas tareas y su último resultado."
+msgid "All"
+msgstr "Todos"
 
-msgid "Your scheduled tasks"
-msgstr "Tus tareas programadas"
+msgid "Available"
+msgstr "Disponible"
 
-msgid "Task"
-msgstr "Tarea"
+msgid "Disabled"
+msgstr "Deshabilitado"
 
-msgid "Scheduled task #%(schedule_id)s"
-msgstr "Tarea programada n.º %(schedule_id)s"
+msgid "Select visible"
+msgstr "Seleccionar visibles"
 
-msgid "View details"
-msgstr "Ver detalles"
+msgid "Select visible models"
+msgstr "Seleccionar modelos visibles"
 
-msgid "View details for scheduled task #%(schedule_id)s"
-msgstr "Ver detalles de la tarea programada n.º %(schedule_id)s"
+msgid "0 selected"
+msgstr "0 seleccionados"
 
-msgid "Task details"
-msgstr "Detalles de la tarea"
+msgid "Enable selected"
+msgstr "Habilitar seleccionados"
 
-msgid "Prompt"
-msgstr "Instrucción"
+msgid "Disable selected"
+msgstr "Deshabilitar seleccionados"
 
-msgid "Next execution"
-msgstr "Próxima ejecución"
+msgid "Availability"
+msgstr "Disponibilidad"
 
-msgid "None scheduled"
-msgstr "Sin próxima ejecución"
+msgid "Save availability"
+msgstr "Guardar disponibilidad"
 
-msgid "Repetition"
-msgstr "Repetición"
+msgid "Select visible"
+msgstr "Seleccionar visibles"
 
-msgid "Once"
-msgstr "Una vez"
+msgid "0 selected"
+msgstr "0 seleccionados"
 
-msgid "Daily"
-msgstr "Diariamente"
+msgid "Set byte and file-count limits for conversation workspaces and all workspaces owned by an account."
+msgstr "Establece límites de bytes y cantidad de archivos para los espacios de trabajo de las conversaciones y todos los espacios de trabajo propiedad de una cuenta."
 
-msgid "Weekly"
-msgstr "Semanalmente"
+msgid "Control which gateway models users can newly select. Your star remains personal."
+msgstr "Controla qué modelos de la puerta de enlace los usuarios pueden seleccionar. Tu estrella permanece personal."
 
-msgid "at"
-msgstr "a las"
+msgid "No models found."
+msgstr "No se encontraron modelos."
 
-msgid "weekday"
-msgstr "día de la semana"
+msgid "Clear search"
+msgstr "Limpiar búsqueda"
 
-msgid "Latest result"
-msgstr "Último resultado"
+msgid "Administrator access is required."
+msgstr "Se requiere acceso de administrador."
 
-msgid "Latest execution"
-msgstr "Última ejecución"
+msgid "Enter valid positive workspace limits."
+msgstr "Ingresa límites válidos y positivos para el espacio de trabajo."
 
-msgid "missed"
-msgstr "No se ejecutó a tiempo"
+msgid "Workspace limits updated."
+msgstr "Límites del espacio de trabajo actualizados."
 
-msgid "Needs user input"
-msgstr "Requiere intervención del usuario"
+msgid "Choose Available or Disabled."
+msgstr "Elige Disponible o Deshabilitado."
 
-msgid "No result yet"
-msgstr "Aún no hay resultado"
+msgid "Select at least one model."
+msgstr "Selecciona al menos un modelo."
 
-msgid "Failed"
-msgstr "Falló"
+msgid "Select valid model IDs."
+msgstr "Selecciona IDs de modelo válidos."
 
-msgid "Cancelled"
-msgstr "Cancelado"
+msgid "A selected model is no longer in the gateway catalog. Refresh the list and try again."
+msgstr "Un modelo seleccionado ya no está en el catálogo de la puerta de enlace. Actualiza la lista y vuelve a intentarlo."
 
-msgid "Running"
-msgstr "En ejecución"
+msgid "Select a model reported by the gateway."
+msgstr "Selecciona un modelo informado por la puerta de enlace."
 
-msgid "Queued"
-msgstr "En cola"
+msgid "Enable the model before adding it to favorites."
+msgstr "Habilita el modelo antes de agregarlo a favoritos."
 
-msgid "Skipped"
-msgstr "Omitido"
+msgid "Choose whether to favorite this model."
+msgstr "Elige si quieres agregar este modelo a favoritos."
 
-msgid "Interrupted"
-msgstr "Interrumpido"
+msgid "Choose a supported model update."
+msgstr "Elige una actualización de modelo compatible."
 
-msgid "Timed out"
-msgstr "Caducó"
+msgid "Model available. %(model_id)s can be selected in chat."
+msgstr "Modelo disponible. %(model_id)s se puede seleccionar en el chat."
 
-msgid "Submitted or finished"
-msgstr "Enviada o finalizada"
+msgid "Model disabled. Removed %(count)d favorite."
+msgid_plural "Model disabled. Removed %(count)d favorites."
+msgstr[0] "Modelo deshabilitado. Se quitó %(count)d favorito."
+msgstr[1] "Modelo deshabilitado. Se quitaron %(count)d favoritos."
 
-msgid "Scheduled"
-msgstr "Programada"
+msgid "Enabled %(count)d model."
+msgid_plural "Enabled %(count)d models."
+msgstr[0] "Se habilitó %(count)d modelo."
+msgstr[1] "Se habilitaron %(count)d modelos."
 
-msgid "Canceled"
-msgstr "Cancelada"
+msgid "Disabled %(count)d model."
+msgid_plural "Disabled %(count)d models."
+msgstr[0] "Se deshabilitó %(count)d modelo."
+msgstr[1] "Se deshabilitaron %(count)d modelos."
 
-msgid "Preferred model"
-msgstr "Modelo preferido"
+msgid "Removed %(count)d favorite."
+msgid_plural "Removed %(count)d favorites."
+msgstr[0] "Se quitó %(count)d favorito."
+msgstr[1] "Se quitaron %(count)d favoritos."
 
-msgid "Conversation inputs"
-msgstr "Archivos de entrada de la conversación"
+msgid "%(model_id)s added to favorites."
+msgstr "%(model_id)s agregado a favoritos."
 
-msgid "Use active model"
-msgstr "Usar el modelo activo"
-
-msgid "unavailable"
-msgstr "no disponible"
-
-msgid "Save model"
-msgstr "Guardar modelo"
-
-msgid "Cancel schedule"
-msgstr "Cancelar tarea programada"
-
-msgid "Edit"
-msgstr "Editar"
-
-msgid "Delete"
-msgstr "Eliminar"
-
-msgid "Conversation"
-msgstr "Conversación"
-
-msgid "Back"
-msgstr "Volver"
-
-msgid "Breadcrumb"
-msgstr "Migas de pan"
-
-msgid "Manage this task"
-msgstr "Administrar esta tarea"
-
-msgid "Execution details"
-msgstr "Detalles de la ejecución"
-
-msgid "Pending user request"
-msgstr "Solicitud pendiente del usuario"
-
-msgid "Created by"
-msgstr "Creada por"
-
-msgid "Details"
-msgstr "Detalles"
-
-msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
-msgstr "Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º %(run_id)s)"
-
-msgid "No scheduled tasks"
-msgstr "No hay tareas programadas"
-
-msgid "When a conversation has scheduled work, its next run and latest result will appear here."
-msgstr "Cuando una conversación tenga trabajo programado, su próxima ejecución y último resultado aparecerán aquí."
+msgid "%(model_id)s removed from favorites."
+msgstr "%(model_id)s quitado de favoritos."

@@ -277,140 +277,70 @@ msgstr "Revisar la eliminación de todas las versiones en"
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
-msgid "Only you can inspect and manage your saved memories."
+msgid "Profile image"
 msgstr ""
 
-msgid "Add a memory"
+msgid "Update image"
 msgstr ""
 
-msgid "Add memory"
+msgid "Remove image"
 msgstr ""
 
-msgid "Memory"
+msgid "Cancel selection"
 msgstr ""
 
-msgid "View memory"
+msgid "Choose a PNG or JPEG image. Maximum file size: %(size)s."
 msgstr ""
 
-msgid "Memory details"
+msgid "Password"
 msgstr ""
 
-msgid "Saved memory"
+msgid "Show passwords"
 msgstr ""
 
-msgid "Private to your account."
+msgid "Change password"
 msgstr ""
 
-msgid "Only your account can access this saved memory."
+msgid ""
+"SOUL.md contains general agent guidance. Application permissions and "
+"safeguards are enforced separately."
 msgstr ""
 
-msgid "Content"
+msgid "Current repository-managed SOUL.md (read only)"
 msgstr ""
 
-msgid "Save memory"
+msgid "Save workspace limits"
 msgstr ""
 
-msgid "Edit memory"
+msgid "Name or model ID"
 msgstr ""
 
-msgid "Delete memory?"
+msgid "All"
 msgstr ""
 
-msgid "Delete memory"
+msgid "Available"
 msgstr ""
 
-msgid "This permanently removes the memory from your account."
+msgid "Disabled"
 msgstr ""
 
-msgid "Review upcoming work and its latest result."
+msgid "Select visible models"
 msgstr ""
 
-msgid "Your scheduled tasks"
+msgid "Enable selected"
 msgstr ""
 
-msgid "Task"
+msgid "Disable selected"
 msgstr ""
 
-msgid "Scheduled task #%(schedule_id)s"
+msgid "No models found."
 msgstr ""
 
-msgid "View details"
+msgid "Clear search"
 msgstr ""
 
-msgid "View details for scheduled task #%(schedule_id)s"
+msgid "Save availability"
 msgstr ""
-
-msgid "Task details"
-msgstr ""
-
-msgid "Prompt"
-msgstr ""
-
-msgid "Next execution"
-msgstr ""
-
-msgid "None scheduled"
-msgstr ""
-
-msgid "Repetition"
-msgstr ""
-
-msgid "Once"
-msgstr ""
-
-msgid "Latest result"
-msgstr ""
-
-msgid "Latest execution"
-msgstr ""
-
-msgid "Submitted or finished"
-msgstr ""
-
-msgid "Needs user input"
-msgstr ""
-
-msgid "Preferred model"
-msgstr ""
-
-msgid "Conversation inputs"
-msgstr ""
-
-msgid "Edit"
-msgstr ""
-
-msgid "Delete"
-msgstr ""
-
-msgid "Conversation"
-msgstr ""
-
-msgid "Back"
-msgstr ""
-
-msgid "Breadcrumb"
-msgstr ""
-
-msgid "missed"
-msgstr ""
-
-msgid "Execution details"
-msgstr ""
-
-msgid "Pending user request"
-msgstr ""
-
-msgid "Created by"
-msgstr ""
-
-msgid "Details"
-msgstr ""
-
-msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
-msgstr ""
-
-#~ msgid "No se ejecutó a tiempo"
-#~ msgstr ""
 
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"
