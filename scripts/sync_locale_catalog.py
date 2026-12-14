@@ -147,6 +147,23 @@ SERVER_IDS = {
     "deleted",
     "updated",
     "%(skill_name)s: run %(lifecycle)s",
+    "Skill result",
+    "Skill result: %(skill_name)s",
+    "Run result",
+    "Worker offline. This run remains queued and will start automatically when the worker recovers.",
+    "Approve public page reading?",
+    "Search question:",
+    "Task URL:",
+    "Approve read-only browsing for this task",
+    "Deny",
+    "Public browsing is approved for this task only. The approval ends when the run ends.",
+    "Account deactivation requested cancellation. Waiting for the worker to confirm that execution has stopped.",
+    "Skill deleted; execution is stopping.",
+    "Skill updated; execution is stopping or restarting.",
+    "Delivery outcome uncertain or publication in progress; operator investigation required.",
+    "Job:",
+    "Execution pending",
+    "Execution failed.",
 }
 
 JAVASCRIPT_IDS = {

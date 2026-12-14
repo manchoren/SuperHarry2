@@ -4,7 +4,7 @@
 {% block skill_content %}
 {% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading"><div class="sh-stack"><h1>{% trans "Skills" %}</h1><p class="sh-muted">{% trans "Browse available skills, their origin, and current preparation status." %}</p></div><a class="sh-button sh-button-primary" href="{% url 'skill-create' %}">{% trans "Create a skill draft" %}</a></header>
-{% if run_notices %}<section aria-labelledby="skill-notices-heading"><h2 id="skill-notices-heading">{% trans "Skill changes affecting your runs" %}</h2><ul>{% for run in run_notices %}<li><a href="{% url 'skill-run-detail' run.job_id %}?origin=skills">{{ run.skill_name }}: {% trans "run" %} {% trans run.lifecycle %}</a></li>{% endfor %}</ul></section>{% endif %}
+{% if run_notices %}<section aria-labelledby="skill-notices-heading"><h2 id="skill-notices-heading">{% trans "Skill changes affecting your runs" %}</h2><ul>{% for run in run_notices %}<li><a href="{% url 'skill-run-detail' run.job_id %}?origin=skills">{{ run.notice_text }}</a></li>{% endfor %}</ul></section>{% endif %}
 <div class="skill-table-wrap sh-table-region" role="region" aria-label="{% trans "Skills" %}" tabindex="0">
   <table class="sh-table sh-table-actions sh-compact-records">
     <thead><tr><th scope="col">{% trans "Skill" %}</th><th scope="col">{% trans "Purpose" %}</th><th scope="col">{% trans "Origin" %}</th><th scope="col">{% trans "Status" %}</th><th scope="col">{% trans "Actions" %}</th></tr></thead>

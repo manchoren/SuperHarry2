@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -231,6 +232,33 @@ class SkillCatalogTests(TransactionTestCase):
 
         self.assertContains(catalog, "Skill changes affecting your runs")
         self.assertContains(catalog, "synthetic-draft: run updated")
+
+    def test_skills_es_419_run_detail_edit_title_and_raw_prepared_control(self):
+        from superharry.models import SkillPreparation, SkillRun, UserProfile, VmSkill
+        from superharry.skill_lifecycle import definition_fingerprint
+
+        user = get_user_model().objects.create_user(username="spanish-run-reader")
+        UserProfile.objects.create(user=user, interface_language="es-419")
+        skill = VmSkill.objects.create(
+            owner=user, name="synthetic-draft", purpose="Synthetic purpose", instructions="Synthetic instructions",
+        )
+        preparation = SkillPreparation.objects.create(
+            skill=skill,
+            job_id=str(uuid4()),
+            fingerprint=definition_fingerprint(skill),
+            payload={},
+        )
+        run = SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
+        self.client.force_login(user)
+
+        edit = self.client.get("/skills/synthetic-draft/edit/")
+        self.assertContains(edit, "Editar borrador de habilidad")
+        detail = self.client.get("/skills/synthetic-draft/")
+        self.assertContains(detail, "Preparación no disponible")
+        self.assertNotContains(detail, "Prepared")
+
+        run_detail = self.client.get(f"/skill-runs/{run.job_id}/")
+        self.assertContains(run_detail, "Habilidad actualizada; la ejecución se está deteniendo o reiniciando.")
 
     def test_skills_catalog_detail_and_draft_are_translated_for_es_419(self):
         from superharry.models import SkillRun, UserProfile, VmSkill

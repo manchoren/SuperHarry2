@@ -386,10 +386,10 @@ msgid "Conversation"
 msgstr ""
 
 msgid "Back"
-msgstr ""
+msgstr "Volver"
 
 msgid "Breadcrumb"
-msgstr ""
+msgstr "Ruta de navegación"
 
 msgid "missed"
 msgstr ""
@@ -630,23 +630,339 @@ msgstr "actualizada"
 msgid "%(skill_name)s: run %(lifecycle)s"
 msgstr "%(skill_name)s: ejecución %(lifecycle)s"
 
-#~ msgid "No se ejecutó a tiempo"
-#~ msgstr ""
-
 msgid "Skill changes affecting your runs"
-msgstr ""
+msgstr "Cambios de habilidades que afectan tus ejecuciones"
 
 msgid "run"
-msgstr ""
+msgstr "ejecución"
 
 msgid "cancelled"
-msgstr ""
+msgstr "cancelada"
 
 msgid "deleted"
-msgstr ""
+msgstr "eliminada"
 
 msgid "updated"
+msgstr "actualizada"
+
+msgid "Skill result"
+msgstr "Resultado de la habilidad"
+
+msgid "Skill result: %(skill_name)s"
+msgstr "Resultado de la habilidad: %(skill_name)s"
+
+msgid "Run result"
+msgstr "Resultado de la ejecución"
+
+msgid ""
+"Worker offline. This run remains queued and will start automatically when "
+"the worker recovers."
 msgstr ""
+"El proceso de trabajo está desconectado. Esta ejecución permanece en cola y "
+"comenzará automáticamente cuando el proceso se recupere."
+
+msgid "Approve public page reading?"
+msgstr "¿Aprobar la lectura de páginas públicas?"
+
+msgid ""
+"This task will open the requested URL or public search results, follow main-"
+"page redirects, and may open up to five relevant public links using GET "
+"requests. It may also contact third-party public sites for page resources. "
+"Those requests pass through the host network mediator; the browser container"
+" has no direct network connection. Sites can assign effects to GET requests,"
+" and site or resource operators can receive request metadata."
+msgstr ""
+"Esta tarea abrirá la URL solicitada o los resultados públicos de búsqueda, "
+"seguirá redirecciones de la página principal y podrá abrir hasta cinco "
+"enlaces públicos relevantes mediante solicitudes GET. También podrá "
+"contactar sitios públicos de terceros para obtener recursos de página. Esas "
+"solicitudes pasan por el mediador de red del host; el contenedor del "
+"navegador no tiene conexión directa. Los sitios pueden asignar efectos a las"
+" solicitudes GET y los operadores del sitio o de los recursos pueden recibir"
+" metadatos de la solicitud."
+
+msgid ""
+"Without the separate handoff option, this task uses GET requests only and "
+"cannot sign in, fill or submit forms, or click links. Do not approve a URL "
+"containing confidential information."
+msgstr ""
+"Sin la opción independiente de entrega, esta tarea usa solo solicitudes GET "
+"y no puede iniciar sesión, completar ni enviar formularios, ni hacer clic en"
+" enlaces. No apruebes una URL que contenga información confidencial."
+
+msgid "Search question:"
+msgstr "Pregunta de búsqueda:"
+
+msgid "Task URL:"
+msgstr "URL de la tarea:"
+
+msgid "Approve read-only browsing for this task"
+msgstr "Aprobar la navegación de solo lectura para esta tarea"
+
+msgid "Deny"
+msgstr "Denegar"
+
+msgid ""
+"Public browsing is approved for this task only. The approval ends when the "
+"run ends."
+msgstr ""
+"La navegación pública está aprobada solo para esta tarea. La aprobación "
+"termina cuando finaliza la ejecución."
+
+msgid "Return to conversation"
+msgstr "Volver a la conversación"
+
+msgid "Hide browser"
+msgstr "Ocultar navegador"
+
+msgid "Save screenshot"
+msgstr "Guardar captura"
+
+msgid "End browser session"
+msgstr "Finalizar sesión del navegador"
+
+msgid "Owner-only screenshot of the active public page"
+msgstr "Captura solo para el propietario de la página pública activa"
+
+msgid "Manual sign-in control"
+msgstr "Control manual de inicio de sesión"
+
+msgid "Return control and finish"
+msgstr "Devolver el control y finalizar"
+
+msgid "Text to type into the page"
+msgstr "Texto para escribir en la página"
+
+msgid "Type into page"
+msgstr "Escribir en la página"
+
+msgid "Press Enter"
+msgstr "Presionar Enter"
+
+msgid "Press Tab"
+msgstr "Presionar Tab"
+
+msgid "Review this form action"
+msgstr "Revisar esta acción del formulario"
+
+msgid "Destination and method:"
+msgstr "Destino y método:"
+
+msgid "Approve this action"
+msgstr "Aprobar esta acción"
+
+msgid "Reject this action"
+msgstr "Rechazar esta acción"
+
+msgid "Take control to sign in"
+msgstr "Tomar el control para iniciar sesión"
+
+msgid "Stop this browser task"
+msgstr "Detener esta tarea del navegador"
+
+msgid ""
+"Account deactivation requested cancellation. Waiting for the worker to "
+"confirm that execution has stopped."
+msgstr ""
+"La desactivación de la cuenta solicitó la cancelación. Esperando que el "
+"proceso de trabajo confirme que la ejecución se detuvo."
+
+msgid "Skill deleted; execution is stopping."
+msgstr "Habilidad eliminada; la ejecución se está deteniendo."
+
+msgid "Skill updated; execution is stopping or restarting."
+msgstr "Habilidad actualizada; la ejecución se está deteniendo o reiniciando."
+
+msgid ""
+"Delivery outcome uncertain or publication in progress; operator "
+"investigation required."
+msgstr ""
+"El resultado de la entrega es incierto o la publicación está en curso; se "
+"requiere investigación del operador."
+
+msgid "Job:"
+msgstr "Trabajo:"
+
+msgid "Execution pending"
+msgstr "Ejecución pendiente"
+
+msgid "Sources opened"
+msgstr "Fuentes abiertas"
+
+msgid "Public browsing was denied; no browser container was started."
+msgstr ""
+"Se denegó la navegación pública; no se inició ningún contenedor del "
+"navegador."
+
+msgid ""
+"Browser approval expired or could not be verified. No page request was made."
+msgstr ""
+"La aprobación del navegador expiró o no pudo verificarse. No se realizó "
+"ninguna solicitud de página."
+
+msgid "The browser task was stopped."
+msgstr "La tarea del navegador fue detenida."
+
+msgid "Mwmbl search could not run."
+msgstr "La búsqueda de Mwmbl no pudo ejecutarse."
+
+msgid ""
+"The shared quota ledger may be missing or the provider may be unavailable."
+msgstr ""
+"Puede faltar el registro compartido de cuota o el proveedor puede no estar "
+"disponible."
+
+msgid ""
+"The public pages were opened, but the selected chat model could not generate"
+" an answer. No synthesized answer was saved."
+msgstr ""
+"Las páginas públicas se abrieron, pero el modelo de chat seleccionado no "
+"pudo generar una respuesta. No se guardó ninguna respuesta sintetizada."
+
+msgid "The public page could not be read through the approved mediator."
+msgstr "La página pública no pudo leerse mediante el mediador aprobado."
+
+msgid "Execution timed out."
+msgstr "Se agotó el tiempo de ejecución."
+
+msgid "Skill deleted; execution stopped."
+msgstr "Habilidad eliminada; ejecución detenida."
+
+msgid "Account was deactivated and the worker confirmed execution stopped."
+msgstr ""
+"La cuenta fue desactivada y el proceso de trabajo confirmó que la ejecución "
+"se detuvo."
+
+msgid "An external action may already have completed; it was not undone."
+msgstr ""
+"Es posible que una acción externa ya se haya completado; no se deshizo."
+
+msgid "Skill updated; execution stopped. External action was not repeated."
+msgstr ""
+"Habilidad actualizada; ejecución detenida. No se repitió la acción externa."
+
+msgid ""
+"Skill updated; execution stopped because prior external activity is unknown."
+" The run was not automatically repeated."
+msgstr ""
+"Habilidad actualizada; ejecución detenida porque se desconoce la actividad "
+"externa previa. La ejecución no se repitió automáticamente."
+
+msgid ""
+"Skill updated; execution stopped because the original entrypoint is "
+"unavailable."
+msgstr ""
+"Habilidad actualizada; ejecución detenida porque el punto de entrada "
+"original no está disponible."
+
+msgid "Execution failed."
+msgstr "La ejecución falló."
+
+msgid "partial result"
+msgstr "resultado parcial"
+
+msgid "Network request awaiting approval"
+msgstr "Solicitud de red pendiente de aprobación"
+
+msgid "Action: %(method)s"
+msgstr "Acción: %(method)s"
+
+msgid "Destination (JSON escaped):"
+msgstr "Destino (JSON escapado):"
+
+msgid "Headers (JSON escaped):"
+msgstr "Encabezados (JSON escapado):"
+
+msgid "Data (JSON escaped):"
+msgstr "Datos (JSON escapado):"
+
+msgid "Approve this request"
+msgstr "Aprobar esta solicitud"
+
+msgid "Skill details"
+msgstr "Detalles de la habilidad"
+
+msgid "Download %(name)s"
+msgstr "Descargar %(name)s"
+
+msgid "%(name)s is no longer available"
+msgstr "%(name)s ya no está disponible"
+
+msgid "What can we work on?"
+msgstr "¿En qué podemos trabajar?"
+
+msgid "Messages"
+msgstr "Mensajes"
+
+msgid "Scheduled tasks"
+msgstr "Tareas programadas"
+
+msgid "Conversation sidebar"
+msgstr "Barra lateral de conversaciones"
+
+msgid "Toggle conversations"
+msgstr "Alternar conversaciones"
+
+msgid "Active model"
+msgstr "Modelo activo"
+
+msgid "Active model: %(model)s"
+msgstr "Modelo activo: %(model)s"
+
+msgid "Available models"
+msgstr "Modelos disponibles"
+
+msgid "Favorite model"
+msgstr "Modelo favorito"
+
+msgid "Add %(model)s to favorites"
+msgstr "Agregar %(model)s a favoritos"
+
+msgid "Remove %(model)s from favorites"
+msgstr "Eliminar %(model)s de favoritos"
+
+msgid "Free"
+msgstr "Gratis"
+
+msgid "Use saved memories in this conversation"
+msgstr "Usar memorias guardadas en esta conversación"
+
+msgid "Incomplete reply"
+msgstr "Respuesta incompleta"
+
+msgid "Retry reply"
+msgstr "Reintentar respuesta"
+
+msgid "Context unknown"
+msgstr "Contexto desconocido"
+
+msgid "Context capacity unknown"
+msgstr "Capacidad del contexto desconocida"
+
+msgid ""
+"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+"capacity"
+msgstr ""
+"Contexto aproximado: %(used)s usado, %(reserved)s reservado, %(capacity)s de"
+" capacidad"
+
+msgid "Search conversations"
+msgstr "Buscar conversaciones"
+
+msgid "Search conversations (coming later)"
+msgstr "Buscar conversaciones (próximamente)"
+
+msgid "Hide conversations"
+msgstr "Ocultar conversaciones"
+
+msgid "Delete conversation"
+msgstr "Eliminar conversación"
+
+msgid "Delete conversation: %(title)s"
+msgstr "Eliminar conversación: %(title)s"
+
+#~ msgid "No se ejecutó a tiempo"
+#~ msgstr ""
 
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"

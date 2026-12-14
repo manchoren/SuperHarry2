@@ -135,6 +135,17 @@ def catalog(request):
     for skill in skills:
         skill["conflict"] = skill["name"] in repository_names and skill["name"] in vm_names
     notices = SkillRun.objects.filter(owner=request.user).exclude(lifecycle="").order_by("-pk")
+    lifecycle_labels = {
+        "cancelled": _("cancelled"),
+        "deleted": _("deleted"),
+        "updated": _("updated"),
+    }
+    for notice in notices:
+        notice.lifecycle_label = lifecycle_labels.get(notice.lifecycle, _(notice.lifecycle))
+        notice.notice_text = _("%(skill_name)s: run %(lifecycle)s") % {
+            "skill_name": notice.skill_name,
+            "lifecycle": notice.lifecycle_label,
+        }
     return render(request, "skills/catalog.html", {"skills": skills, "run_notices": notices,
                    "context_back_url": reverse("chat"),
                    "context_breadcrumbs": [{"label": _("Skills"), "url": ""}]})
@@ -168,8 +179,11 @@ def detail(request, name):
         available_local_skills().select_related("preparation").defer("preparation__payload"), name=name,
     )
     can_manage = manageable_skills(request.user).filter(pk=skill.pk).exists()
+    status_key = preparation_status(skill)
     return render(request, "skills/detail.html", {
-        "skill": skill, "can_manage": can_manage, "preparation_status": preparation_status(skill),
+        "skill": skill, "can_manage": can_manage,
+        "preparation_status_key": status_key,
+        "preparation_status": _(status_key),
         "preparation_configured": spool() is not None,
         "preparation_job_id": skill.preparation.job_id if getattr(skill, "preparation", None) else None,
         "context_back_url": reverse("skills"),
@@ -975,11 +989,11 @@ def run_detail(request, job_id):
     origin = request.GET.get("origin", "")
     if origin == "skills":
         skill_url = reverse("skills")
-        breadcrumbs = [{"label": "Skills", "url": ""}, {"label": "Run result", "url": ""}]
+        breadcrumbs = [{"label": _("Skills"), "url": ""}, {"label": _("Run result"), "url": ""}]
     else:
-        breadcrumbs = [{"label": "Skills", "url": reverse("skills")},
+        breadcrumbs = [{"label": _("Skills"), "url": reverse("skills")},
                        {"label": job.skill_name, "url": skill_url},
-                       {"label": "Run result", "url": ""}]
+                       {"label": _("Run result"), "url": ""}]
     browser_authorized = browser_task and directory is not None and (
         browser_session_active or (outcome is None and consent_path(directory, job.job_id).exists())
     )

@@ -39,6 +39,7 @@ VmSkill.objects.create(
     dependencies=["reportlab==4.0.0"],
 )
 SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
+run_job_id = str(SkillRun.objects.filter(owner=user, skill_name="synthetic-draft").get().job_id)
 
 server = make_server("127.0.0.1", 18768, StaticFilesHandler(get_wsgi_application()))
 atexit.register(temporary_directory.cleanup)
@@ -74,12 +75,29 @@ with sync_playwright() as playwright:
     assert "Instrucciones" in page.locator("body").inner_text()
     assert "Synthetic instructions authored verbatim" in page.locator("body").inner_text()
     assert "print('synthetic code')" in page.locator("body").inner_text()
+    page.goto("http://127.0.0.1:18768/skills/synthetic-draft/edit/")
+    assert page.get_by_role("heading", name="Editar borrador de habilidad").is_visible()
+    assert page.evaluate("document.title") == "Editar borrador de habilidad · SuperHarry2"
 
+    page.goto(f"http://127.0.0.1:18768/skill-runs/{run_job_id}/")
+    assert "Cambios de habilidades que afectan tus ejecuciones" not in page.locator("body").inner_text()
+    assert "Habilidad actualizada; la ejecución se está deteniendo o reiniciando." in page.locator("body").inner_text()
+
+    page.locator("[data-interface-language] summary").click()
+    page.locator('[data-interface-language-choice="en"]').click()
+    page.wait_for_timeout(500)
+    page.goto("http://127.0.0.1:18768/skills/")
+    assert "Skill changes affecting your runs" in page.locator("body").inner_text()
+    assert "synthetic-draft: run updated" in page.locator("body").inner_text()
+    page.goto("http://127.0.0.1:18768/skills/synthetic-draft/edit/")
+    assert page.evaluate("document.title") == "Edit skill draft · SuperHarry2"
+    page.goto(f"http://127.0.0.1:18768/skill-runs/{run_job_id}/")
+    assert "Skill updated; execution is stopping or restarting." in page.locator("body").inner_text()
     page.goto("http://127.0.0.1:18768/skills/new/")
-    assert page.get_by_role("heading", name="Crear un borrador de habilidad para la máquina virtual").is_visible()
-    assert page.get_by_text("La ejecución de habilidades aún no está disponible.").is_visible()
-    assert page.get_by_label("Nombre", exact=True).is_visible()
-    assert page.get_by_label("Propósito", exact=True).is_visible()
+    assert page.get_by_role("heading", name="Create a VM skill draft").is_visible()
+    assert page.get_by_text("Skill execution is not yet available.").is_visible()
+    assert page.get_by_label("Name", exact=True).is_visible()
+    assert page.get_by_label("Purpose", exact=True).is_visible()
     assert page.get_by_text("SKILL_INPUT_MANIFEST").is_visible()
 
     server.shutdown()
