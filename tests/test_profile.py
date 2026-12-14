@@ -1,12 +1,14 @@
 from io import BytesIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.utils.html import escape
+from django.utils import timezone
 from PIL import Image
 
-from superharry.models import Conversation, Message, UserProfile
+from superharry.models import ChatSubmission, Conversation, Message, UserProfile
 
 
 class ProfileTests(TestCase):
@@ -29,6 +31,81 @@ class ProfileTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Cuentas")
         self.assertContains(response, "Encuentra cuentas que puedes administrar")
+
+    def test_remaining_settings_strings_use_neutral_latin_american_spanish(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+
+        with patch("superharry.soul.available_route_catalog", return_value={}):
+            response = self.client.get("/settings/")
+
+        self.assertContains(response, "Imagen de perfil")
+        self.assertContains(response, "Actualizar imagen")
+        self.assertContains(response, "Cancelar selección")
+        self.assertContains(response, "Elige una imagen PNG o JPEG. Tamaño máximo del archivo:")
+        self.assertContains(response, "Contraseña")
+        self.assertContains(response, "Mostrar contraseñas")
+        self.assertContains(response, "Cambiar contraseña")
+        self.assertContains(response, "SOUL.md actual del repositorio (solo lectura)")
+        self.assertContains(response, "Guardar límites del espacio de trabajo")
+        self.assertContains(response, "Buscar modelos")
+        self.assertContains(response, "Nombre o ID del modelo")
+        self.assertContains(response, "Todos")
+        self.assertContains(response, "Disponible")
+        self.assertContains(response, "Deshabilitado")
+        self.assertContains(response, "Seleccionar modelos visibles")
+        self.assertContains(response, "Habilitar seleccionados")
+        self.assertContains(response, "Deshabilitar seleccionados")
+        self.assertContains(response, "No se encontraron modelos.")
+        self.assertContains(response, "Limpiar búsqueda")
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            return_value={"test/model": {"name": "Test model"}},
+        ):
+            response = self.client.get("/settings/")
+        self.assertContains(response, "Guardar disponibilidad")
+
+        response = self.client.post("/settings/", {"action": "avatar", "avatar": self.image()})
+        self.assertContains(response, "Imagen de perfil actual")
+        self.assertContains(response, "Quitar imagen")
+
+    def test_spanish_issue270_re_review_gettext_gaps(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+        self.user.is_superuser = True
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_superuser", "is_staff"])
+
+        chat_audit = self.client.get("/chat/audit/")
+        self.assertContains(chat_audit, "Desde")
+        self.assertContains(chat_audit, "Hasta")
+
+        target = get_user_model().objects.create_user(
+            username="cuenta-a-eliminar",
+            password="synthetic-target-password",
+        )
+        account_edit = self.client.get(f"/accounts/{target.pk}/edit/")
+        self.assertContains(account_edit, "Editar cuenta-a-eliminar")
+
+        password_reset = self.client.get(f"/accounts/{target.pk}/password/")
+        self.assertContains(password_reset, "Establece una contraseña nueva para cuenta-a-eliminar")
+
+        required_password = self.client.get("/password/change/")
+        self.assertContains(required_password, "Cambiar tu contraseña")
+
+        profile = UserProfile.objects.get_or_create(user=target)[0]
+        profile.deletion_pending = True
+        profile.save(update_fields=["deletion_pending"])
+        pending = self.client.get(f"/accounts/{target.pk}/delete/")
+        self.assertContains(pending, "Eliminar la cuenta de forma permanente")
+
+        from superharry.route_admin import ModelEntryForm
+        route_form = ModelEntryForm([])
+        self.assertEqual(str(route_form.fields["connection"].label), "Conexión existente con proveedor")
+        self.assertEqual(str(route_form.fields["model_id"].label), "ID del modelo")
+        self.assertEqual(str(route_form.fields["model_name"].label), "Nombre del modelo")
+
     def test_interface_language_defaults_persists_and_is_scoped_to_signed_in_user(self):
         self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
         response = self.client.get("/")
@@ -90,11 +167,39 @@ class ProfileTests(TestCase):
     def test_spanish_chat_navigation_and_appearance_strings_use_audit_wording(self):
         UserProfile.objects.create(user=self.user, interface_language="es-419")
         conversation = Conversation.objects.create(owner=self.user, title="Preserved title")
-        Message.objects.create(
+        prompt = Message.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Preserved prompt",
+        )
+        retryable = Message.objects.create(
             conversation=conversation,
             role="assistant",
             content="Preserved model output",
             complete=False,
+            prompt_id=prompt.pk,
+            activity=[
+                {
+                    "kind": "reasoning",
+                    "label": "Reasoning",
+                    "state": "interrupted",
+                    "segments": ["Synthetic interrupted reasoning"],
+                },
+                {
+                    "kind": "tool",
+                    "label": "Synthetic tool",
+                    "state": "failed",
+                    "operation": "inspect",
+                    "outcome": "Synthetic outcome",
+                },
+            ],
+        )
+        ChatSubmission.objects.create(
+            owner=self.user,
+            reply=retryable,
+            fingerprint="synthetic-issue-268",
+            active=False,
+            cancel_requested_at=timezone.now(),
         )
 
         response = self.client.get(f"/chat/{conversation.pk}/")
@@ -115,6 +220,14 @@ class ProfileTests(TestCase):
         self.assertContains(response, "Sistema")
         self.assertContains(response, "Preserved title")
         self.assertContains(response, "Preserved model output")
+        self.assertContains(response, "Respuesta incompleta")
+        self.assertContains(response, "Reintentar respuesta")
+        self.assertContains(response, "Cancelado")
+        self.assertContains(response, "Razonamiento")
+        self.assertContains(response, "Interrumpido")
+        self.assertContains(response, "acción de herramienta")
+        self.assertContains(response, "Falló")
+        self.assertContains(response, "Actividad del intento del asistente")
 
     def test_login_starts_english_temp_selection_and_profile_precedence(self):
         browser = Client()

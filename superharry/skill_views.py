@@ -25,6 +25,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 from django.views.decorators.csrf import csrf_exempt
+from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
 from .text_skills import SKILLS_DIRECTORY, parse_definition, repository_definitions, repository_path
 from .account_state import lock_account, lock_active_account
@@ -69,16 +70,23 @@ class SkillForm(forms.ModelForm):
     class Meta:
         model = VmSkill
         fields = ("name", "purpose", "instructions", "files", "dependencies")
+        labels = {
+            "name": _lazy("Name"),
+            "purpose": _lazy("Purpose"),
+            "instructions": _lazy("Instructions"),
+            "files": _lazy("Files"),
+            "dependencies": _lazy("Dependencies"),
+        }
         help_texts = {
-            "files": 'JSON object mapping relative file names to text, e.g. {"main.py": "print(1)"}.',
-            "dependencies": 'JSON array of Python package names or exact versions, e.g. ["reportlab==4.0.0"].',
-            "instructions": "Selected conversation files are listed in the SKILL_INPUT_MANIFEST environment variable as JSON objects with id, name, and sandbox path.",
+            "files": _lazy('JSON object mapping relative file names to text, e.g. {"main.py": "print(1)"}.'),
+            "dependencies": _lazy('JSON array of Python package names or exact versions, e.g. ["reportlab==4.0.0"].'),
+            "instructions": _lazy("Selected conversation files are listed in the SKILL_INPUT_MANIFEST environment variable as JSON objects with id, name, and sandbox path."),
         }
 
     def clean_name(self):
         name = self.cleaned_data["name"]
         if repository_path(SKILLS_DIRECTORY, name).exists():
-            raise forms.ValidationError("This name belongs to a repository skill.")
+            raise forms.ValidationError(_("This name belongs to a repository skill."))
         return name
 
     def clean_files(self):
@@ -97,7 +105,7 @@ class SkillForm(forms.ModelForm):
         if not isinstance(dependencies, list) or any(
             not isinstance(item, str) or not item.strip() for item in dependencies
         ):
-            raise forms.ValidationError("Enter a JSON array of dependency specifications.")
+            raise forms.ValidationError(_("Enter a JSON array of dependency specifications."))
         return dependencies
 
 
@@ -118,18 +126,29 @@ def catalog(request):
             definition = parse_definition(path)
         except (OSError, UnicodeError, ValueError, KeyError):
             continue
-        skills.append({"name": name, "purpose": definition["purpose"], "origin": "Repository"})
+        skills.append({"name": name, "purpose": _(definition["purpose"]), "origin": _("Repository")})
     is_admin = request.user.is_superuser or request.user.groups.filter(name="Administrators").exists()
-    skills.extend({"name": skill.name, "purpose": skill.purpose, "origin": "VM", "is_vm": True,
+    skills.extend({"name": skill.name, "purpose": skill.purpose, "origin": _("VM"), "is_vm": True,
                    "status": preparation_status(skill), "editable": is_admin or skill.owner_id == request.user.pk}
                   for skill in available_local_skills().select_related("preparation").defer("preparation__payload").order_by("name"))
     vm_names = set(available_local_skills().values_list("name", flat=True))
     for skill in skills:
         skill["conflict"] = skill["name"] in repository_names and skill["name"] in vm_names
     notices = SkillRun.objects.filter(owner=request.user).exclude(lifecycle="").order_by("-pk")
+    lifecycle_labels = {
+        "cancelled": _("cancelled"),
+        "deleted": _("deleted"),
+        "updated": _("updated"),
+    }
+    for notice in notices:
+        notice.lifecycle_label = lifecycle_labels.get(notice.lifecycle, _(notice.lifecycle))
+        notice.notice_text = _("%(skill_name)s: run %(lifecycle)s") % {
+            "skill_name": notice.skill_name,
+            "lifecycle": notice.lifecycle_label,
+        }
     return render(request, "skills/catalog.html", {"skills": skills, "run_notices": notices,
                    "context_back_url": reverse("chat"),
-                   "context_breadcrumbs": [{"label": "Skills", "url": ""}]})
+                   "context_breadcrumbs": [{"label": _("Skills"), "url": ""}]})
 
 
 @never_cache
@@ -143,7 +162,7 @@ def create(request):
         return redirect("skills")
     return render(request, "skills/form.html", {"form": form,
                    "context_back_url": reverse("skills"),
-                   "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": "Create", "url": ""}]})
+                   "context_breadcrumbs": [{"label": _("Skills"), "url": reverse("skills")}, {"label": _("Create"), "url": ""}]})
 
 
 def manageable_skills(user):
@@ -160,12 +179,15 @@ def detail(request, name):
         available_local_skills().select_related("preparation").defer("preparation__payload"), name=name,
     )
     can_manage = manageable_skills(request.user).filter(pk=skill.pk).exists()
+    status_key = preparation_status(skill)
     return render(request, "skills/detail.html", {
-        "skill": skill, "can_manage": can_manage, "preparation_status": preparation_status(skill),
+        "skill": skill, "can_manage": can_manage,
+        "preparation_status_key": status_key,
+        "preparation_status": _(status_key),
         "preparation_configured": spool() is not None,
         "preparation_job_id": skill.preparation.job_id if getattr(skill, "preparation", None) else None,
         "context_back_url": reverse("skills"),
-        "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": skill.name, "url": ""}],
+        "context_breadcrumbs": [{"label": _("Skills"), "url": reverse("skills")}, {"label": skill.name, "url": ""}],
     })
 
 
@@ -967,11 +989,11 @@ def run_detail(request, job_id):
     origin = request.GET.get("origin", "")
     if origin == "skills":
         skill_url = reverse("skills")
-        breadcrumbs = [{"label": "Skills", "url": ""}, {"label": "Run result", "url": ""}]
+        breadcrumbs = [{"label": _("Skills"), "url": ""}, {"label": _("Run result"), "url": ""}]
     else:
-        breadcrumbs = [{"label": "Skills", "url": reverse("skills")},
+        breadcrumbs = [{"label": _("Skills"), "url": reverse("skills")},
                        {"label": job.skill_name, "url": skill_url},
-                       {"label": "Run result", "url": ""}]
+                       {"label": _("Run result"), "url": ""}]
     browser_authorized = browser_task and directory is not None and (
         browser_session_active or (outcome is None and consent_path(directory, job.job_id).exists())
     )
@@ -1079,7 +1101,7 @@ def repository_detail(request, name):
         raise Http404 from None
     return render(request, "skills/repository_detail.html", {"name": name, "definition": definition,
                    "context_back_url": reverse("skills"),
-                   "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": name, "url": ""}]})
+                   "context_breadcrumbs": [{"label": _("Skills"), "url": reverse("skills")}, {"label": name, "url": ""}]})
 
 
 @never_cache
@@ -1099,7 +1121,7 @@ def edit(request, name):
             if not form.is_valid():
                 return render(request, "skills/form.html", {"form": form,
                                "context_back_url": reverse("skill-detail", args=(skill.name,)),
-                               "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")}, {"label": skill.name, "url": reverse("skill-detail", args=(skill.name,))}, {"label": "Edit", "url": ""}]})
+                               "context_breadcrumbs": [{"label": _("Skills"), "url": reverse("skills")}, {"label": skill.name, "url": reverse("skill-detail", args=(skill.name,))}, {"label": _("Edit"), "url": ""}]})
             try:
                 update_definition(skill, form.cleaned_data)
             except LifecycleError as error:
@@ -1107,9 +1129,9 @@ def edit(request, name):
         return redirect("skills")
     return render(request, "skills/form.html", {"form": form,
                    "context_back_url": reverse("skill-detail", args=(skill.name,)),
-                   "context_breadcrumbs": [{"label": "Skills", "url": reverse("skills")},
+                   "context_breadcrumbs": [{"label": _("Skills"), "url": reverse("skills")},
                                            {"label": skill.name, "url": reverse("skill-detail", args=(skill.name,))},
-                                           {"label": "Edit", "url": ""}]})
+                                           {"label": _("Edit"), "url": ""}]})
 
 
 @never_cache

@@ -2,6 +2,7 @@ import http.cookiejar
 import os
 import secrets
 import subprocess
+import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -73,6 +74,29 @@ def smoke_test(directory):
                 assert b"Site administration" in response.read()
 
         sign_in()
+        compose(
+            "exec",
+            "-T",
+            "django",
+            "python",
+            "-m",
+            "django",
+            "shell",
+            "-c",
+            "from django.contrib.auth import get_user_model; from django.contrib.auth.models import Group; "
+            "u=get_user_model().objects.create_user(username='settings-docker-admin', password='synthetic-password-32'); "
+            "u.groups.add(Group.objects.get_or_create(name='Administrators')[0])",
+        )
+        if os.environ.get("UI_BROWSER_PATH"):
+            env = {
+                **os.environ,
+                "SETTINGS_SMOKE_BASE_URL": base,
+            }
+            subprocess.run(
+                [sys.executable, "-m", "tests.ui_settings_locale_docker_smoke"],
+                env=env,
+                check=True,
+            )
         with browser.open(f"{base}/static/admin/css/base.css", timeout=5) as response:
             assert response.headers.get_content_type() == "text/css"
         try:

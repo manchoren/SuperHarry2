@@ -31,24 +31,24 @@
         </form>
         <hr class="profile-card-divider">
         <div class="profile-preview">
-          {% if has_avatar %}<img id="saved-avatar" class="user-avatar" src="{% url 'account-avatar' %}" alt="Current profile image">{% endif %}
-          <span id="avatar-initial" class="user-avatar avatar-initial" aria-label="Initials {{ avatar_initial|first|upper }}" {% if has_avatar %}hidden{% endif %}>{{ avatar_initial|first|upper }}</span>
-          <img id="selected-avatar-preview" class="user-avatar" alt="Selected profile image preview" hidden>
+          {% if has_avatar %}<img id="saved-avatar" class="user-avatar" src="{% url 'account-avatar' %}" alt="{% translate 'Current profile image' %}">{% endif %}
+          <span id="avatar-initial" class="user-avatar avatar-initial" aria-label="{% blocktranslate with initials=avatar_initial|first|upper %}Initials {{ initials }}{% endblocktranslate %}" {% if has_avatar %}hidden{% endif %}>{{ avatar_initial|first|upper }}</span>
+          <img id="selected-avatar-preview" class="user-avatar" alt="{% translate 'Selected profile image preview' %}" hidden>
         </div>
-        <p id="avatar-guidance" class="muted">Choose a PNG or JPEG image. Maximum file size: {{ avatar_max_mb|floatformat:1 }} MB ({{ avatar_max_bytes }} bytes).</p>
+        <p id="avatar-guidance" class="muted">{{ avatar_guidance }}</p>
         <form id="avatar-form" method="post" enctype="multipart/form-data" class="profile-form" data-warn-unsaved>
           {% csrf_token %}<input type="hidden" name="action" value="avatar">
-          <label class="sh-field" for="avatar">Profile image<input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg" aria-describedby="avatar-guidance" required></label>
+          <label class="sh-field" for="avatar">{% translate "Profile image" %}<input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg" aria-describedby="avatar-guidance" required></label>
           <div class="profile-actions"><div class="profile-primary-actions">
-            <button class="sh-button sh-button-primary" type="submit">Update image</button>
-            <button id="cancel-avatar-selection" class="sh-button sh-button-secondary subtle-button" type="button" hidden>Cancel selection</button>
+            <button class="sh-button sh-button-primary" type="submit">{% translate "Update image" %}</button>
+            <button id="cancel-avatar-selection" class="sh-button sh-button-secondary subtle-button" type="button" hidden>{% translate "Cancel selection" %}</button>
           </div>
-          {% if has_avatar %}<button class="sh-button sh-button-secondary subtle-button profile-remove-button" name="action" value="remove-avatar" type="submit" form="remove-avatar-form">Remove image</button>{% endif %}</div>
+          {% if has_avatar %}<button class="sh-button sh-button-secondary subtle-button profile-remove-button" name="action" value="remove-avatar" type="submit" form="remove-avatar-form">{% translate "Remove image" %}</button>{% endif %}</div>
         </form>
         {% if has_avatar %}<form id="remove-avatar-form" method="post" class="visually-hidden">{% csrf_token %}</form>{% endif %}
       </section>
       <section class="settings-card sh-card profile-password-card" aria-labelledby="password-heading">
-        <h2 id="password-heading">Password</h2>
+        <h2 id="password-heading">{% translate "Password" %}</h2>
         {% if password_notice %}<p class="sh-status settings-feedback" role="status">{{ password_notice }}</p>{% endif %}
         <form method="post" class="password-form sh-stack" novalidate data-warn-unsaved>
           {% csrf_token %}<input type="hidden" name="action" value="password">
@@ -59,23 +59,23 @@
               {% if field.help_text %}<small class="field-help" id="{{ field.id_for_label }}-help">{{ field.help_text|safe }}</small>{% endif %}
             </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
           {% endfor %}
-          <label class="sh-check show-password-control" for="show-passwords"><input id="show-passwords" type="checkbox"><span>Show passwords</span></label>
-          <button class="sh-button sh-button-primary" type="submit">Change password</button>
+          <label class="sh-check show-password-control" for="show-passwords"><input id="show-passwords" type="checkbox"><span>{% translate "Show passwords" %}</span></label>
+          <button class="sh-button sh-button-primary" type="submit">{% translate "Change password" %}</button>
         </form>
       </section>
     </div>
   </section>
 
   <section class="settings-card sh-card agent-card{% if active_settings_section == "agent" %} is-active{% endif %}" id="agent" role="tabpanel" aria-labelledby="agent-heading">
-    <h2 id="agent-heading">Agent</h2>
-    <p class="muted">SOUL.md contains general agent guidance. Application permissions and safeguards are enforced separately.</p>
-    <label class="sh-field" for="soul-viewer">Current repository-managed SOUL.md (read only)<textarea id="soul-viewer" class="soul-viewer" rows="16" readonly aria-readonly="true">{{ soul }}</textarea></label>
+    <h2 id="agent-heading">{% translate "Agent" %}</h2>
+    <p class="muted">{% translate "SOUL.md contains general agent guidance. Application permissions and safeguards are enforced separately." %}</p>
+    <label class="sh-field" for="soul-viewer">{% translate "Current repository-managed SOUL.md (read only)" %}<textarea id="soul-viewer" class="soul-viewer" rows="16" readonly aria-readonly="true">{{ soul }}</textarea></label>
   </section>
 
   {% if can_manage_models %}
   <section class="settings-card sh-card settings-workspaces-card" id="workspaces" role="tabpanel" aria-labelledby="workspaces-heading">
-    <h2 id="workspaces-heading">Workspaces</h2>
-    <p class="sh-muted">Set byte and file-count limits for conversation workspaces and all workspaces owned by an account.</p>
+    <h2 id="workspaces-heading">{% translate "Workspaces" %}</h2>
+    <p class="sh-muted">{% translate "Set byte and file-count limits for conversation workspaces and all workspaces owned by an account." %}</p>
     <form method="post" action="{% url 'settings-workspace-quota-update' %}" class="workspace-quota-form sh-stack" data-workspace-quota-form>
       {% csrf_token %}
       {% for field in workspace_quota_form %}
@@ -84,58 +84,58 @@
         </label>
       {% endfor %}
       <p class="workspace-quota-feedback settings-feedback" role="status" aria-live="polite" data-workspace-quota-feedback hidden></p>
-      <button class="sh-button sh-button-primary" type="submit">Save workspace limits</button>
+      <button class="sh-button sh-button-primary" type="submit">{% translate "Save workspace limits" %}</button>
     </form>
   </section>
   <section class="settings-card sh-card settings-models-card" id="models" role="tabpanel" aria-labelledby="models-heading" data-models-panel>
     <div class="settings-models-heading">
-      <div><h2 id="models-heading">Models</h2><p class="sh-muted">Control which gateway models users can newly select. Your star remains personal.</p></div>
+      <div><h2 id="models-heading">{% translate "Models" %}</h2><p class="sh-muted">{% translate "Control which gateway models users can newly select. Your star remains personal." %}</p></div>
       <div class="model-settings-search-controls">
-        <label class="sh-field model-settings-search" for="model-settings-search">Search models<input id="model-settings-search" type="search" autocomplete="off" placeholder="Name or model ID"></label>
-        <label class="sh-field model-settings-filter" for="model-settings-filter">Availability
+        <label class="sh-field model-settings-search" for="model-settings-search">{% translate "Search models" %}<input id="model-settings-search" type="search" autocomplete="off" placeholder="{% translate 'Name or model ID' %}"></label>
+        <label class="sh-field model-settings-filter" for="model-settings-filter">{% translate "Availability" %}
           <select id="model-settings-filter" data-model-settings-filter>
-            <option value="all">All</option>
-            <option value="available">Available</option>
-            <option value="disabled">Disabled</option>
+            <option value="all">{% translate "All" %}</option>
+            <option value="available">{% translate "Available" %}</option>
+            <option value="disabled">{% translate "Disabled" %}</option>
           </select>
         </label>
       </div>
     </div>
     {% if model_error %}<p class="sh-notice sh-notice-error settings-feedback" role="alert">{{ model_error }}</p>{% endif %}
     <div class="model-settings-bulk" data-model-settings-bulk>
-      <label class="sh-check model-select-all" for="model-select-all"><input id="model-select-all" type="checkbox" data-model-select-all aria-label="Select visible models"><span>Select visible</span></label>
-      <p class="model-selected-count" aria-live="polite" data-model-selected-count>0 selected</p>
+      <label class="sh-check model-select-all" for="model-select-all"><input id="model-select-all" type="checkbox" data-model-select-all aria-label="{% translate 'Select visible models' %}"><span>{% translate "Select visible" %}</span></label>
+      <p class="model-selected-count" aria-live="polite" data-model-selected-count>{% translate "0 selected" %}</p>
       <div class="model-bulk-actions">
-        <button class="sh-button sh-button-secondary" type="button" data-model-enable-selected disabled>Enable selected</button>
-        <button class="sh-button sh-button-secondary" type="button" data-model-disable-selected disabled>Disable selected</button>
+        <button class="sh-button sh-button-secondary" type="button" data-model-enable-selected disabled>{% translate "Enable selected" %}</button>
+        <button class="sh-button sh-button-secondary" type="button" data-model-disable-selected disabled>{% translate "Disable selected" %}</button>
       </div>
       <p class="model-bulk-feedback settings-feedback" role="status" aria-live="polite" data-model-bulk-feedback hidden></p>
     </div>
     <div class="model-settings-list" data-model-settings-list>
       {% for model in model_rows %}
       <article class="model-settings-row" data-model-row data-model="{{ model.id }}" data-label="{{ model.label|escape }}" data-enabled="{% if model.enabled %}available{% else %}disabled{% endif %}">
-        <label class="model-row-select sh-check" for="model-select-{{ forloop.counter }}"><input id="model-select-{{ forloop.counter }}" type="checkbox" aria-label="Select {{ model.id }}" data-model-select><span class="visually-hidden">Select {{ model.id }}</span></label>
+        <label class="model-row-select sh-check" for="model-select-{{ forloop.counter }}"><input id="model-select-{{ forloop.counter }}" type="checkbox" aria-label="{% blocktranslate with model_id=model.id %}Select {{ model_id }}{% endblocktranslate %}" data-model-select><span class="visually-hidden">{% blocktranslate with model_id=model.id %}Select {{ model_id }}{% endblocktranslate %}</span></label>
         <div class="model-settings-identity"><strong>{{ model.label }}</strong>{% if model.label != model.id %}<code>{{ model.id }}</code>{% endif %}</div>
         <form method="post" action="{% url 'settings-model-update' %}" class="model-settings-actions" data-model-settings-form>
           {% csrf_token %}
           <input type="hidden" name="model" value="{{ model.id }}">
-          <label class="sh-field model-availability" for="model-availability-{{ forloop.counter }}">Availability
-            <select id="model-availability-{{ forloop.counter }}" name="enabled" aria-label="Availability for {{ model.id }}" data-model-availability data-action="availability">
-              <option value="1"{% if model.enabled %} selected{% endif %}>Available</option>
-              <option value="0"{% if not model.enabled %} selected{% endif %}>Disabled</option>
+          <label class="sh-field model-availability" for="model-availability-{{ forloop.counter }}">{% translate "Availability" %}
+            <select id="model-availability-{{ forloop.counter }}" name="enabled" aria-label="{% blocktranslate with model_id=model.id %}Availability for {{ model_id }}{% endblocktranslate %}" data-model-availability data-action="availability">
+              <option value="1"{% if model.enabled %} selected{% endif %}>{% translate "Available" %}</option>
+              <option value="0"{% if not model.enabled %} selected{% endif %}>{% translate "Disabled" %}</option>
             </select>
           </label>
-          <button type="submit" name="action" value="favorite" class="model-favorite model-settings-favorite{% if model.favorite %} is-favorite{% endif %}" aria-label="{% if model.favorite %}Remove {{ model.id }} from favorites{% else %}Add {{ model.id }} to favorites{% endif %}" aria-pressed="{% if model.favorite %}true{% else %}false{% endif %}"{% if not model.enabled %} disabled{% endif %} data-model-favorite>
+          <button type="submit" name="action" value="favorite" class="model-favorite model-settings-favorite{% if model.favorite %} is-favorite{% endif %}" aria-label="{% if model.favorite %}{% blocktranslate with model_id=model.id %}Remove {{ model_id }} from favorites{% endblocktranslate %}{% else %}{% blocktranslate with model_id=model.id %}Add {{ model_id }} to favorites{% endblocktranslate %}{% endif %}" aria-pressed="{% if model.favorite %}true{% else %}false{% endif %}"{% if not model.enabled %} disabled{% endif %} data-model-favorite>
             <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg>
           </button>
           <input type="hidden" name="favorite" value="{% if model.favorite %}0{% else %}1{% endif %}" data-model-favorite-value>
-          <button type="submit" class="visually-hidden" name="action" value="availability">Save availability</button>
+          <button type="submit" class="visually-hidden" name="action" value="availability">{% translate "Save availability" %}</button>
           <p class="model-settings-feedback settings-feedback" role="status" aria-live="polite" data-model-settings-feedback hidden></p>
         </form>
       </article>
       {% endfor %}
     </div>
-    <div class="sh-empty" data-model-settings-empty{% if model_rows %} hidden{% endif %}><p>No models found.</p><button class="sh-button sh-button-secondary" type="button" data-model-settings-clear>Clear search</button></div>
+    <div class="sh-empty" data-model-settings-empty{% if model_rows %} hidden{% endif %}><p>{% translate "No models found." %}</p><button class="sh-button sh-button-secondary" type="button" data-model-settings-clear>{% translate "Clear search" %}</button></div>
   </section>
   {% endif %}
 </div>

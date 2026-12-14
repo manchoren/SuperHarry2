@@ -1,13 +1,14 @@
 {% extends 'skills/base.html' %}
+{% load i18n %}
 {% block title %}{{ skill.name }}{% endblock %}
 {% block skill_content %}
 {% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
-<header class="sh-heading"><div class="sh-stack"><h1>{{ skill.name }}</h1><p class="sh-muted">VM skill</p></div><span class="sh-status">{{ preparation_status }}</span></header>
-{% if can_manage and preparation_job_id %}<p role="status" class="sh-notice">Preparation job: <code>{{ preparation_job_id }}</code></p>{% endif %}<p>{{ skill.purpose }}</p>
-<section><h2>Instructions</h2><pre>{{ skill.instructions }}</pre></section>
-<section><h2>Files</h2>{% for name, content in skill.files.items %}<h3>{{ name }}</h3><pre>{{ content }}</pre>{% empty %}<p class="sh-empty">No files.</p>{% endfor %}</section>
-<section><h2>Dependencies</h2><ul>{% for dependency in skill.dependencies %}<li>{{ dependency }}</li>{% empty %}<li>None.</li>{% endfor %}</ul></section>
-{% if can_manage and preparation_configured %}<form class="skill-panel sh-stack" method="post" action="{% url 'skill-prepare' skill.name %}" enctype="multipart/form-data">{% csrf_token %}<h2>Prepare skill</h2><label class="sh-field" for="entrypoint">Entrypoint file<select name="entrypoint" id="entrypoint" required>{% for name in skill.files %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select></label><label class="sh-field" for="wheels">Offline dependency wheels<input type="file" name="wheels" id="wheels" accept=".whl" multiple></label><div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">Prepare or retry</button></div></form>{% endif %}
-{% if preparation_status == 'Prepared' %}<form class="skill-panel sh-stack" method="post" action="{% url 'skill-run' skill.name %}">{% csrf_token %}<h2>Run skill</h2><label class="sh-field" for="skill-input">Input for this execution<textarea name="input" id="skill-input"></textarea></label><div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">Run skill</button></div></form>{% endif %}
-<a class="sh-button sh-button-secondary" href="{% url 'skills' %}">All skills</a>
+<header class="sh-heading"><div class="sh-stack"><h1>{{ skill.name }}</h1><p class="sh-muted">{% trans "VM skill" %}</p></div><span class="sh-status">{{ preparation_status }}</span></header>
+{% if can_manage and preparation_job_id %}<p role="status" class="sh-notice">{% trans "Preparation job:" %} <code>{{ preparation_job_id }}</code></p>{% endif %}<p>{{ skill.purpose }}</p>
+<section><h2>{% trans "Instructions" %}</h2><pre>{{ skill.instructions }}</pre></section>
+<section><h2>{% trans "Files" %}</h2>{% for name, content in skill.files.items %}<h3>{{ name }}</h3><pre>{{ content }}</pre>{% empty %}<p class="sh-empty">{% trans "No files." %}</p>{% endfor %}</section>
+<section><h2>{% trans "Dependencies" %}</h2><ul>{% for dependency in skill.dependencies %}<li>{{ dependency }}</li>{% empty %}<li>{% trans "None." %}</li>{% endfor %}</ul></section>
+{% if can_manage and preparation_configured %}<form class="skill-panel sh-stack" method="post" action="{% url 'skill-prepare' skill.name %}" enctype="multipart/form-data">{% csrf_token %}<h2>{% trans "Prepare skill" %}</h2><label class="sh-field" for="entrypoint">{% trans "Entrypoint file" %}<select name="entrypoint" id="entrypoint" required>{% for name in skill.files %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select></label><label class="sh-field" for="wheels">{% trans "Offline dependency wheels" %}<input type="file" name="wheels" id="wheels" accept=".whl" multiple></label><div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">{% trans "Prepare or retry" %}</button></div></form>{% endif %}
+{% if preparation_status_key == 'Prepared' %}<form class="skill-panel sh-stack" method="post" action="{% url 'skill-run' skill.name %}">{% csrf_token %}<h2>{% trans "Run skill" %}</h2><label class="sh-field" for="skill-input">{% trans "Input for this execution" %}<textarea name="input" id="skill-input"></textarea></label><div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">{% trans "Run skill" %}</button></div></form>{% endif %}
+<a class="sh-button sh-button-secondary" href="{% url 'skills' %}">{% trans "All skills" %}</a>
 {% endblock %}

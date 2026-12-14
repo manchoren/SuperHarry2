@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils.http import content_disposition_header, url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
+from django.utils.translation import gettext as _
 
 from .models import ArtifactGroup, ChatInput, ConversationWorkspace, FileAccessAudit, RemovedChatInput, SkillArtifact
 
@@ -76,7 +77,7 @@ def owner_for(request, *, required=False):
     value = request.GET.get("owner", "")
     if not value:
         if required:
-            raise ValueError("Select a user before deleting by period.")
+            raise ValueError(_("Select a user before deleting by period."))
         return None
     if not value.isdigit():
         raise Http404
@@ -130,7 +131,7 @@ def history(request):
     return render(request, "file_history.html", {"page": page, "selected_owner": owner, "is_admin": administrator(request.user),
                   "users": get_user_model().objects.order_by("username") if administrator(request.user) else (),
                   "next_url": next_url,
-                  "context_breadcrumbs": [{"label": "Folders", "url": reverse("inputs")}, {"label": "Files", "url": ""}]})
+                  "context_breadcrumbs": [{"label": _("Folders"), "url": reverse("inputs")}, {"label": _("Files"), "url": ""}]})
 
 
 @never_cache
@@ -184,10 +185,10 @@ def detail(request, kind, identifier):
         "is_admin": administrator(request.user),
         "back_url": back_url,
         "delete_url": delete_url,
-        "breadcrumbs": ([{"label": "File history", "url": reverse("file-history")},
+        "breadcrumbs": ([{"label": _("File history"), "url": reverse("file-history")},
                          {"label": conversation.title, "url": reverse("conversation-files", args=(conversation.pk,))},
                          {"label": item.name, "url": ""}] if origin.startswith("conversation-") and conversation
-                        else [{"label": "File history", "url": reverse("file-history")}, {"label": item.name, "url": ""}]),
+                        else [{"label": _("File history"), "url": reverse("file-history")}, {"label": item.name, "url": ""}]),
     })
 
 
@@ -213,7 +214,7 @@ def period_start(period, now):
         return now - timedelta(days=30)
     if period == "all":
         return None
-    raise ValueError("Choose a valid period.")
+    raise ValueError(_("Choose a valid period."))
 
 
 def delete_inputs(inputs):
@@ -271,7 +272,7 @@ def delete(request):
         audit_entries(request.user, "view", inputs, artifacts)
         token = signing.dumps(snapshot, salt="superharry.file-delete", compress=True)
         cancel_url = reverse("file-history")
-        breadcrumbs = [{"label": "File history", "url": reverse("file-history")}, {"label": "Delete files?", "url": ""}]
+        breadcrumbs = [{"label": _("File history"), "url": reverse("file-history")}, {"label": _("Delete files?"), "url": ""}]
         if request.GET.get("kind") in {"input", "artifact"} and request.GET.get("id", "").isdigit():
             cancel_url = reverse("file-detail", args=(request.GET["kind"], int(request.GET["id"])))
         origin = request.GET.get("origin", "")
@@ -287,7 +288,7 @@ def delete(request):
                 expected = reverse("conversation-files", args=(conversation_id,))
                 if url_has_allowed_host_and_scheme(return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) and return_url.split("?", 1)[0] == expected:
                     cancel_url = return_url
-                    breadcrumbs.insert(0, {"label": "Conversation files", "url": expected})
+                    breadcrumbs.insert(0, {"label": _("Conversation files"), "url": expected})
         return render(request, "file_delete_confirm.html", {"owner": owner, "inputs": inputs, "artifacts": artifacts,
                       "count": len(inputs) + len(artifacts), "token": token,
                       "cancel_url": cancel_url, "breadcrumbs": breadcrumbs})
@@ -306,11 +307,11 @@ def delete(request):
             artifacts = list(SkillArtifact.objects.filter(run__owner_id=target, pk__in=artifact_map).select_related("run__owner", "group").defer("payload"))
             actual = {item.pk: (item.group_id, item.updated_at.isoformat() if item.updated_at else None) for item in artifacts}
             if len(inputs) != len(input_ids) or actual != artifact_map:
-                return HttpResponse("The file list changed. Review the deletion again.", status=409)
+                return HttpResponse(_("The file list changed. Review the deletion again."), status=409)
             group_ids = {item.group_id for item in artifacts if item.group_id}
             members = set(SkillArtifact.objects.filter(group_id__in=group_ids).values_list("pk", flat=True))
             if not members.issubset(set(artifact_map)):
-                return HttpResponse("The file list changed. Review the deletion again.", status=409)
+                return HttpResponse(_("The file list changed. Review the deletion again."), status=409)
             audit_entries(request.user, "delete", inputs, artifacts)
             delete_inputs(inputs)
             SkillArtifact.objects.filter(pk__in=artifact_map).delete()
@@ -319,7 +320,7 @@ def delete(request):
                     group.delete()
         return redirect('file-history')
     except (signing.BadSignature, KeyError, TypeError, ValueError):
-        return HttpResponse("This deletion confirmation is invalid or expired.", status=400)
+        return HttpResponse(_("This deletion confirmation is invalid or expired."), status=400)
 
 
 @never_cache

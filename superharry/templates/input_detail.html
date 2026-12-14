@@ -1,16 +1,17 @@
 {% extends 'ui/base.html' %}
-{% block title %}Input #{{ item.pk }}{% endblock %}
+{% load i18n %}
+{% block title %}{% blocktranslate %}Input #{{ item.pk }}{% endblocktranslate %}{% endblock %}
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url=back_url breadcrumbs=breadcrumbs %}
-<header class="sh-heading"><h1>Input #{{ item.pk }}</h1></header>
+<header class="sh-heading"><h1>{% blocktranslate %}Input #{{ item.pk }}{% endblocktranslate %}</h1></header>
 <dl class="sh-facts sh-card input-facts">
-  <dt>Name</dt><dd>{{ item.name }}</dd>
-  <dt>Type</dt><dd>{{ item.media_type }}</dd>
-  <dt>Uploaded</dt><dd>{% if item.created_at %}<time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at }}</time>{% else %}Date unavailable{% endif %}</dd>
-  <dt>Conversation</dt><dd>{% if item.message_id and item.message.conversation_id %}<a href="{% url 'chat-history' item.message.conversation_id %}">{{ item.message.conversation.title }}</a>{% else %}Not attached to a conversation{% endif %}</dd>
+  <dt>{% translate "Name" %}</dt><dd>{{ item.name }}</dd>
+  <dt>{% translate "Type" %}</dt><dd>{{ item.media_type }}</dd>
+  <dt>{% translate "Uploaded" %}</dt><dd>{% if item.created_at %}<time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at }}</time>{% else %}{% translate "Date unavailable" %}{% endif %}</dd>
+  <dt>{% translate "Conversation" %}</dt><dd>{% if item.message_id and item.message.conversation_id %}<a href="{% url 'chat-history' item.message.conversation_id %}">{{ item.message.conversation.title }}</a>{% else %}{% translate "Not attached to a conversation" %}{% endif %}</dd>
 </dl>
 <div class="sh-actions input-detail-actions">
-  <a class="sh-button sh-button-secondary" href="{% url 'input-download' item.pk %}">Download {{ item.name }}</a>
-  <form method="post" action="{% url 'input-delete' item.pk %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">Delete</button></form>
+  <a class="sh-button sh-button-secondary" href="{% url 'input-download' item.pk %}">{% blocktranslate with name=item.name %}Download {{ name }}{% endblocktranslate %}</a>
+  <form method="post" action="{% url 'input-delete' item.pk %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">{% translate "Delete" %}</button></form>
 </div>
 {% endblock %}

@@ -1,4 +1,10 @@
 (() => {
+  const gettext = window.django && window.django.gettext
+    ? window.django.gettext
+    : (message) => message;
+  const ngettext = window.django && window.django.ngettext
+    ? window.django.ngettext
+    : (singular, plural, count) => count === 1 ? singular : plural;
   const tabs = document.querySelector("[data-settings-tabs]");
   if (tabs) {
     const links = Array.from(tabs.querySelectorAll("a[href^='#']"));
@@ -88,7 +94,7 @@
           headers: { "X-Requested-With": "XMLHttpRequest" },
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Workspace limits could not be updated.");
+        if (!response.ok) throw new Error(data.error || gettext("Workspace limits could not be updated."));
         feedback.textContent = data.message;
         feedback.classList.remove("sh-notice-error");
       } catch (error) {
@@ -122,7 +128,9 @@
         checkbox.checked = selected.has(row.dataset.model);
       });
       const count = selected.size;
-      selectedCount.textContent = `${count} selected`;
+      if (count === 0) selectedCount.textContent = gettext("0 selected");
+      else if (count === 1) selectedCount.textContent = gettext("1 selected");
+      else selectedCount.textContent = gettext("%(count)d selected").replace("%(count)d", String(count));
       enableSelected.disabled = count === 0;
       disableSelected.disabled = count === 0;
       const visible = visibleRows();
@@ -179,11 +187,18 @@
         : modelRows.filter((row) => row.dataset.enabled === "available");
       if (enabled) {
         // Enable is immediate and applies only to models that are currently disabled.
-      } else if (!window.confirm(`Disable ${affected.length} selected ${affected.length === 1 ? "model" : "models"}? Their saved favorites will be removed.`)) {
+      } else if (!window.confirm(
+        (affected.length === 1
+          ? gettext("Disable %(count)d selected model? Its saved favorites will be removed.")
+          : gettext("Disable %(count)d selected models? Their saved favorites will be removed.")
+        ).replace("%(count)d", String(affected.length))
+      )) {
         return;
       }
       if (affected.length === 0) {
-        bulkFeedback.textContent = enabled ? "Enabled 0 models." : "Disabled 0 models. Removed 0 favorites.";
+        bulkFeedback.textContent = enabled
+          ? gettext("Enabled 0 models.")
+          : gettext("Disabled 0 models. Removed 0 favorites.");
         bulkFeedback.classList.remove("sh-notice-error");
         bulkFeedback.hidden = false;
         selected.clear();
@@ -207,7 +222,7 @@
           headers: { "X-Requested-With": "XMLHttpRequest" },
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "The selected models could not be updated.");
+        if (!response.ok) throw new Error(data.error || gettext("The selected models could not be updated."));
         affected.forEach((row) => {
           row.dataset.enabled = enabled ? "available" : "disabled";
           const availability = row.querySelector("[data-model-availability]");
@@ -218,7 +233,7 @@
           if (!enabled) {
             favorite.classList.remove("is-favorite");
             favorite.setAttribute("aria-pressed", "false");
-            favorite.setAttribute("aria-label", `Add ${row.dataset.model} to favorites`);
+            favorite.setAttribute("aria-label", gettext("Add %(model_id)s to favorites").replace("%(model_id)s", row.dataset.model));
             favoriteValue.value = "1";
           }
         });
@@ -253,7 +268,7 @@
           headers: { "X-Requested-With": "XMLHttpRequest" },
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "The model could not be updated.");
+        if (!response.ok) throw new Error(data.error || gettext("The model could not be updated."));
         const availability = form.querySelector("[data-model-availability]");
         const favorite = form.querySelector("[data-model-favorite]");
         const favoriteValue = form.querySelector("[data-model-favorite-value]");
@@ -264,13 +279,18 @@
           if (!data.enabled) {
             favorite.classList.remove("is-favorite");
             favorite.setAttribute("aria-pressed", "false");
-            favorite.setAttribute("aria-label", `Add ${data.model} to favorites`);
+            favorite.setAttribute("aria-label", gettext("Add %(model_id)s to favorites").replace("%(model_id)s", data.model));
             favoriteValue.value = "1";
           }
         } else {
           favorite.classList.toggle("is-favorite", data.favorite);
           favorite.setAttribute("aria-pressed", String(data.favorite));
-          favorite.setAttribute("aria-label", `${data.favorite ? "Remove" : "Add"} ${data.model} ${data.favorite ? "from" : "to"} favorites`);
+          favorite.setAttribute(
+            "aria-label",
+            data.favorite
+              ? gettext("Remove %(model_id)s from favorites").replace("%(model_id)s", data.model)
+              : gettext("Add %(model_id)s to favorites").replace("%(model_id)s", data.model),
+          );
           favoriteValue.value = data.favorite ? "0" : "1";
         }
         feedback.textContent = data.message;

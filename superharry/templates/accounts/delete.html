@@ -1,30 +1,35 @@
 {% extends 'ui/base.html' %}
-{% block title %}Delete account {{ account.username }}{% endblock %}
+{% load i18n %}
+{% block title %}{% blocktranslate with username=account.username %}Delete account {{ username }}{% endblocktranslate %}{% endblock %}
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
-<header class="sh-heading"><div><h1>Delete account permanently</h1><p class="sh-muted">This action cannot be undone. The account will first be suspended while ongoing work is stopped.</p></div></header>
+<header class="sh-heading"><div><h1>{% translate "Delete account permanently" %}</h1><p class="sh-muted">{% translate "This action cannot be undone. The account will first be suspended while ongoing work is stopped." %}</p></div></header>
 <section class="sh-card sh-stack" aria-labelledby="deletion-consequences-title">
-  <h2 id="deletion-consequences-title">Data that will be removed</h2>
+  <h2 id="deletion-consequences-title">{% translate "Data that will be removed" %}</h2>
   <ul>
-    <li>{{ consequences.conversations }} conversation(s), including messages and attachments</li>
-    <li>{{ consequences.memories }} saved memory item(s)</li>
-    <li>{{ consequences.schedules }} schedule(s) and their results</li>
-    <li>{{ consequences.uploads }} uploaded file(s)</li>
-    <li>{{ consequences.results }} skill run(s) and generated result(s)</li>
-    <li>{{ consequences.skills }} owned local skill(s), including their prepared dependencies{% if consequences.skill_names %}: {{ consequences.skill_names|join:", " }}{% endif %}</li>
+    <li>{% blocktranslate count count=consequences.conversations %}{{ count }} conversation, including messages and attachments{% plural %}{{ count }} conversations, including messages and attachments{% endblocktranslate %}</li>
+    <li>{% blocktranslate count count=consequences.memories %}{{ count }} saved memory item{% plural %}{{ count }} saved memory items{% endblocktranslate %}</li>
+    <li>{% blocktranslate count count=consequences.schedules %}{{ count }} schedule and its results{% plural %}{{ count }} schedules and their results{% endblocktranslate %}</li>
+    <li>{% blocktranslate count count=consequences.uploads %}{{ count }} uploaded file{% plural %}{{ count }} uploaded files{% endblocktranslate %}</li>
+    <li>{% blocktranslate count count=consequences.results %}{{ count }} skill run and generated result{% plural %}{{ count }} skill runs and generated results{% endblocktranslate %}</li>
+    <li>{% blocktranslate count count=consequences.skills %}{{ count }} owned local skill, including its prepared dependencies{% plural %}{{ count }} owned local skills, including their prepared dependencies{% endblocktranslate %}{% if consequences.skill_names %}: {{ consequences.skill_names|join:", " }}{% endif %}</li>
   </ul>
-  <p>Owned local skills are shared for use by other users. Deleting them will stop other users from running those skills{% if consequences.shared_skill_users %} and cancel active runs for {{ consequences.shared_skill_users }} other user(s){% endif %}. Their existing results and artifacts remain theirs.</p>
-  <p>Account and administrative file-access audit records will remain, with account identity and role classification preserved. Private content and file names will be removed from those records.</p>
+  {% if consequences.shared_skill_users %}
+  <p>{% blocktranslate count count=consequences.shared_skill_users %}Owned local skills are shared for use by other users. Deleting them will stop other users from running those skills and cancel active runs for {{ count }} other user. Their existing results and artifacts remain theirs.{% plural %}Owned local skills are shared for use by other users. Deleting them will stop other users from running those skills and cancel active runs for {{ count }} other users. Their existing results and artifacts remain theirs.{% endblocktranslate %}</p>
+  {% else %}
+  <p>{% translate "Owned local skills are shared for use by other users. Deleting them will stop other users from running those skills. Their existing results and artifacts remain theirs." %}</p>
+  {% endif %}
+  <p>{% translate "Account and administrative file-access audit records will remain, with account identity and role classification preserved. Private content and file names will be removed from those records." %}</p>
 </section>
 {% if form_error %}<p class="sh-notice sh-notice-error" role="alert">{{ form_error }}</p>{% endif %}
 <form method="post" class="sh-card sh-stack" data-warn-unsaved>
   {% csrf_token %}
-  <label class="sh-field" for="id_confirmation">Type <strong>{{ account.username }}</strong> to confirm
+  <label class="sh-field" for="id_confirmation">{% blocktranslate with username=account.username %}Type {{ username }} to confirm{% endblocktranslate %}
     <input id="id_confirmation" name="confirmation" autocomplete="off" required>
   </label>
   <div class="sh-actions">
-    <button class="sh-button sh-button-danger" type="submit">Delete account and owned data</button>
-    <a class="sh-button sh-button-secondary" href="{% url 'account-detail' account.pk %}">Cancel</a>
+    <button class="sh-button sh-button-danger" type="submit">{% translate "Delete account and owned data" %}</button>
+    <a class="sh-button sh-button-secondary" href="{% url 'account-detail' account.pk %}">{% translate "Cancel" %}</a>
   </div>
 </form>
 {% endblock %}

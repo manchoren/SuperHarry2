@@ -5,6 +5,7 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.views.decorators.http import require_http_methods
+from django.utils.translation import gettext_lazy as _
 
 from .gateway import (
     GatewayFailure, available_routes, manage_gateway, probe_route, provider_connections,
@@ -13,9 +14,9 @@ from .models import ChatRoute
 
 
 class ModelEntryForm(forms.Form):
-    connection = forms.ChoiceField(label="Existing provider connection")
-    model_id = forms.CharField(label="Model ID", max_length=255)
-    model_name = forms.CharField(max_length=255, required=False)
+    connection = forms.ChoiceField(label=_("Existing provider connection"))
+    model_id = forms.CharField(label=_("Model ID"), max_length=255)
+    model_name = forms.CharField(label=_("Model name"), max_length=255, required=False)
 
     def __init__(self, connections, data=None):
         super().__init__(data)
