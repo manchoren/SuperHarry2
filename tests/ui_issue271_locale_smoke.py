@@ -35,6 +35,7 @@ with sync_playwright() as playwright:
     page.goto(f"{base}/schedules/1/")
     assert page.get_by_text("Detalles de la tarea", exact=True).is_visible()
     assert page.get_by_text("Instrucción sintética original: café & exacta.", exact=True).is_visible()
+    assert page.get_by_text("No se ejecutó a tiempo", exact=True).is_visible()
 
     page.locator("[data-interface-language] summary").click()
     page.locator('[data-interface-language-choice="en"]').click()

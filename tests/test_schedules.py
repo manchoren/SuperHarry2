@@ -9,10 +9,23 @@ from django.test import Client, TestCase, override_settings
 from django.utils.html import escape
 
 from superharry.models import Conversation, UserProfile
+from pathlib import Path
 
 
 @override_settings(OMNIROUTE_URL="http://gateway", OMNIROUTE_API_KEY="key", CHAT_MODEL="test/model")
 class SchedulerTests(TestCase):
+    def test_issue271_es419_catalog_has_english_message_ids_and_detail_labels(self):
+        catalog = (Path(__file__).resolve().parents[1] / "locale" / "es-419" / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+        self.assertIn('msgid "missed"\nmsgstr "No se ejecutó a tiempo"', catalog)
+        self.assertNotIn('msgid "No se ejecutó a tiempo"', catalog)
+        for message_id, translation in (
+            ("Execution details", "Detalles de la ejecución"),
+            ("Pending user request", "Solicitud pendiente del usuario"),
+            ("Created by", "Creada por"),
+            ("Details", "Detalles"),
+        ):
+            self.assertIn(f'msgid "{message_id}"\nmsgstr "{translation}"', catalog)
+
     def test_schedule_routes_use_es_419_labels_and_preserve_enum_values(self):
         from superharry.models import Schedule, ScheduleOccurrence
 
@@ -32,7 +45,24 @@ class SchedulerTests(TestCase):
             schedule=schedule,
             due_at=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
             status="missed",
+            failure_reason="Detalles técnicos originales",
+            user_request="Solicitud original",
         )
+        parent = Schedule.objects.create(
+            owner=owner,
+            conversation=conversation,
+            prompt="Tarea principal",
+            next_run=None,
+            timezone="UTC",
+            repetition="once",
+        )
+        parent_occurrence = ScheduleOccurrence.objects.create(
+            schedule=parent,
+            due_at=datetime(2026, 1, 1, 11, tzinfo=timezone.utc),
+            status="complete",
+        )
+        schedule.created_by = parent_occurrence
+        schedule.save(update_fields=("created_by",))
         self.client.force_login(owner)
 
         listing = self.client.get("/schedules/")
@@ -50,6 +80,9 @@ class SchedulerTests(TestCase):
         self.assertContains(detail, "Una vez")
         self.assertContains(detail, "Último resultado")
         self.assertContains(detail, "No se ejecutó a tiempo")
+        self.assertContains(detail, "Detalles de la ejecución")
+        self.assertContains(detail, "Solicitud pendiente del usuario")
+        self.assertContains(detail, "Creada por")
         self.assertContains(detail, "Modelo preferido")
         self.assertContains(detail, "Archivos de entrada de la conversación")
     def test_grace_window_is_rechecked_after_model_catalog_lookup(self):

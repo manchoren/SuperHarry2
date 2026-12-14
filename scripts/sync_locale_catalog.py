@@ -130,12 +130,17 @@ SERVER_IDS = {
     "Latest result",
     "Latest execution",
     "Submitted or finished",
-    "No se ejecutó a tiempo",
+    "missed",
     "Needs user input",
     "Preferred model",
     "Conversation inputs",
     "Back",
     "Breadcrumb",
+    "Execution details",
+    "Pending user request",
+    "Created by",
+    "Details",
+    "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)",
 }
 
 JAVASCRIPT_IDS = {

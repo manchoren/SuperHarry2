@@ -32,7 +32,7 @@
       <dd>{% if schedule.repetition == "once" %}{% translate "Once" %}{% elif schedule.repetition == "daily" %}{% translate "Daily" %}{% elif schedule.repetition == "weekly" %}{% translate "Weekly" %}{% else %}{{ schedule.repetition|capfirst }}{% endif %}{% if schedule.wall_time %} {% translate "at" %} {{ schedule.wall_time|time:"H:i" }}{% endif %}{% if schedule.weekday != None %} ({% translate "weekday" %} {{ schedule.weekday }}){% endif %}</dd>
       <dt>{% translate "Latest result" %}</dt>
       <dd>{% if schedule.latest_outcome == "needs_user_input" %}{% translate "Needs user input" %}
-        {% elif schedule.latest_outcome == "missed" %}{% translate "No se ejecutó a tiempo" %}
+        {% elif schedule.latest_outcome == "missed" %}{% translate "missed" %}
         {% elif schedule.latest_outcome == "complete" %}{% translate "Complete" %}
         {% elif schedule.latest_outcome == "failed" %}{% translate "Failed" %}
         {% elif schedule.latest_outcome == "cancelled" %}{% translate "Cancelled" %}
@@ -46,7 +46,7 @@
         <dt>{% translate "Latest execution" %}</dt>
         <dd>{% localtime off %}{{ latest_occurrence.due_at|date:"Y-m-d H:i T" }}{% endlocaltime %} ·
           {% if latest_occurrence.status == "needs_user_input" %}{% translate "Needs user input" %}
-          {% elif latest_occurrence.status == "missed" %}{% translate "No se ejecutó a tiempo" %}
+          {% elif latest_occurrence.status == "missed" %}{% translate "missed" %}
           {% elif latest_occurrence.status == "complete" %}{% translate "Complete" %}
           {% elif latest_occurrence.status == "failed" %}{% translate "Failed" %}
           {% elif latest_occurrence.status == "cancelled" %}{% translate "Cancelled" %}

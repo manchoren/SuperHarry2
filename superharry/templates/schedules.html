@@ -35,7 +35,7 @@
                 <span class="schedule-task-title">{% blocktranslate with schedule_id=schedule.pk %}Scheduled task #{{ schedule_id }}{% endblocktranslate %}</span>
                 <span class="schedule-task-prompt">{{ schedule.prompt|truncatechars:100 }}</span>
                 <a class="schedule-conversation" href="{% url 'chat-history' schedule.conversation_id %}">{{ schedule.conversation.title }}</a>
-                {% if schedule.created_by_id %}<span class="schedule-provenance">Created by scheduled task #{{ schedule.created_by.schedule_id }} (run #{{ schedule.created_by_id }})</span>{% endif %}
+                {% if schedule.created_by_id %}<span class="schedule-provenance">{% blocktranslate with schedule_id=schedule.created_by.schedule_id run_id=schedule.created_by_id %}Created by scheduled task #{{ schedule_id }} (run #{{ run_id }}){% endblocktranslate %}</span>{% endif %}
               </div>
             </th>
             <td class="sh-compact-record" data-label="{% translate 'Status' %}">
@@ -50,7 +50,7 @@
             </td>
             <td class="sh-compact-record schedule-outcome" data-label="{% translate 'Latest result' %}">
               {% if schedule.latest_outcome == "needs_user_input" %}{% translate "Needs user input" %}
-              {% elif schedule.latest_outcome == "missed" %}{% translate "No se ejecutó a tiempo" %}
+              {% elif schedule.latest_outcome == "missed" %}{% translate "missed" %}
               {% elif schedule.latest_outcome == "complete" %}{% translate "Complete" %}
               {% elif schedule.latest_outcome == "failed" %}{% translate "Failed" %}
               {% elif schedule.latest_outcome == "cancelled" %}{% translate "Cancelled" %}
@@ -61,7 +61,7 @@
               {% elif schedule.latest_outcome == "timeout" %}{% translate "Timed out" %}
               {% elif schedule.latest_outcome %}{{ schedule.latest_outcome }}{% else %}{% translate "No result yet" %}{% endif %}
             </td>
-            <td class="sh-compact-record schedule-detail-cell" data-label="Details">
+            <td class="sh-compact-record schedule-detail-cell" data-label="{% translate 'Details' %}">
               <a class="sh-button sh-button-secondary" href="{% url 'schedule-detail' schedule.pk %}?origin=schedules" aria-label="{% blocktranslate with schedule_id=schedule.pk %}View details for scheduled task #{{ schedule_id }}{% endblocktranslate %}">{% translate "View details" %}</a>
             </td>
           </tr>

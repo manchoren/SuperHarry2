@@ -367,9 +367,6 @@ msgstr ""
 msgid "Submitted or finished"
 msgstr ""
 
-msgid "No se ejecutó a tiempo"
-msgstr ""
-
 msgid "Needs user input"
 msgstr ""
 
@@ -393,6 +390,27 @@ msgstr ""
 
 msgid "Breadcrumb"
 msgstr ""
+
+msgid "missed"
+msgstr ""
+
+msgid "Execution details"
+msgstr ""
+
+msgid "Pending user request"
+msgstr ""
+
+msgid "Created by"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
+msgstr ""
+
+#~ msgid "No se ejecutó a tiempo"
+#~ msgstr ""
 
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"

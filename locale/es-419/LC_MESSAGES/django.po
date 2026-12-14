@@ -449,7 +449,7 @@ msgstr "Último resultado"
 msgid "Latest execution"
 msgstr "Última ejecución"
 
-msgid "No se ejecutó a tiempo"
+msgid "missed"
 msgstr "No se ejecutó a tiempo"
 
 msgid "Needs user input"
@@ -523,6 +523,21 @@ msgstr "Migas de pan"
 
 msgid "Manage this task"
 msgstr "Administrar esta tarea"
+
+msgid "Execution details"
+msgstr "Detalles de la ejecución"
+
+msgid "Pending user request"
+msgstr "Solicitud pendiente del usuario"
+
+msgid "Created by"
+msgstr "Creada por"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
+msgstr "Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º %(run_id)s)"
 
 msgid "No scheduled tasks"
 msgstr "No hay tareas programadas"
