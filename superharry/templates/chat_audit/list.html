@@ -1,5 +1,5 @@
 {% extends 'ui/base.html' %}
-{% load static %}
+{% load static i18n %}
 {% block title %}Chat audit{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'superharry/chat-audit.css' %}">{% endblock %}
 {% block ui_content %}
@@ -12,8 +12,8 @@
 <form method="get" aria-label="Filter Chat audit">
   <div class="chat-audit-filter-fields">
     <label class="sh-field">Owner<select name="owner"><option value=""{% if not filters.owner %} selected{% endif %}>{{ all_owner_label }}</option>{% for value,label in owner_choices %}{% if value %}<option value="{{ value }}"{% if filters.owner == value %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select></label>
-    <label class="sh-field">From<input type="date" name="from" value="{{ filters.from }}"></label>
-    <label class="sh-field">To<input type="date" name="to" value="{{ filters.to }}"></label>
+    <label class="sh-field">{% translate "From" %}<input type="date" name="from" value="{{ filters.from }}" aria-label="{% translate 'From' %}"></label>
+    <label class="sh-field">{% translate "To" %}<input type="date" name="to" value="{{ filters.to }}" aria-label="{% translate 'To' %}"></label>
     <label class="sh-field">Outcome<select name="outcome"><option value="">All outcomes</option>{% for value,label in outcomes %}<option value="{{ value }}"{% if filters.outcome == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label class="sh-field">Model<input name="model" value="{{ filters.model }}"></label>
     <label class="sh-field">Skill<input name="skill" value="{{ filters.skill }}"></label>

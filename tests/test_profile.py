@@ -70,6 +70,42 @@ class ProfileTests(TestCase):
         response = self.client.post("/settings/", {"action": "avatar", "avatar": self.image()})
         self.assertContains(response, "Imagen de perfil actual")
         self.assertContains(response, "Quitar imagen")
+
+    def test_spanish_issue270_re_review_gettext_gaps(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+        self.user.is_superuser = True
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_superuser", "is_staff"])
+
+        chat_audit = self.client.get("/chat/audit/")
+        self.assertContains(chat_audit, "Desde")
+        self.assertContains(chat_audit, "Hasta")
+
+        target = get_user_model().objects.create_user(
+            username="cuenta-a-eliminar",
+            password="synthetic-target-password",
+        )
+        account_edit = self.client.get(f"/accounts/{target.pk}/edit/")
+        self.assertContains(account_edit, "Editar cuenta-a-eliminar")
+
+        password_reset = self.client.get(f"/accounts/{target.pk}/password/")
+        self.assertContains(password_reset, "Establece una contraseña nueva para cuenta-a-eliminar")
+
+        required_password = self.client.get("/password/change/")
+        self.assertContains(required_password, "Cambiar tu contraseña")
+
+        profile = UserProfile.objects.get_or_create(user=target)[0]
+        profile.deletion_pending = True
+        profile.save(update_fields=["deletion_pending"])
+        pending = self.client.get(f"/accounts/{target.pk}/delete/")
+        self.assertContains(pending, "Eliminar la cuenta de forma permanente")
+
+        from superharry.route_admin import ModelEntryForm
+        route_form = ModelEntryForm([])
+        self.assertEqual(str(route_form.fields["connection"].label), "Conexión existente con proveedor")
+        self.assertEqual(str(route_form.fields["model_id"].label), "ID del modelo")
+        self.assertEqual(str(route_form.fields["model_name"].label), "Nombre del modelo")
+
     def test_interface_language_defaults_persists_and_is_scoped_to_signed_in_user(self):
         self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
         response = self.client.get("/")
