@@ -2,6 +2,12 @@ const composer = document.querySelector("#composer");
 const gettext = window.django && window.django.gettext
   ? window.django.gettext
   : (text) => text;
+const ngettext = window.django && window.django.ngettext
+  ? window.django.ngettext
+  : (singular, plural, count) => count === 1 ? singular : plural;
+const interpolate = window.django && window.django.interpolate
+  ? window.django.interpolate
+  : (text, values) => text.replace(/%\(\w+\)s/g, (match) => values[match.slice(2, -2)]);
 const input = document.querySelector("#message");
 const statusMessage = document.querySelector("#chat-status");
 const messages = document.querySelector("#messages");
@@ -33,7 +39,7 @@ function updateActiveModel(option) {
   const route = option?.dataset.route || option?.value;
   if (!route || !activeModel || !activeModelName) return;
   activeModelName.textContent = route;
-  activeModel.setAttribute("aria-label", `Active model: ${route}`);
+  activeModel.setAttribute("aria-label", interpolate(gettext("Active model: %(route)s"), {route}));
   activeModel.setAttribute("title", route);
 }
 
@@ -46,12 +52,12 @@ function updateContextControls(state) {
   const label = contextCapacity.querySelector("span");
   if (limit > 0) {
     contextCapacity.style.setProperty("--context-used", `${percent == null ? 0 : percent}%`);
-    contextCapacity.setAttribute("aria-label", `Approximate context: ${estimate} used, ${reservation} reserved, ${limit} capacity`);
+    contextCapacity.setAttribute("aria-label", interpolate(gettext("Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"), {used: estimate, reserved: reservation, capacity: limit}));
     if (label) label.textContent = `~${estimate} / ${limit}`;
   } else {
     contextCapacity.style.removeProperty("--context-used");
-    contextCapacity.setAttribute("aria-label", "Context capacity unknown");
-    if (label) label.textContent = "Context unknown";
+    contextCapacity.setAttribute("aria-label", gettext("Context capacity unknown"));
+    if (label) label.textContent = gettext("Context unknown");
   }
   if (compactContext) compactContext.disabled = !state?.compact_eligible;
 }
@@ -71,7 +77,10 @@ document.querySelectorAll(".model-favorite").forEach((button) => button.addEvent
   if (!response.ok) { if (statusMessage) statusMessage.textContent = (await response.json().catch(() => ({}))).error || "Favorite could not be updated."; return; }
   const result = await response.json();
   button.setAttribute("aria-pressed", String(result.favorite));
-  button.setAttribute("aria-label", `${result.favorite ? "Remove" : "Add"} ${button.dataset.model} ${result.favorite ? "from" : "to"} favorites`);
+  const favoriteLabel = result.favorite
+    ? interpolate(gettext("Remove %(model)s from favorites"), {model: button.dataset.model})
+    : interpolate(gettext("Add %(model)s to favorites"), {model: button.dataset.model});
+  button.setAttribute("aria-label", favoriteLabel);
   const row = button.closest(".model-choice");
   if (row) row.dataset.favorite = String(result.favorite);
   reorderModelChoices();
@@ -993,9 +1002,9 @@ function ensureConversationSidebarRow(item) {
     const remove = document.createElement("button");
     remove.type = "submit";
     remove.className = "conversation-delete";
-    remove.setAttribute("aria-label", `Delete conversation: ${item.title || ""}`);
-    remove.title = "Delete conversation";
-    remove.onclick = () => confirm("Permanently delete this conversation?");
+    remove.setAttribute("aria-label", interpolate(gettext("Delete conversation: %(title)s"), {title: item.title || ""}));
+    remove.title = gettext("Delete conversation");
+    remove.onclick = () => confirm(gettext("Permanently delete this conversation?"));
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("class", "sh-icon");
     icon.setAttribute("aria-hidden", "true");
@@ -1246,12 +1255,27 @@ if (conversationNav) {
   let busy = false;
   let visibleOpenRecorded = false;
   const relative = (timestamp) => {
-    if (!timestamp) return "Seen";
+    if (!timestamp) return gettext("Seen");
     const seconds = Math.max(0, (Date.now() - Date.parse(timestamp)) / 1000);
-    if (seconds < 60) return "Seen just now";
-    const units = [[31536000, "y"], [604800, "wk"], [86400, "d"], [3600, "h"], [60, "min"]];
-    const [size, label] = units.find(([length]) => seconds >= length);
-    return `Seen ${Math.floor(seconds / size)} ${label} ago`;
+    if (seconds < 60) return gettext("Seen just now");
+    const units = [
+      [31536000, "y"],
+      [604800, "wk"],
+      [86400, "d"],
+      [3600, "h"],
+      [60, "min"],
+    ];
+    const [size, unit] = units.find(([length]) => seconds >= length);
+    const count = Math.floor(seconds / size);
+    const templates = {
+      y: [gettext("Seen %(count)s y ago"), gettext("Seen %(count)s y ago")],
+      wk: [gettext("Seen %(count)s wk ago"), gettext("Seen %(count)s wk ago")],
+      d: [gettext("Seen %(count)s d ago"), gettext("Seen %(count)s d ago")],
+      h: [gettext("Seen %(count)s h ago"), gettext("Seen %(count)s h ago")],
+      min: [gettext("Seen %(count)s min ago"), gettext("Seen %(count)s min ago")],
+    };
+    const template = ngettext(templates[unit][0], templates[unit][1], count);
+    return interpolate(template, {count});
   };
   async function updateConversationStates() {
     if (busy) return;

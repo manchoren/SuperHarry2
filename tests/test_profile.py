@@ -87,6 +87,35 @@ class ProfileTests(TestCase):
         self.assertContains(response, "Nombre de usuario supplied text")
         self.assertContains(response, "Model output stays original")
 
+    def test_spanish_chat_navigation_and_appearance_strings_use_audit_wording(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+        conversation = Conversation.objects.create(owner=self.user, title="Preserved title")
+        Message.objects.create(
+            conversation=conversation,
+            role="assistant",
+            content="Preserved model output",
+            complete=False,
+        )
+
+        response = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(response, "Nuevo chat")
+        self.assertContains(response, "Mensajes")
+        self.assertContains(response, "Conversaciones")
+        self.assertContains(response, "Barra lateral de conversaciones")
+        self.assertContains(response, "Mostrar u ocultar conversaciones")
+        self.assertContains(response, "Ocultar conversaciones")
+        self.assertContains(response, "Buscar conversaciones")
+        self.assertContains(response, "Buscar conversaciones (próximamente)")
+        self.assertContains(response, "Eliminar conversación")
+        self.assertContains(response, "Modelo activo")
+        self.assertContains(response, "Modelos disponibles")
+        self.assertContains(response, "Respuesta incompleta")
+        self.assertContains(response, "Apariencia")
+        self.assertContains(response, "Sistema")
+        self.assertContains(response, "Preserved title")
+        self.assertContains(response, "Preserved model output")
+
     def test_login_starts_english_temp_selection_and_profile_precedence(self):
         browser = Client()
         response = browser.get("/login/")

@@ -75,6 +75,21 @@ with sync_playwright() as playwright:
     assert page.locator("#message").input_value() == draft
     assert page.evaluate("window.chatFilePond && window.chatFilePond.getFiles().length") == 1
     assert page.get_by_role("button", name="Archivos").is_visible()
+    assert page.get_by_role("button", name="Mostrar u ocultar conversaciones", exact=True).is_visible()
+    assert page.get_by_role("button", name="Ocultar conversaciones", exact=True).is_visible()
+    assert page.get_by_role("button", name="Buscar conversaciones (próximamente)", exact=True).is_visible()
+    assert page.get_by_role("button", name="Eliminar conversación: Synthetic conversation", exact=True).is_visible()
+    assert page.locator('summary[aria-label="Apariencia"]').is_visible()
+    assert page.get_by_text("Conversaciones", exact=True).is_visible()
+    assert page.locator("#messages").get_attribute("aria-label") == "Mensajes"
+
+    page.goto("http://127.0.0.1:18767/")
+    assert page.get_by_text("¿En qué podemos trabajar?", exact=True).is_visible()
+    page.locator(".model-controls").evaluate("(element) => element.open = false")
+    assert page.locator('[role="group"][aria-label="Modelos disponibles"]').count() == 1
+    assert page.get_by_label("Usar memorias guardadas en esta conversación").count() == 1
+    page.locator(".model-controls summary").click()
+    page.goto(f"http://127.0.0.1:18767/chat/{conversation.pk}/")
 
     second_tab = context.new_page()
     second_tab.goto("http://127.0.0.1:18767/")
