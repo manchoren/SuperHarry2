@@ -1915,6 +1915,8 @@ class ChatTests(TestCase):
             conversation = Conversation.objects.get(pk=payload['conversation_id'])
             source = ChatInput.objects.get(conversation=conversation)
             self.assertEqual(source.name, 'source.txt')
+            self.assertEqual(payload['title'], 'source.txt')
+            self.assertEqual(payload['redirect_url'], f'/chat/{conversation.pk}/')
             self.assertEqual(conversation.messages.count(), 0)
             self.assertEqual(
                 (Path(directory) / str(self.user.pk) / str(conversation.pk) / 'committed' / 'input' / 'source.txt').read_bytes(),
@@ -3774,7 +3776,7 @@ class ChatTests(TestCase):
     def test_repeated_submission_delivery_creates_a_separate_audit_record(self):
         from uuid import uuid4
 
-        from superharry.models import ChatProcessingAudit
+        from superharry.models import ChatProcessingAudit, Conversation
 
         submission_id = str(uuid4())
         first = self.client.post("/chat/send/", {
@@ -3794,6 +3796,18 @@ class ChatTests(TestCase):
         self.assertEqual(audits[1].outcome, ChatProcessingAudit.Outcome.SUCCESS)
         self.assertEqual(audits[1].error_code, "")
         self.assertEqual(audits[1].submission_id, audits[0].submission_id)
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertEqual(first["X-Conversation-Title"], "Repeated delivery fixture")
+        self.assertEqual(repeated["X-Conversation-Title"], "Repeated delivery fixture")
+        status = self.client.get("/chat/status/")
+        own_row = next(item for item in status.json()["conversations"] if item["id"] == conversation.pk)
+        self.assertEqual(own_row["title"], "Repeated delivery fixture")
+        self.assertEqual(own_row["url"], f"/chat/{conversation.pk}/")
+        other = Client()
+        other.force_login(get_user_model().objects.create_user(username="sidebar-other"))
+        foreign_status = other.get("/chat/status/")
+        self.assertFalse(any(item["id"] == conversation.pk for item in foreign_status.json()["conversations"]))
+        self.assertEqual(other.get(f"/chat/{conversation.pk}/").status_code, 404)
 
     def test_attachment_replay_is_identical_but_changed_attachment_conflicts(self):
         from uuid import uuid4

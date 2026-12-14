@@ -745,6 +745,7 @@ def upload_sources(request):
             pass
     return JsonResponse({
         "conversation_id": conversation.pk,
+        "title": conversation.title,
         "redirect_url": reverse("chat-history", args=(conversation.pk,)),
         "sources": [
             {"id": source.pk, "name": source.name, "media_type": source.media_type}
@@ -1182,11 +1183,13 @@ def conversation_status(request):
     conversations = Conversation.objects.filter(owner=request.user).annotate(
         thinking=Exists(active),
         latest_completed=Max("messages__completed_at", filter=Q(messages__role=Message.Role.ASSISTANT, messages__complete=True)),
-    )
+    ).order_by("-pk")
     items = []
     for conversation in conversations:
         unread = conversation.latest_completed and (not conversation.seen_through or conversation.latest_completed > conversation.seen_through)
-        items.append({"id": conversation.pk, "state": "thinking" if conversation.thinking else "unread" if unread else "seen",
+        items.append({"id": conversation.pk, "title": conversation.title,
+                      "url": reverse("chat-history", args=(conversation.pk,)),
+                      "state": "thinking" if conversation.thinking else "unread" if unread else "seen",
                       "last_opened": conversation.last_opened_at.isoformat() if conversation.last_opened_at else None})
     return JsonResponse({"conversations": items})
 
@@ -1389,6 +1392,8 @@ def reply_response(submission, route_id, max_response_characters, skill, selecte
     conversation_id = submission.reply.conversation_id
     response["X-Conversation-Id"] = str(conversation_id)
     response["Location"] = reverse("chat-history", args=(conversation_id,))
+    title = submission.reply.conversation.title.encode("latin-1", "replace").decode("latin-1")
+    response["X-Conversation-Title"] = title
     return response
 
 
@@ -1442,7 +1447,9 @@ def start_submission(request, identity, create_reply, prompt_text, selected_skil
         audit.state = ChatProcessingAudit.State.TERMINAL
         audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "outcome", "error_code", "explanation", "terminal_at", "state", "updated_at"))
         location = reverse("chat-history", args=(submission.reply.conversation_id,))
-        return HttpResponse(status=204, headers={"Location": location})
+        title = submission.reply.conversation.title.encode("latin-1", "replace").decode("latin-1")
+        response = HttpResponse(status=204, headers={"Location": location, "X-Conversation-Title": title})
+        return response
     if response_limit is None:
         audit.stage = "finalization"
         audit.outcome = "success"
@@ -1450,7 +1457,8 @@ def start_submission(request, identity, create_reply, prompt_text, selected_skil
         audit.state = ChatProcessingAudit.State.TERMINAL
         audit.save(update_fields=("submission", "stage", "outcome", "terminal_at", "state", "updated_at"))
         location = reverse("chat-history", args=(submission.reply.conversation_id,))
-        return HttpResponse(status=204, headers={"Location": location})
+        title = submission.reply.conversation.title.encode("latin-1", "replace").decode("latin-1")
+        return HttpResponse(status=204, headers={"Location": location, "X-Conversation-Title": title})
     audit.stage = "model_gateway"
     audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "stage", "updated_at"))
     return reply_response(submission, route_id, response_limit, skill, selected_skill, skill_mentions, reasoning_effort)

@@ -934,9 +934,113 @@ composer?.querySelector("#attachment")?.addEventListener("change", () => {
   freshSubmissionId(composer);
 });
 
-function continueWithFirstConversation(location) {
+function ensureConversationSidebarRow(item) {
+  const nav = document.querySelector(".conversation-nav");
+  if (!nav) return;
+  const list = nav.querySelector("ul");
+  if (!list) return;
+  list.querySelector(".muted")?.remove();
+  let row = nav.querySelector(`[data-row-conversation-id="${item.id}"]`);
+  if (!row) {
+    row = Array.from(nav.querySelectorAll(".conversation-row")).find((candidate) =>
+      candidate.querySelector("a")?.getAttribute("href") === item.url
+    ) || null;
+  }
+  if (!row) {
+    row = document.createElement("li");
+    row.className = "conversation-row";
+    row.dataset.rowConversationId = String(item.id);
+    const link = document.createElement("a");
+    link.dataset.conversationId = String(item.id);
+    const state = document.createElement("small");
+    state.className = "conversation-state";
+    state.dataset.conversationId = String(item.id);
+    state.setAttribute("aria-live", "polite");
+    link.append(document.createTextNode(item.title || ""));
+    link.append(" ", state);
+    const deleteForm = document.createElement("form");
+    deleteForm.method = "post";
+    deleteForm.action = `/chat/${item.id}/delete/`;
+    deleteForm.className = "conversation-delete-form";
+    const confirmed = document.createElement("input");
+    confirmed.type = "hidden";
+    confirmed.name = "confirmed";
+    confirmed.value = "1";
+    deleteForm.append(confirmed);
+    const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value;
+    if (token) {
+      const csrf = document.createElement("input");
+      csrf.type = "hidden";
+      csrf.name = "csrfmiddlewaretoken";
+      csrf.value = token;
+      deleteForm.append(csrf);
+    }
+    const activeId = nav.dataset.activeId;
+    if (activeId && activeId !== String(item.id)) {
+      const returnTo = document.createElement("input");
+      returnTo.type = "hidden";
+      returnTo.name = "return_to_conversation";
+      returnTo.value = activeId;
+      deleteForm.append(returnTo);
+    }
+    const remove = document.createElement("button");
+    remove.type = "submit";
+    remove.className = "conversation-delete";
+    remove.setAttribute("aria-label", `Delete conversation: ${item.title || ""}`);
+    remove.title = "Delete conversation";
+    remove.onclick = () => confirm("Permanently delete this conversation?");
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("class", "sh-icon");
+    icon.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "/static/superharry/components-icons.svg#icon-trash");
+    icon.append(use);
+    remove.append(icon);
+    deleteForm.append(remove);
+    row.append(link, deleteForm);
+    list.prepend(row);
+  } else {
+    const link = row.querySelector("a");
+    if (link) {
+      link.firstChild && (link.firstChild.textContent = item.title || "");
+    }
+  }
+  const link = row.querySelector("a");
+  if (link) {
+    link.href = item.url;
+    if (String(nav.dataset.activeId) === String(item.id)) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  return row;
+}
+
+async function refreshConversationSidebar(location) {
+  const nav = document.querySelector(".conversation-nav");
+  if (!nav || !location) return;
+  const conversationId = location.match(/\/chat\/(\d+)\/?$/)?.[1];
+  if (conversationId) nav.dataset.activeId = conversationId;
+  const title = nav.dataset.savedTitle;
+  if (conversationId && title) {
+    ensureConversationSidebarRow({id: conversationId, title, url: location, state: "seen", last_opened: null});
+  }
+  try {
+    const response = await fetch(nav.dataset.statusUrl, {cache: "no-store"});
+    if (!response.ok) return;
+    const data = await response.json();
+    const list = nav.querySelector("ul");
+    [...data.conversations].reverse().forEach((item) => {
+      const row = ensureConversationSidebarRow(item);
+      if (row && list) list.prepend(row);
+    });
+  } catch { /* Retry on the next poll. */ }
+}
+
+function continueWithFirstConversation(location, title) {
   if (!location) return;
   window.history.replaceState({}, "", location);
+  const nav = document.querySelector(".conversation-nav");
+  if (nav && title) nav.dataset.savedTitle = title;
+  refreshConversationSidebar(location);
   composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
   const conversationId = location.match(/\/chat\/(\d+)\/?$/)?.[1];
   if (conversationId) {
@@ -1042,6 +1146,7 @@ async function submitChat(event) {
     const conversationId = response.headers.get("X-Conversation-Id");
     const location = response.headers.get("Location")
       || (conversationId ? `/chat/${conversationId}/` : null);
+    const conversationTitle = response.headers.get("X-Conversation-Title");
     if (sendingMessage) {
       composerReplayPayload = cloneFormData(data);
       composerSubmissionSignature = composerSignature(form);
@@ -1052,7 +1157,7 @@ async function submitChat(event) {
       composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
     }
     if (location && firstMessage) {
-      continueWithFirstConversation(location);
+      continueWithFirstConversation(location, conversationTitle);
     }
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
@@ -1086,7 +1191,7 @@ async function submitChat(event) {
     } catch (error) {
       if (sendingMessage) composerSubmissionState = "uncertain";
       if (firstMessage && location) {
-        continueWithFirstConversation(location);
+        continueWithFirstConversation(location, response.headers.get("X-Conversation-Title"));
         throw error;
       }
       throw error;
@@ -1107,7 +1212,7 @@ async function submitChat(event) {
     statusMessage.textContent = error.message;
     const recoveryLocation = response?.headers?.get("Location");
     if (firstMessage && recoveryLocation) {
-      continueWithFirstConversation(recoveryLocation);
+      continueWithFirstConversation(recoveryLocation, response?.headers?.get("X-Conversation-Title"));
       input.readOnly = false;
       chatButtons.forEach((button) => { button.disabled = false; });
       refreshContextControls();
@@ -1156,7 +1261,10 @@ if (conversationNav) {
           }
         }
       }
-      data.conversations.forEach((item) => {
+      const list = conversationNav.querySelector("ul");
+      [...data.conversations].reverse().forEach((item) => {
+        const row = ensureConversationSidebarRow(item);
+        if (row && list) list.prepend(row);
         const label = conversationNav.querySelector(`[data-conversation-id="${item.id}"]`);
         if (label) label.textContent = item.state === "thinking" ? "◌ Thinking…" : item.state === "unread" ? "● New response" : `✓ ${relative(item.last_opened)}`;
       });
@@ -1330,7 +1438,35 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
         return;
       }
       if (payload.redirect_url) {
-        window.location.href = payload.redirect_url;
+        window.history.replaceState({}, "", payload.redirect_url);
+        continueWithFirstConversation(payload.redirect_url, payload.title);
+        form.action = new URL(`sources/upload/`, new URL(payload.redirect_url, window.location.href)).pathname;
+        const composerForm = document.querySelector("#composer");
+        if (composerForm) {
+          composerForm.action = new URL("send/", new URL(payload.redirect_url, window.location.href)).pathname;
+        }
+        refreshConversationSidebar(payload.redirect_url);
+        payload.sources.forEach((source) => {
+          const list = document.querySelector("#files-sources-list");
+          list?.querySelector(".sh-empty")?.remove();
+          if (list?.querySelector(`[data-source-id="${source.id}"]`)) return;
+          const row = document.createElement("li");
+          row.dataset.sourceId = String(source.id);
+          const name = document.createElement("strong");
+          name.textContent = source.name;
+          const actions = document.createElement("div");
+          actions.className = "conversation-file-actions";
+          const download = document.createElement("a");
+          download.className = "sh-button sh-button-secondary";
+          download.href = `/inputs/${source.id}/download/`;
+          download.textContent = "Download";
+          actions.append(download);
+          row.append(name, actions);
+          list?.append(row);
+        });
+        status.textContent = "Files added.";
+        input.value = "";
+        setPanel(true);
         return;
       }
       const list = document.querySelector("#files-sources-list");
