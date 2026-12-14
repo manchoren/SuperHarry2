@@ -1,4 +1,5 @@
 import re
+from django.utils.translation import gettext
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models.functions import Substr
@@ -48,8 +49,8 @@ class MemoryDetail(OwnedMemoryView, DetailView):
         context = super().get_context_data(**kwargs)
         context.update({
             "back_url": reverse("memories"),
-            "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")},
-                            {"label": "Memory details", "url": ""}],
+            "breadcrumbs": [{"label": gettext("Saved memories"), "url": reverse("memories")},
+                            {"label": gettext("Memory details"), "url": ""}],
         })
         return context
 
@@ -60,7 +61,7 @@ class MemoryCreate(OwnedMemoryView, CreateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context.update({"back_url": reverse("memories"), "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")}, {"label": "Add memory", "url": ""}]})
+        context.update({"back_url": reverse("memories"), "breadcrumbs": [{"label": gettext("Saved memories"), "url": reverse("memories")}, {"label": gettext("Add memory"), "url": ""}]})
         return context
 
     def form_valid(self, form):
@@ -74,7 +75,7 @@ class MemoryEdit(OwnedMemoryView, UpdateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context.update({"back_url": reverse("memory-detail", args=(self.object.pk,)), "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")}, {"label": "Memory details", "url": reverse("memory-detail", args=(self.object.pk,))}, {"label": "Edit", "url": ""}]})
+        context.update({"back_url": reverse("memory-detail", args=(self.object.pk,)), "breadcrumbs": [{"label": gettext("Saved memories"), "url": reverse("memories")}, {"label": gettext("Memory details"), "url": reverse("memory-detail", args=(self.object.pk,))}, {"label": gettext("Edit"), "url": ""}]})
         return context
 
     def form_valid(self, form):
@@ -93,5 +94,5 @@ class MemoryDelete(OwnedMemoryView, DeleteView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         detail_url = reverse("memory-detail", args=(self.object.pk,))
-        context.update({"back_url": detail_url, "breadcrumbs": [{"label": "Saved memories", "url": reverse("memories")}, {"label": "Memory details", "url": detail_url}, {"label": "Delete", "url": ""}]})
+        context.update({"back_url": detail_url, "breadcrumbs": [{"label": gettext("Saved memories"), "url": reverse("memories")}, {"label": gettext("Memory details"), "url": detail_url}, {"label": gettext("Delete"), "url": ""}]})
         return context

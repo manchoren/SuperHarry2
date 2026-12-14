@@ -6,12 +6,52 @@ from uuid import NAMESPACE_URL, uuid5
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
+from django.utils.html import escape
 
-from superharry.models import Conversation
+from superharry.models import Conversation, UserProfile
 
 
 @override_settings(OMNIROUTE_URL="http://gateway", OMNIROUTE_API_KEY="key", CHAT_MODEL="test/model")
 class SchedulerTests(TestCase):
+    def test_schedule_routes_use_es_419_labels_and_preserve_enum_values(self):
+        from superharry.models import Schedule, ScheduleOccurrence
+
+        owner = get_user_model().objects.create_user(username="spanish-schedule-owner")
+        UserProfile.objects.create(user=owner, interface_language="es-419")
+        conversation = Conversation.objects.create(owner=owner, title="Conversación de prueba")
+        schedule = Schedule.objects.create(
+            owner=owner,
+            conversation=conversation,
+            prompt="Prompt original que debe conservarse: café & exacto.",
+            next_run=datetime(2099, 1, 1, 12, tzinfo=timezone.utc),
+            timezone="America/Guayaquil",
+            repetition="once",
+            preferred_model="test/synthetic-model",
+        )
+        ScheduleOccurrence.objects.create(
+            schedule=schedule,
+            due_at=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+            status="missed",
+        )
+        self.client.force_login(owner)
+
+        listing = self.client.get("/schedules/")
+        self.assertContains(listing, "Tareas programadas")
+        self.assertContains(listing, "Consulta las próximas tareas y su último resultado.")
+        self.assertContains(listing, "Tus tareas programadas")
+        self.assertContains(listing, "No se ejecutó a tiempo")
+        self.assertContains(listing, "Prompt original", status_code=200)
+
+        detail = self.client.get(f"/schedules/{schedule.pk}/")
+        self.assertContains(detail, "Detalles de la tarea")
+        self.assertContains(detail, "Instrucción")
+        self.assertContains(detail, escape("Prompt original que debe conservarse: café & exacto."))
+        self.assertContains(detail, "Próxima ejecución")
+        self.assertContains(detail, "Una vez")
+        self.assertContains(detail, "Último resultado")
+        self.assertContains(detail, "No se ejecutó a tiempo")
+        self.assertContains(detail, "Modelo preferido")
+        self.assertContains(detail, "Archivos de entrada de la conversación")
     def test_grace_window_is_rechecked_after_model_catalog_lookup(self):
         from superharry.models import Schedule
 
@@ -105,7 +145,7 @@ class SchedulerTests(TestCase):
             self.assertContains(response, heading)
         self.assertContains(response, "<table", html=False)
         self.assertContains(response, "Scheduled")
-        self.assertContains(response, "complete")
+        self.assertContains(response, "Complete")
         self.assertNotContains(response, "Preferred model")
         self.assertNotContains(response, "Save model")
         self.assertNotContains(response, "Cancel schedule")

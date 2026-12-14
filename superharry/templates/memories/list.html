@@ -1,28 +1,29 @@
 {% extends 'ui/base.html' %}
-{% block title %}Saved memories{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Saved memories" %}{% endblock %}
 {% block ui_content %}
 <header class="sh-heading">
   <div>
-    <h1>Saved memories</h1>
-    <p class="sh-muted">Only you can inspect and manage your saved memories.</p>
+    <h1>{% translate "Saved memories" %}</h1>
+    <p class="sh-muted">{% translate "Only you can inspect and manage your saved memories." %}</p>
   </div>
-  <a class="sh-button sh-button-primary" href="{% url 'memory-create' %}">Add a memory</a>
+  <a class="sh-button sh-button-primary" href="{% url 'memory-create' %}">{% translate "Add a memory" %}</a>
 </header>
 
 {% if memories %}
-  <div class="sh-table-region" role="region" aria-label="Saved memories" tabindex="0">
+  <div class="sh-table-region" role="region" aria-label="{% translate 'Saved memories' %}" tabindex="0">
     <table class="sh-table sh-table-actions sh-compact-records">
-      <thead><tr><th scope="col">Memory</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">{% translate "Memory" %}</th><th scope="col">{% translate "Actions" %}</th></tr></thead>
       <tbody>
         {% for memory in memories %}
           <tr class="sh-compact-record">
-            <th class="sh-compact-record" scope="row" data-label="Memory">
-              <a href="{% url 'memory-detail' memory.pk %}">View memory</a>
+            <th class="sh-compact-record" scope="row" data-label="{% translate 'Memory' %}">
+              <a href="{% url 'memory-detail' memory.pk %}">{% translate "View memory" %}</a>
               <p class="sh-memory-preview">{{ memory.content|truncatechars:160 }}</p>
             </th>
-            <td class="sh-compact-record" data-label="Actions"><div class="sh-actions">
-              <a class="sh-button sh-button-quiet" href="{% url 'memory-edit' memory.pk %}">Edit</a>
-              <a class="sh-button sh-button-danger" href="{% url 'memory-delete' memory.pk %}">Delete</a>
+            <td class="sh-compact-record" data-label="{% translate 'Actions' %}"><div class="sh-actions">
+              <a class="sh-button sh-button-quiet" href="{% url 'memory-edit' memory.pk %}">{% translate "Edit" %}</a>
+              <a class="sh-button sh-button-danger" href="{% url 'memory-delete' memory.pk %}">{% translate "Delete" %}</a>
             </div></td>
           </tr>
         {% endfor %}
@@ -31,9 +32,9 @@
   </div>
 {% else %}
   <div class="sh-empty">
-    <strong>No saved memories yet</strong>
-    <p>Add a memory when you are ready. You choose whether a conversation can use it.</p>
-    <a class="sh-button sh-button-primary" href="{% url 'memory-create' %}">Add a memory</a>
+    <strong>{% translate "No saved memories yet" %}</strong>
+    <p>{% translate "Add a memory when you are ready. You choose whether a conversation can use it." %}</p>
+    <a class="sh-button sh-button-primary" href="{% url 'memory-create' %}">{% translate "Add a memory" %}</a>
   </div>
 {% endif %}
 {% endblock %}

@@ -1,6 +1,6 @@
 {% extends 'ui/base.html' %}
-{% load static tz %}
-{% block title %}Schedules{% endblock %}
+{% load static tz i18n %}
+{% block title %}{% translate "Schedules" %}{% endblock %}
 {% block extra_head %}
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'superharry/schedules.css' %}">
@@ -10,49 +10,59 @@
   {% include 'includes/contextual_navigation.html' with back_url='/' breadcrumbs=context_breadcrumbs %}
   <header class="sh-heading schedule-page-heading">
     <div>
-      <h1>Schedules</h1>
-      <p class="sh-muted">Review upcoming work and its latest result.</p>
+      <h1>{% translate "Schedules" %}</h1>
+      <p class="sh-muted">{% translate "Review upcoming work and its latest result." %}</p>
     </div>
   </header>
   {% if schedules %}
-    <div class="sh-table-region schedule-table-region" role="region" aria-label="Scheduled tasks" tabindex="0">
+    <div class="sh-table-region schedule-table-region" role="region" aria-label="{% translate 'Scheduled tasks' %}" tabindex="0">
       <table class="sh-table sh-table-actions sh-compact-records schedule-table">
-        <caption class="schedule-caption">Your scheduled tasks</caption>
+        <caption class="schedule-caption">{% translate "Your scheduled tasks" %}</caption>
         <thead>
           <tr>
-            <th scope="col">Task</th>
-            <th scope="col">Status</th>
-            <th scope="col">Next execution</th>
-            <th scope="col">Latest result</th>
-            <th scope="col"><span class="sh-sr-only">Details</span></th>
+            <th scope="col">{% translate "Task" %}</th>
+            <th scope="col">{% translate "Status" %}</th>
+            <th scope="col">{% translate "Next execution" %}</th>
+            <th scope="col">{% translate "Latest result" %}</th>
+            <th scope="col"><span class="sh-sr-only">{% translate "Details" %}</span></th>
           </tr>
         </thead>
         <tbody>
         {% for schedule in schedules %}
           <tr class="sh-compact-record">
-            <th class="sh-compact-record" scope="row" data-label="Task">
+            <th class="sh-compact-record" scope="row" data-label="{% translate 'Task' %}">
               <div class="schedule-task-content">
-                <span class="schedule-task-title">Scheduled task #{{ schedule.pk }}</span>
+                <span class="schedule-task-title">{% blocktranslate with schedule_id=schedule.pk %}Scheduled task #{{ schedule_id }}{% endblocktranslate %}</span>
                 <span class="schedule-task-prompt">{{ schedule.prompt|truncatechars:100 }}</span>
                 <a class="schedule-conversation" href="{% url 'chat-history' schedule.conversation_id %}">{{ schedule.conversation.title }}</a>
                 {% if schedule.created_by_id %}<span class="schedule-provenance">Created by scheduled task #{{ schedule.created_by.schedule_id }} (run #{{ schedule.created_by_id }})</span>{% endif %}
               </div>
             </th>
-            <td class="sh-compact-record" data-label="Status">
-              {% if schedule.canceled %}<span class="sh-status schedule-status">Canceled</span>
-              {% elif schedule.running %}<span class="sh-status sh-status-info schedule-status">Running</span>
-              {% elif schedule.next_run %}<span class="sh-status sh-status-success schedule-status">Scheduled</span>
-              {% else %}<span class="sh-status schedule-status">Submitted or finished</span>{% endif %}
+            <td class="sh-compact-record" data-label="{% translate 'Status' %}">
+              {% if schedule.canceled %}<span class="sh-status schedule-status">{% translate "Canceled" %}</span>
+              {% elif schedule.running %}<span class="sh-status sh-status-info schedule-status">{% translate "Running" %}</span>
+              {% elif schedule.next_run %}<span class="sh-status sh-status-success schedule-status">{% translate "Scheduled" %}</span>
+              {% else %}<span class="sh-status schedule-status">{% translate "Submitted or finished" %}</span>{% endif %}
             </td>
-            <td class="sh-compact-record schedule-next-run" data-label="Next execution">
+            <td class="sh-compact-record schedule-next-run" data-label="{% translate 'Next execution' %}">
               {% if schedule.next_run %}{% localtime off %}{{ schedule.local_next_run|date:"Y-m-d H:i T" }}{% endlocaltime %}<span>({{ schedule.timezone }})</span>
-              {% else %}<span class="sh-muted">None scheduled</span>{% endif %}
+              {% else %}<span class="sh-muted">{% translate "None scheduled" %}</span>{% endif %}
             </td>
-            <td class="sh-compact-record schedule-outcome" data-label="Latest result">
-              {% if schedule.latest_outcome == "needs_user_input" %}Needs user input{% else %}{{ schedule.latest_outcome|default:"No result yet" }}{% endif %}
+            <td class="sh-compact-record schedule-outcome" data-label="{% translate 'Latest result' %}">
+              {% if schedule.latest_outcome == "needs_user_input" %}{% translate "Needs user input" %}
+              {% elif schedule.latest_outcome == "missed" %}{% translate "No se ejecutó a tiempo" %}
+              {% elif schedule.latest_outcome == "complete" %}{% translate "Complete" %}
+              {% elif schedule.latest_outcome == "failed" %}{% translate "Failed" %}
+              {% elif schedule.latest_outcome == "cancelled" %}{% translate "Cancelled" %}
+              {% elif schedule.latest_outcome == "running" %}{% translate "Running" %}
+              {% elif schedule.latest_outcome == "claimed" %}{% translate "Queued" %}
+              {% elif schedule.latest_outcome == "skipped" %}{% translate "Skipped" %}
+              {% elif schedule.latest_outcome == "interrupted" %}{% translate "Interrupted" %}
+              {% elif schedule.latest_outcome == "timeout" %}{% translate "Timed out" %}
+              {% elif schedule.latest_outcome %}{{ schedule.latest_outcome }}{% else %}{% translate "No result yet" %}{% endif %}
             </td>
             <td class="sh-compact-record schedule-detail-cell" data-label="Details">
-              <a class="sh-button sh-button-secondary" href="{% url 'schedule-detail' schedule.pk %}?origin=schedules" aria-label="View details for scheduled task #{{ schedule.pk }}">View details</a>
+              <a class="sh-button sh-button-secondary" href="{% url 'schedule-detail' schedule.pk %}?origin=schedules" aria-label="{% blocktranslate with schedule_id=schedule.pk %}View details for scheduled task #{{ schedule_id }}{% endblocktranslate %}">{% translate "View details" %}</a>
             </td>
           </tr>
         {% endfor %}
@@ -61,8 +71,8 @@
     </div>
   {% else %}
     <section class="sh-empty schedule-empty" aria-labelledby="schedule-empty-title">
-      <h2 id="schedule-empty-title">No scheduled tasks</h2>
-      <p class="sh-muted">When a conversation has scheduled work, its next run and latest result will appear here.</p>
+      <h2 id="schedule-empty-title">{% translate "No scheduled tasks" %}</h2>
+      <p class="sh-muted">{% translate "When a conversation has scheduled work, its next run and latest result will appear here." %}</p>
     </section>
   {% endif %}
   </section>

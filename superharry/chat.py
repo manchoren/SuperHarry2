@@ -22,6 +22,7 @@ from django.http import Http404, HttpResponse, JsonResponse, StreamingHttpRespon
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
@@ -1270,7 +1271,7 @@ def schedule_menu(request):
     except GatewayFailure:
         routes = []
     return render(request, "schedules.html", {"schedules": schedules, "routes": routes,
-                   "context_breadcrumbs": [{"label": "Schedules", "url": ""}]})
+                   "context_breadcrumbs": [{"label": gettext("Schedules"), "url": ""}]})
 
 
 @never_cache
@@ -1293,14 +1294,15 @@ def schedule_detail(request, schedule_id):
         routes = []
     latest_occurrence = schedule.occurrences.select_related("reply").order_by("-due_at", "-pk").first()
     back_url = reverse("schedules")
-    breadcrumbs = [{"label": "Schedules", "url": back_url}, {"label": f"Scheduled task #{schedule.pk}", "url": ""}]
+    breadcrumbs = [{"label": gettext("Schedules"), "url": back_url},
+                   {"label": gettext("Scheduled task #%(schedule_id)s") % {"schedule_id": schedule.pk}, "url": ""}]
     if request.GET.get("origin") == "schedules":
         back_url += "?origin=schedules"
     elif request.GET.get("origin") == "schedule-detail" and request.GET.get("id", "").isdigit():
         previous = get_object_or_404(Schedule, pk=int(request.GET["id"]), owner=request.user)
         back_url = reverse("schedule-detail", args=(previous.pk,))
-        breadcrumbs.insert(1, {"label": f"Scheduled task #{previous.pk}", "url": back_url})
-        breadcrumbs[-1]["label"] = f"Scheduled task #{schedule.pk}"
+        breadcrumbs.insert(1, {"label": gettext("Scheduled task #%(schedule_id)s") % {"schedule_id": previous.pk}, "url": back_url})
+        breadcrumbs[-1]["label"] = gettext("Scheduled task #%(schedule_id)s") % {"schedule_id": schedule.pk}
     return render(
         request,
         "schedule_detail.html",

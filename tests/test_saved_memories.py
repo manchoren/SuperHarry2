@@ -2,6 +2,9 @@ import re
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
+from django.utils.html import escape
+
+from superharry.models import UserProfile
 
 
 class SavedMemoryTests(TestCase):
@@ -33,7 +36,7 @@ class SavedMemoryTests(TestCase):
 
         detail = self.browser.get(f"/memories/{memory_id}/")
 
-        self.assertContains(detail, content)
+        self.assertContains(detail, escape(content))
         self.assertContains(detail, "Edit")
         self.assertContains(detail, "Delete")
 
@@ -94,3 +97,32 @@ class SavedMemoryTests(TestCase):
 
     def test_signed_out_visitors_cannot_list_saved_memories(self):
         self.assertRedirects(Client().get("/memories/"), "/login/?next=/memories/")
+
+    def test_saved_memory_routes_use_es_419_and_preserve_authored_text(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+        content = "Mantén el contenido exacto: café, símbolos & <not>HTML</not>"
+        self.post_form("/memories/new/", content=content)
+        memory = self.user.savedmemory_set.get()
+
+        listing = self.browser.get("/memories/")
+        self.assertContains(listing, "Memorias guardadas")
+        self.assertContains(listing, "Solo tú puedes consultar y administrar tus memorias guardadas.")
+        self.assertContains(listing, "Agregar memoria")
+        self.assertContains(listing, "Memoria")
+        self.assertContains(listing, "Acciones")
+
+        detail = self.browser.get(f"/memories/{memory.pk}/")
+        self.assertContains(detail, "Detalles de la memoria")
+        self.assertContains(detail, "Solo tu cuenta puede acceder.")
+        self.assertContains(detail, escape(content))
+
+        edit = self.browser.get(f"/memories/{memory.pk}/edit/")
+        self.assertContains(edit, "Editar memoria")
+        self.assertContains(edit, "Contenido")
+        self.assertContains(edit, "Guardar memoria")
+        self.assertContains(edit, "Cancelar")
+
+        delete = self.browser.get(f"/memories/{memory.pk}/delete/")
+        self.assertContains(delete, "¿Eliminar la memoria?")
+        self.assertContains(delete, "Esto elimina la memoria de tu cuenta de forma permanente.")
+        self.assertContains(delete, escape(content))

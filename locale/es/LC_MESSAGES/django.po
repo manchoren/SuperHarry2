@@ -277,81 +277,198 @@ msgstr "Revisar la eliminación de todas las versiones en"
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
-msgid "What can we work on?"
-msgstr "¿En qué podemos trabajar?"
-
-msgid "Messages"
-msgstr "Mensajes"
-
-msgid "Scheduled tasks"
-msgstr "Tareas programadas"
-
-msgid "Conversation sidebar"
-msgstr "Barra lateral de conversaciones"
-
-msgid "Toggle conversations"
-msgstr "Mostrar u ocultar conversaciones"
-
-msgid "Search conversations"
-msgstr "Buscar conversaciones"
-
-msgid "Search conversations (coming later)"
-msgstr "Buscar conversaciones (próximamente)"
-
-msgid "Hide conversations"
-msgstr "Ocultar conversaciones"
-
-msgid "Delete conversation"
-msgstr "Eliminar conversación"
-
-msgid "Delete conversation: %(title)s"
-msgstr "Eliminar conversación: %(title)s"
-
-msgid "Active model"
-msgstr "Modelo activo"
-
-msgid "Active model: %(model)s"
-msgstr "Modelo activo: %(model)s"
-
-msgid "Available models"
-msgstr "Modelos disponibles"
-
-msgid "Favorite model"
-msgstr "Modelo favorito"
-
-msgid "Add %(model)s to favorites"
-msgstr "Agregar %(model)s a favoritos"
-
-msgid "Remove %(model)s from favorites"
-msgstr "Quitar %(model)s de favoritos"
-
-msgid "Free"
-msgstr "Gratis"
-
-msgid "unavailable"
-msgstr "no disponible"
-
-msgid "Use saved memories in this conversation"
-msgstr "Usar memorias guardadas en esta conversación"
-
-msgid "Seen"
-msgstr "Visto"
-
-msgid "Incomplete reply"
-msgstr "Respuesta incompleta"
-
-msgid "Retry reply"
-msgstr "Reintentar respuesta"
-
-msgid "Context unknown"
-msgstr "Contexto desconocido"
-
-msgid "Context capacity unknown"
-msgstr "Capacidad de contexto desconocida"
-
-msgid ""
-"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
-"capacity"
+msgid "Only you can inspect and manage your saved memories."
 msgstr ""
-"Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
-" de capacidad"
+
+msgid "Add a memory"
+msgstr ""
+
+msgid "Add memory"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "View memory"
+msgstr ""
+
+msgid "Memory details"
+msgstr ""
+
+msgid "Saved memory"
+msgstr ""
+
+msgid "Private to your account."
+msgstr ""
+
+msgid "Only your account can access this saved memory."
+msgstr ""
+
+msgid "Content"
+msgstr ""
+
+msgid "Save memory"
+msgstr ""
+
+msgid "Edit memory"
+msgstr ""
+
+msgid "Delete memory?"
+msgstr ""
+
+msgid "Delete memory"
+msgstr ""
+
+msgid "This permanently removes the memory from your account."
+msgstr ""
+
+msgid "Review upcoming work and its latest result."
+msgstr ""
+
+msgid "Your scheduled tasks"
+msgstr ""
+
+msgid "Task"
+msgstr ""
+
+msgid "Scheduled task #%(schedule_id)s"
+msgstr ""
+
+msgid "View details"
+msgstr ""
+
+msgid "View details for scheduled task #%(schedule_id)s"
+msgstr ""
+
+msgid "Task details"
+msgstr ""
+
+msgid "Prompt"
+msgstr ""
+
+msgid "Next execution"
+msgstr ""
+
+msgid "None scheduled"
+msgstr ""
+
+msgid "Repetition"
+msgstr ""
+
+msgid "Once"
+msgstr ""
+
+msgid "Latest result"
+msgstr ""
+
+msgid "Latest execution"
+msgstr ""
+
+msgid "Submitted or finished"
+msgstr ""
+
+msgid "No se ejecutó a tiempo"
+msgstr ""
+
+msgid "Needs user input"
+msgstr ""
+
+msgid "Preferred model"
+msgstr ""
+
+msgid "Conversation inputs"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Conversation"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Breadcrumb"
+msgstr ""
+
+#~ msgid "What can we work on?"
+#~ msgstr "¿En qué podemos trabajar?"
+
+#~ msgid "Messages"
+#~ msgstr "Mensajes"
+
+#~ msgid "Scheduled tasks"
+#~ msgstr "Tareas programadas"
+
+#~ msgid "Conversation sidebar"
+#~ msgstr "Barra lateral de conversaciones"
+
+#~ msgid "Toggle conversations"
+#~ msgstr "Mostrar u ocultar conversaciones"
+
+#~ msgid "Search conversations"
+#~ msgstr "Buscar conversaciones"
+
+#~ msgid "Search conversations (coming later)"
+#~ msgstr "Buscar conversaciones (próximamente)"
+
+#~ msgid "Hide conversations"
+#~ msgstr "Ocultar conversaciones"
+
+#~ msgid "Delete conversation"
+#~ msgstr "Eliminar conversación"
+
+#~ msgid "Delete conversation: %(title)s"
+#~ msgstr "Eliminar conversación: %(title)s"
+
+#~ msgid "Active model"
+#~ msgstr "Modelo activo"
+
+#~ msgid "Active model: %(model)s"
+#~ msgstr "Modelo activo: %(model)s"
+
+#~ msgid "Available models"
+#~ msgstr "Modelos disponibles"
+
+#~ msgid "Favorite model"
+#~ msgstr "Modelo favorito"
+
+#~ msgid "Add %(model)s to favorites"
+#~ msgstr "Agregar %(model)s a favoritos"
+
+#~ msgid "Remove %(model)s from favorites"
+#~ msgstr "Quitar %(model)s de favoritos"
+
+#~ msgid "Free"
+#~ msgstr "Gratis"
+
+#~ msgid "unavailable"
+#~ msgstr "no disponible"
+
+#~ msgid "Use saved memories in this conversation"
+#~ msgstr "Usar memorias guardadas en esta conversación"
+
+#~ msgid "Seen"
+#~ msgstr "Visto"
+
+#~ msgid "Incomplete reply"
+#~ msgstr "Respuesta incompleta"
+
+#~ msgid "Retry reply"
+#~ msgstr "Reintentar respuesta"
+
+#~ msgid "Context unknown"
+#~ msgstr "Contexto desconocido"
+
+#~ msgid "Context capacity unknown"
+#~ msgstr "Capacidad de contexto desconocida"
+
+#~ msgid ""
+#~ "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+#~ "capacity"
+#~ msgstr ""
+#~ "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
+#~ " de capacidad"
