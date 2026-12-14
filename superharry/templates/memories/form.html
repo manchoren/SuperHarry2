@@ -1,18 +1,19 @@
 {% extends 'ui/base.html' %}
-{% block title %}{% if object %}Edit memory{% else %}Add a memory{% endif %}{% endblock %}
+{% load i18n %}
+{% block title %}{% if object %}{% translate "Edit memory" %}{% else %}{% translate "Add a memory" %}{% endif %}{% endblock %}
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url=back_url breadcrumbs=breadcrumbs %}
-<header class="sh-heading"><div><h1>{% if object %}Edit memory{% else %}Add a memory{% endif %}</h1><p class="sh-muted">Only your account can access this saved memory.</p></div></header>
+<header class="sh-heading"><div><h1>{% if object %}{% translate "Edit memory" %}{% else %}{% translate "Add a memory" %}{% endif %}</h1><p class="sh-muted">{% translate "Only your account can access this saved memory." %}</p></div></header>
 <form method="post" class="sh-card sh-stack" style="max-width: 42rem" data-warn-unsaved>
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="sh-notice sh-notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
   {% for field in form %}
     <label class="sh-field" for="{{ field.id_for_label }}">
-      <span>{{ field.label }}</span>{{ field }}
+      <span>{% if field.name == "content" %}{% translate "Content" %}{% else %}{{ field.label }}{% endif %}</span>{{ field }}
       {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
       {% if field.errors %}<small class="sh-notice sh-notice-error" role="alert">{{ field.errors }}</small>{% endif %}
     </label>
   {% endfor %}
-  <div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">Save memory</button><a class="sh-button sh-button-secondary" href="{% url 'memories' %}">Cancel</a></div>
+  <div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">{% translate "Save memory" %}</button><a class="sh-button sh-button-secondary" href="{% url 'memories' %}">{% translate "Cancel" %}</a></div>
 </form>
 {% endblock %}

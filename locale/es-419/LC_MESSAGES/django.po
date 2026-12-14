@@ -343,3 +343,204 @@ msgstr "Revisar la eliminación de todas las versiones en"
 
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
+
+msgid "Only you can inspect and manage your saved memories."
+msgstr "Solo tú puedes consultar y administrar tus memorias guardadas."
+
+msgid "Add a memory"
+msgstr "Agregar memoria"
+
+msgid "Add memory"
+msgstr "Agregar memoria"
+
+msgid "Memory"
+msgstr "Memoria"
+
+msgid "View memory"
+msgstr "Ver memoria"
+
+msgid "Memory details"
+msgstr "Detalles de la memoria"
+
+msgid "Saved memory"
+msgstr "Memoria guardada"
+
+msgid "Private to your account."
+msgstr "Solo tu cuenta puede acceder."
+
+msgid "Only your account can access this saved memory."
+msgstr "Solo tu cuenta puede acceder a esta memoria guardada."
+
+msgid "Content"
+msgstr "Contenido"
+
+msgid "Save memory"
+msgstr "Guardar memoria"
+
+msgid "Edit memory"
+msgstr "Editar memoria"
+
+msgid "Delete memory?"
+msgstr "¿Eliminar la memoria?"
+
+msgid "Delete memory"
+msgstr "Eliminar memoria"
+
+msgid "This permanently removes the memory from your account."
+msgstr "Esto elimina la memoria de tu cuenta de forma permanente."
+
+msgid "No saved memories yet"
+msgstr "Aún no hay memorias guardadas"
+
+msgid "Add a memory when you are ready. You choose whether a conversation can use it."
+msgstr "Agrega una memoria cuando estés listo. Tú decides si una conversación puede usarla."
+
+msgid "Review upcoming work and its latest result."
+msgstr "Consulta las próximas tareas y su último resultado."
+
+msgid "Your scheduled tasks"
+msgstr "Tus tareas programadas"
+
+msgid "Task"
+msgstr "Tarea"
+
+msgid "Scheduled task #%(schedule_id)s"
+msgstr "Tarea programada n.º %(schedule_id)s"
+
+msgid "View details"
+msgstr "Ver detalles"
+
+msgid "View details for scheduled task #%(schedule_id)s"
+msgstr "Ver detalles de la tarea programada n.º %(schedule_id)s"
+
+msgid "Task details"
+msgstr "Detalles de la tarea"
+
+msgid "Prompt"
+msgstr "Instrucción"
+
+msgid "Next execution"
+msgstr "Próxima ejecución"
+
+msgid "None scheduled"
+msgstr "Sin próxima ejecución"
+
+msgid "Repetition"
+msgstr "Repetición"
+
+msgid "Once"
+msgstr "Una vez"
+
+msgid "Daily"
+msgstr "Diariamente"
+
+msgid "Weekly"
+msgstr "Semanalmente"
+
+msgid "at"
+msgstr "a las"
+
+msgid "weekday"
+msgstr "día de la semana"
+
+msgid "Latest result"
+msgstr "Último resultado"
+
+msgid "Latest execution"
+msgstr "Última ejecución"
+
+msgid "missed"
+msgstr "No se ejecutó a tiempo"
+
+msgid "Needs user input"
+msgstr "Requiere intervención del usuario"
+
+msgid "No result yet"
+msgstr "Aún no hay resultado"
+
+msgid "Failed"
+msgstr "Falló"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Running"
+msgstr "En ejecución"
+
+msgid "Queued"
+msgstr "En cola"
+
+msgid "Skipped"
+msgstr "Omitido"
+
+msgid "Interrupted"
+msgstr "Interrumpido"
+
+msgid "Timed out"
+msgstr "Caducó"
+
+msgid "Submitted or finished"
+msgstr "Enviada o finalizada"
+
+msgid "Scheduled"
+msgstr "Programada"
+
+msgid "Canceled"
+msgstr "Cancelada"
+
+msgid "Preferred model"
+msgstr "Modelo preferido"
+
+msgid "Conversation inputs"
+msgstr "Archivos de entrada de la conversación"
+
+msgid "Use active model"
+msgstr "Usar el modelo activo"
+
+msgid "unavailable"
+msgstr "no disponible"
+
+msgid "Save model"
+msgstr "Guardar modelo"
+
+msgid "Cancel schedule"
+msgstr "Cancelar tarea programada"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Conversation"
+msgstr "Conversación"
+
+msgid "Back"
+msgstr "Volver"
+
+msgid "Breadcrumb"
+msgstr "Migas de pan"
+
+msgid "Manage this task"
+msgstr "Administrar esta tarea"
+
+msgid "Execution details"
+msgstr "Detalles de la ejecución"
+
+msgid "Pending user request"
+msgstr "Solicitud pendiente del usuario"
+
+msgid "Created by"
+msgstr "Creada por"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
+msgstr "Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º %(run_id)s)"
+
+msgid "No scheduled tasks"
+msgstr "No hay tareas programadas"
+
+msgid "When a conversation has scheduled work, its next run and latest result will appear here."
+msgstr "Cuando una conversación tenga trabajo programado, su próxima ejecución y último resultado aparecerán aquí."

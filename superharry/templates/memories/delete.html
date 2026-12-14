@@ -1,12 +1,13 @@
 {% extends 'ui/base.html' %}
-{% block title %}Delete memory{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Delete memory" %}{% endblock %}
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url=back_url breadcrumbs=breadcrumbs %}
-<header class="sh-heading"><div><h1>Delete memory?</h1><p class="sh-muted">This permanently removes the memory from your account.</p></div></header>
+<header class="sh-heading"><div><h1>{% translate "Delete memory?" %}</h1><p class="sh-muted">{% translate "This permanently removes the memory from your account." %}</p></div></header>
 <article class="sh-card"><p>{{ object.content }}</p></article>
 <form method="post" class="sh-actions" style="margin-top: 1rem">
   {% csrf_token %}
-  <button class="sh-button sh-button-danger" type="submit">Delete memory</button>
-  <a class="sh-button sh-button-secondary" href="{{ back_url }}">Cancel</a>
+  <button class="sh-button sh-button-danger" type="submit">{% translate "Delete memory" %}</button>
+  <a class="sh-button sh-button-secondary" href="{{ back_url }}">{% translate "Cancel" %}</a>
 </form>
 {% endblock %}
