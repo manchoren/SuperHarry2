@@ -6,7 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.utils.html import escape
 from PIL import Image
 
-from superharry.models import UserProfile
+from superharry.models import Conversation, Message, UserProfile
 
 
 class ProfileTests(TestCase):
@@ -43,6 +43,34 @@ class ProfileTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(UserProfile.objects.get(user=self.user).interface_language, "en")
         self.assertFalse(UserProfile.objects.filter(user=other).exists())
+
+    def test_interface_language_request_reports_active_response_state_and_translates_chat_shell(self):
+        conversation = Conversation.objects.create(owner=self.user, title="Preserved title")
+        Message.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Nombre de usuario supplied text",
+        )
+        Message.objects.create(
+            conversation=conversation,
+            role="assistant",
+            content="Model output stays original",
+        )
+
+        response = self.client.post("/interface-language/", {
+            "language": "es-419",
+            "active_response": "true",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["language"], "es-419")
+        self.assertIs(response.json()["active_response"], True)
+
+        response = self.client.get(f"/chat/{conversation.pk}/")
+        self.assertContains(response, "Archivo")
+        self.assertContains(response, "Fuentes")
+        self.assertContains(response, "Preserved title")
+        self.assertContains(response, "Nombre de usuario supplied text")
+        self.assertContains(response, "Model output stays original")
 
     def test_login_starts_english_temp_selection_and_profile_precedence(self):
         browser = Client()

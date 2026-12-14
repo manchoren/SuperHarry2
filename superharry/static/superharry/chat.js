@@ -1,7 +1,14 @@
 const composer = document.querySelector("#composer");
+const gettext = window.django && window.django.gettext
+  ? window.django.gettext
+  : (text) => text;
 const input = document.querySelector("#message");
 const statusMessage = document.querySelector("#chat-status");
 const messages = document.querySelector("#messages");
+const endActiveChatStream = () => {
+  document.querySelector("#composer")?.removeAttribute("data-active-stream");
+  window.dispatchEvent(new Event("chat:stream-ended"));
+};
 const skillMenuSearch = document.querySelector("#skill-menu-search");
 const conversationModel = document.querySelector(".model-choice-list");
 const selectedModelLabel = document.querySelector("#selected-model-label");
@@ -1121,13 +1128,14 @@ async function submitChat(event) {
     const submissionKey = String(data.get("submission_id") || "");
     switchComposerToCancel(composer.querySelector(".sh-send"), submissionKey);
     composerAbortController = new AbortController();
+    composer?.setAttribute("data-active-stream", "true");
   }
   chatButtons.forEach((button) => {
     if (sendingMessage && button === composer?.querySelector(".sh-send")) return;
     button.disabled = true;
   });
   input.readOnly = true;
-  statusMessage.textContent = "Waiting for the model…";
+  statusMessage.textContent = gettext("Waiting for the model…");
   let response;
   try {
     response = await fetch(form.action, {
@@ -1165,6 +1173,7 @@ async function submitChat(event) {
       if (sendingMessage) {
         refreshContextControls();
         restoreComposerSend();
+        endActiveChatStream();
       }
       return;
     }
@@ -1177,16 +1186,18 @@ async function submitChat(event) {
       updateHighlights();
     }
     const output = optimisticAssistant || appendMessage("Assistant", "");
-    statusMessage.textContent = "Receiving reply…";
+    statusMessage.textContent = gettext("Receiving reply…");
     try {
       const outcome = await readReply(response.body, output);
       if (outcome === "cancelled") {
         markAttemptCancelled(output.parentElement);
-        statusMessage.textContent = "Assistant attempt cancelled.";
+        statusMessage.textContent = gettext("Assistant attempt cancelled.");
         restoreComposerSend();
+        endActiveChatStream();
         return;
       } else if (outcome === "complete") {
         restoreComposerSend();
+        endActiveChatStream();
       }
     } catch (error) {
       if (sendingMessage) composerSubmissionState = "uncertain";
@@ -1198,15 +1209,17 @@ async function submitChat(event) {
     }
     if (sendingMessage) refreshContextControls();
     if (sendingMessage) composerSubmissionState = "accepted";
-    statusMessage.textContent = "Reply complete.";
+    statusMessage.textContent = gettext("Reply complete.");
     input.readOnly = false;
     chatButtons.forEach((button) => { button.disabled = false; });
   } catch (error) {
+    if (sendingMessage) endActiveChatStream();
     if (sendingMessage && error.name === "AbortError") {
       const articles = document.querySelectorAll("#messages article");
       markAttemptCancelled(articles[articles.length - 1]);
       statusMessage.textContent = "Assistant attempt cancelled.";
       restoreComposerSend();
+      endActiveChatStream();
       return;
     }
     statusMessage.textContent = error.message;
@@ -1464,7 +1477,7 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
           row.append(name, actions);
           list?.append(row);
         });
-        status.textContent = "Files added.";
+        status.textContent = gettext("Files added.");
         input.value = "";
         setPanel(true);
         return;
@@ -1487,11 +1500,11 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
         row.append(name, actions);
         list.append(row);
       });
-      status.textContent = "Files added.";
+      status.textContent = gettext("Files added.");
       input.value = "";
       setPanel(true);
     } catch {
-      status.textContent = "The upload could not be completed.";
+      status.textContent = gettext("The upload could not be completed.");
     }
   });
 

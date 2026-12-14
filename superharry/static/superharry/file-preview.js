@@ -1,6 +1,9 @@
 import * as pdfjs from "./vendor/pdf.min.mjs";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href;
+const gettext = window.django && window.django.gettext
+  ? window.django.gettext
+  : (text) => text;
 const panel = document.querySelector("#file-preview");
 const title = document.querySelector("#preview-name");
 const status = document.querySelector("#preview-status");
@@ -60,7 +63,7 @@ async function showFile(name, file, url = null) {
   const request = generation;
   panel.hidden = false;
   title.textContent = name;
-  status.textContent = "Loading preview…";
+  status.textContent = gettext("Loading preview…");
   if (url) {
     download.href = url;
     download.hidden = false;
@@ -90,10 +93,10 @@ async function showFile(name, file, url = null) {
       image.hidden = false;
       status.textContent = "";
     } else {
-      status.textContent = `File: ${name} (${file.size} bytes). Preview is not available for this format.`;
+      status.textContent = gettext("Preview is not available for this file.");
     }
   } catch {
-    if (request === generation) status.textContent = "Preview is unavailable for this file.";
+    if (request === generation) status.textContent = gettext("Preview is unavailable for this file.");
   }
 }
 
