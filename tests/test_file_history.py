@@ -5,7 +5,7 @@ from django.contrib.auth.models import Group
 from django.test import Client, TestCase
 from django.utils import timezone
 
-from superharry.models import ArtifactDelivery, ArtifactGroup, ChatInput, Conversation, FileAccessAudit, Message, RemovedChatInput, SkillArtifact, SkillRun
+from superharry.models import ArtifactDelivery, ArtifactGroup, ChatInput, Conversation, FileAccessAudit, Message, RemovedChatInput, SkillArtifact, SkillRun, UserProfile
 
 
 class FileHistoryTests(TestCase):
@@ -43,6 +43,112 @@ class FileHistoryTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['cancel_url'], return_url)
+
+    def test_file_inputs_and_conversation_views_translate_to_es_419(self):
+        profile, _ = UserProfile.objects.get_or_create(user=self.owner)
+        profile.interface_language = "es-419"
+        profile.save(update_fields=["interface_language"])
+
+        inputs = self.client.get("/inputs/")
+        self.assertContains(inputs, "Carpetas")
+        self.assertContains(inputs, "Entradas")
+        self.assertContains(inputs, "Archivos de entrada del chat")
+        self.assertContains(inputs, "Archivo de texto, CSV, PNG o JPEG")
+        self.assertContains(inputs, "Subir archivo")
+        self.assertContains(inputs, 'data-label="Acciones"', html=False)
+
+        ChatInput.objects.bulk_create([
+            ChatInput(owner=self.owner, name=f"paginado-{index}.txt", media_type="text/plain", payload=b"x")
+            for index in range(50)
+        ])
+        files = self.client.get("/files/")
+        self.assertContains(files, "Historial de archivos")
+        self.assertContains(files, "Eliminación por período")
+        self.assertContains(files, "Eliminar archivos de")
+        self.assertContains(files, "Revisar eliminación")
+        self.assertContains(files, "Siguiente")
+
+        detail = self.client.get(f"/files/input/{self.recent.pk}/")
+        self.assertContains(detail, "Archivo de entrada subido")
+        self.assertContains(detail, "Tipo de medio")
+        self.assertContains(detail, "ID del archivo")
+
+        no_group = SkillArtifact.objects.create(
+            run=self.run,
+            name="standalone-generated.pdf",
+            payload=b"standalone",
+        )
+        no_group_detail = self.client.get(f"/files/artifact/{no_group.pk}/")
+        self.assertContains(no_group_detail, "Sin grupo")
+
+        deletion_review = self.client.get(
+            f"/files/delete/?kind=input&id={self.recent.pk}&origin=files"
+        )
+        self.assertContains(deletion_review, "Confirmar eliminación de archivos")
+        self.assertContains(deletion_review, "¿Eliminar 1 archivo?")
+
+        conversation_files = self.client.get(f"/chat/{self.conversation.pk}/files/")
+        self.assertContains(conversation_files, "Archivos de la conversación")
+
+        invalid_upload = self.client.post("/inputs/", {})
+        self.assertContains(
+            invalid_upload,
+            "Elige un archivo de texto o CSV en UTF-8 (hasta 256 KiB), o una imagen PNG o JPEG (hasta 2 MiB).",
+            status_code=400,
+        )
+
+        self.client.force_login(self.admin)
+        UserProfile.objects.update_or_create(
+            user=self.admin,
+            defaults={"interface_language": "es-419"},
+        )
+        audit = self.client.get("/files/audit/")
+        self.assertContains(audit, "Auditoría de acceso administrativo a archivos")
+        self.assertContains(audit, "Volver al historial de archivos")
+        self.assertContains(audit, "Páginas de auditoría")
+        FileAccessAudit.objects.create(
+            actor=None,
+            actor_username="",
+            owner=None,
+            owner_username="",
+            action="download",
+            file_kind="input",
+            file_id=999,
+            file_name="deleted.txt",
+        )
+        audit = self.client.get("/files/audit/")
+        self.assertContains(audit, "Usuario eliminado")
+
+    def test_deleted_user_and_no_group_fallbacks_translate_in_es_419(self):
+        profile, _ = UserProfile.objects.get_or_create(user=self.owner)
+        profile.interface_language = "es-419"
+        profile.save(update_fields=["interface_language"])
+
+        no_group = SkillArtifact.objects.create(
+            run=self.run,
+            name="standalone-generated.pdf",
+            payload=b"standalone",
+        )
+        detail = self.client.get(f"/files/artifact/{no_group.pk}/")
+        self.assertContains(detail, "Sin grupo")
+
+        self.client.force_login(self.admin)
+        UserProfile.objects.update_or_create(
+            user=self.admin,
+            defaults={"interface_language": "es-419"},
+        )
+        FileAccessAudit.objects.create(
+            actor=None,
+            actor_username="",
+            owner=None,
+            owner_username="",
+            action="download",
+            file_kind="input",
+            file_id=999,
+            file_name="deleted.txt",
+        )
+        audit = self.client.get("/files/audit/")
+        self.assertContains(audit, "Usuario eliminado")
 
     def test_owner_isolation_and_admin_audit(self):
         page = self.client.get('/files/')

@@ -238,13 +238,13 @@
     <button class="sh-button sh-button-primary" type="submit">{% translate "Add files" %}</button>
   </form>
   <p id="source-upload-status" class="sh-notice" role="status" aria-live="polite"></p>
-  <section aria-label="Conversation attachments" aria-labelledby="files-sources-heading">
+  <section aria-label="{% translate 'Conversation attachments' %}" aria-labelledby="files-sources-heading">
     <h3 id="files-sources-heading">{% translate "Sources" %}</h3>
     <ul id="files-sources-list" class="conversation-file-list">
       {% for entry in conversation_sources %}{% with file=entry.file %}
       <li data-source-id="{{ file.pk }}">
         <strong>{{ file.name }}</strong>
-        {% if entry.kind == "image" %}<img class="chat-attachment-image" data-source="{{ entry.download_url }}" alt="Preview of {{ file.name }}" loading="lazy">{% elif entry.kind == "video" %}<video class="chat-attachment-video" controls preload="metadata" data-source="{{ entry.download_url }}" data-media-type="{{ entry.video_type|default:'video/mp4' }}" aria-label="Video {{ file.name }}"></video>{% endif %}
+        {% if entry.kind == "image" %}<img class="chat-attachment-image" data-source="{{ entry.download_url }}" alt="{% blocktranslate with name=file.name %}Preview of {{ name }}{% endblocktranslate %}" loading="lazy">{% elif entry.kind == "video" %}<video class="chat-attachment-video" controls preload="metadata" data-source="{{ entry.download_url }}" data-media-type="{{ entry.video_type|default:'video/mp4' }}" aria-label="{% blocktranslate with name=file.name %}Video {{ name }}{% endblocktranslate %}"></video>{% endif %}
         <div class="conversation-file-actions">
           {% if entry.kind == "pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ entry.download_url }}" data-name="{{ file.name }}">{% translate "Preview" %}</button>{% endif %}
           <a class="sh-button sh-button-secondary" href="{{ entry.download_url }}">{% translate "Download" %}</a>
@@ -280,8 +280,8 @@
   <header><h2 id="preview-name">{% translate "File preview" %}</h2><button class="sh-button sh-button-secondary" type="button" id="preview-close">{% translate "Close preview" %}</button></header>
   <p id="preview-status" role="status"></p>
   <img id="preview-image" alt="" hidden>
-  <canvas id="preview-pdf" aria-label="PDF page preview" hidden></canvas>
-  <div id="preview-pages" hidden><button class="sh-button sh-button-secondary" type="button" id="preview-prev">Previous page</button> <span id="preview-page-number"></span> <button class="sh-button sh-button-secondary" type="button" id="preview-next">Next page</button></div>
-  <a id="preview-download" hidden>Download file</a>
+  <canvas id="preview-pdf" aria-label="{% translate 'PDF page preview' %}" hidden></canvas>
+  <div id="preview-pages" hidden><button class="sh-button sh-button-secondary" type="button" id="preview-prev">{% translate "Previous page" %}</button> <span id="preview-page-number"></span> <button class="sh-button sh-button-secondary" type="button" id="preview-next">{% translate "Next page" %}</button></div>
+  <a id="preview-download" hidden>{% translate "Download file" %}</a>
 </aside>
 {% endblock %}

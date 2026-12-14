@@ -362,108 +362,6 @@ msgstr ""
 msgid "Complete"
 msgstr "Completado"
 
-msgid "Only you can inspect and manage your saved memories."
-msgstr ""
-
-msgid "Add a memory"
-msgstr ""
-
-msgid "Add memory"
-msgstr ""
-
-msgid "Memory"
-msgstr ""
-
-msgid "View memory"
-msgstr ""
-
-msgid "Memory details"
-msgstr ""
-
-msgid "Saved memory"
-msgstr ""
-
-msgid "Private to your account."
-msgstr ""
-
-msgid "Only your account can access this saved memory."
-msgstr ""
-
-msgid "Content"
-msgstr ""
-
-msgid "Save memory"
-msgstr ""
-
-msgid "Edit memory"
-msgstr ""
-
-msgid "Delete memory?"
-msgstr ""
-
-msgid "Delete memory"
-msgstr ""
-
-msgid "This permanently removes the memory from your account."
-msgstr ""
-
-msgid "Review upcoming work and its latest result."
-msgstr ""
-
-msgid "Your scheduled tasks"
-msgstr ""
-
-msgid "Task"
-msgstr ""
-
-msgid "Scheduled task #%(schedule_id)s"
-msgstr ""
-
-msgid "View details"
-msgstr ""
-
-msgid "View details for scheduled task #%(schedule_id)s"
-msgstr ""
-
-msgid "Task details"
-msgstr ""
-
-msgid "Prompt"
-msgstr ""
-
-msgid "Next execution"
-msgstr ""
-
-msgid "None scheduled"
-msgstr ""
-
-msgid "Repetition"
-msgstr ""
-
-msgid "Once"
-msgstr ""
-
-msgid "Latest result"
-msgstr ""
-
-msgid "Latest execution"
-msgstr ""
-
-msgid "Submitted or finished"
-msgstr ""
-
-msgid "Needs user input"
-msgstr ""
-
-msgid "Preferred model"
-msgstr ""
-
-msgid "Conversation inputs"
-msgstr ""
-
-msgid "Edit"
-msgstr ""
-
 msgid "Delete"
 msgstr ""
 
@@ -473,453 +371,892 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
-msgid "Breadcrumb"
-msgstr ""
-
-msgid "missed"
-msgstr ""
-
-msgid "Execution details"
-msgstr ""
-
-msgid "Pending user request"
-msgstr ""
-
-msgid "Created by"
-msgstr ""
-
 msgid "Details"
-msgstr ""
-
-msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
 msgstr ""
 
 msgid "Sign out"
 msgstr "Cerrar sesión"
 
-msgid "Browse available skills, their origin, and current preparation status."
-msgstr ""
-
-msgid "Create a skill draft"
-msgstr ""
-
-msgid "Purpose"
-msgstr ""
-
-msgid "Origin"
-msgstr ""
-
-msgid "Read-only"
-msgstr ""
-
-msgid "Repository skill, read-only."
-msgstr ""
-
-msgid "Create a VM skill draft"
-msgstr ""
-
-msgid "Edit skill draft"
-msgstr ""
-
-msgid "Skill execution is not yet available."
-msgstr ""
-
 msgid "Name"
 msgstr ""
 
-msgid "Instructions"
+msgid "Summaries are visible only to the account that uploaded each file."
 msgstr ""
 
-msgid "Dependencies"
+msgid "No previous CSV results"
 msgstr ""
 
-msgid "Save draft"
+msgid "Completed summaries for your files will appear here."
 msgstr ""
 
-msgid "Repository"
+msgid "Inputs"
 msgstr ""
 
-msgid "VM"
+msgid "Chat inputs"
 msgstr ""
 
-msgid "VM skill"
+msgid "Text, CSV, PNG or JPEG file"
 msgstr ""
 
-msgid "Name conflict"
+msgid "Upload"
 msgstr ""
 
-msgid "Preparation required"
+msgid "Uploaded chat inputs"
 msgstr ""
 
-msgid "Preparation unavailable"
+msgid "Input"
 msgstr ""
 
-msgid "Preparation pending"
+msgid "No chat inputs yet."
 msgstr ""
 
-msgid "Delivery pending"
-msgstr ""
-
-msgid "Preparation failed"
-msgstr ""
-
-msgid "Prepared"
-msgstr ""
-
-msgid "Preparation timed out"
-msgstr ""
-
-msgid "No skills available."
-msgstr ""
-
-msgid "Preparation job:"
-msgstr ""
-
-msgid "No files."
-msgstr ""
-
-msgid "None."
-msgstr ""
-
-msgid "Prepare skill"
-msgstr ""
-
-msgid "Entrypoint file"
-msgstr ""
-
-msgid "Offline dependency wheels"
-msgstr ""
-
-msgid "Prepare or retry"
-msgstr ""
-
-msgid "Run skill"
-msgstr ""
-
-msgid "Input for this execution"
-msgstr ""
-
-msgid "All skills"
-msgstr ""
-
-msgid "Create"
-msgstr ""
-
-msgid "This name belongs to a repository skill."
-msgstr ""
-
-msgid "Enter a JSON array of dependency specifications."
+msgid "Upload a text, CSV, PNG or JPEG file to get started."
 msgstr ""
 
 msgid ""
-"Selected conversation files are listed in the SKILL_INPUT_MANIFEST "
-"environment variable as JSON objects with id, name, and sandbox path."
+"The model receives input names and IDs in chat. Input contents are sent only"
+" when selected for scheduled work."
 msgstr ""
 
 msgid ""
-"JSON object mapping relative file names to text, e.g. {\"main.py\": "
-"\"print(1)\"}."
+"Choose a UTF-8 text or CSV file (up to 256 KiB), or a PNG or JPEG image (up "
+"to 2 MiB)."
+msgstr ""
+
+msgid "Not attached to a conversation"
+msgstr ""
+
+msgid "File history"
+msgstr ""
+
+msgid "User"
+msgstr ""
+
+msgid "All users"
+msgstr ""
+
+msgid "Show files"
+msgstr ""
+
+msgid "Uploaded and generated files"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Owner"
+msgstr ""
+
+msgid "Date"
+msgstr ""
+
+msgid "Uploaded"
+msgstr ""
+
+msgid "Uploaded input"
+msgstr ""
+
+msgid "File ID"
+msgstr ""
+
+msgid "Media type"
+msgstr ""
+
+msgid "Period-based deletion"
+msgstr ""
+
+msgid "Delete files from"
+msgstr ""
+
+msgid "Last hour"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last 30 days"
+msgstr ""
+
+msgid "All time"
+msgstr ""
+
+msgid "Review deletion"
+msgstr ""
+
+msgid "Select a user before deleting by period."
 msgstr ""
 
 msgid ""
-"JSON array of Python package names or exact versions, e.g. "
-"[\"reportlab==4.0.0\"]."
+"Deleting a generated file also deletes every file in its version group."
 msgstr ""
 
 msgid ""
-"Convert one explicitly selected office file to PDF or PDF to DOCX in the "
-"isolated converter worker."
+"Some older files have no recorded date and are included only when deleting "
+"all time."
 msgstr ""
 
-msgid "Create a simple DOCX in the isolated sandbox."
+msgid "File history controls"
 msgstr ""
 
-msgid "Create a simple text PDF in the isolated sandbox."
+msgid "Filter and audit"
 msgstr ""
 
-msgid "Create a basic XLSX workbook in the isolated sandbox."
+msgid "Filter files by user"
 msgstr ""
 
-msgid ""
-"Summarize an explicitly selected owned CSV file. Pass its chat input ID as "
-"the input."
+msgid "File list"
 msgstr ""
 
-msgid ""
-"Read paragraphs and tables from DOCX or create a simple Word document in the"
-" isolated sandbox."
+msgid "File actions"
 msgstr ""
 
-msgid ""
-"Inspect PNG or JPEG image dimensions, resize, crop, or convert between PNG "
-"and JPEG in the isolated sandbox."
+msgid "Delete action"
 msgstr ""
 
-msgid ""
-"Read text from a PDF or create a simple text PDF in the isolated sandbox."
+msgid "File history pages"
 msgstr ""
 
-msgid ""
-"Research public web pages in a disposable browser and return page text with "
-"source URLs."
+msgid "Next"
 msgstr ""
 
-msgid "Read paragraphs and tables from one DOCX in the isolated sandbox."
+msgid "Previous"
 msgstr ""
 
-msgid "Read text from one PDF in the isolated sandbox."
+msgid "Administrative access audit"
 msgstr ""
 
-msgid "Read one XLSX workbook in the isolated sandbox."
+msgid "File access audit"
 msgstr ""
 
-msgid "Summarize pasted text in chat."
+msgid "Administrative file access audit"
 msgstr ""
 
-msgid ""
-"Read an XLSX spreadsheet or create a basic workbook in the isolated sandbox."
+msgid "Administrative file access records"
 msgstr ""
 
-msgid "Skill changes affecting your runs"
+msgid "Access records for administrative file actions."
 msgstr ""
 
-msgid "run"
+msgid "Back to file history"
 msgstr ""
 
-msgid "cancelled"
+msgid "Audit pages"
 msgstr ""
 
-msgid "deleted"
+msgid "No recorded access."
 msgstr ""
 
-msgid "updated"
+msgid "View summary"
 msgstr ""
 
-msgid "%(skill_name)s: run %(lifecycle)s"
+msgid "Result"
 msgstr ""
 
-msgid "Skill changes affecting your runs"
+msgid "CSV summary"
 msgstr ""
 
-msgid "run"
+msgid "Summary complete. Data rows: %(rows)s"
 msgstr ""
 
-msgid "cancelled"
+msgid "Columns"
 msgstr ""
 
-msgid "deleted"
+msgid "Summary result"
 msgstr ""
 
-msgid "updated"
+msgid "Summary columns"
 msgstr ""
 
-msgid "Skill result"
+msgid "Column"
 msgstr ""
 
-msgid "Skill result: %(skill_name)s"
+msgid "Empty cells"
 msgstr ""
 
-msgid "Run result"
+msgid "Download summary"
 msgstr ""
 
-msgid ""
-"Worker offline. This run remains queued and will start automatically when "
-"the worker recovers."
+msgid "The summary timed out."
 msgstr ""
 
-msgid "Approve public page reading?"
+msgid "The CSV could not be summarized."
 msgstr ""
 
-msgid ""
-"This task will open the requested URL or public search results, follow main-"
-"page redirects, and may open up to five relevant public links using GET "
-"requests. It may also contact third-party public sites for page resources. "
-"Those requests pass through the host network mediator; the browser container"
-" has no direct network connection. Sites can assign effects to GET requests,"
-" and site or resource operators can receive request metadata."
+msgid "An approved summary is queued or running."
 msgstr ""
 
-msgid ""
-"Without the separate handoff option, this task uses GET requests only and "
-"cannot sign in, fill or submit forms, or click links. Do not approve a URL "
-"containing confidential information."
+msgid "Refresh status"
 msgstr ""
 
-msgid "Search question:"
+msgid "The CSV runner is unavailable."
 msgstr ""
 
-msgid "Task URL:"
+msgid "Back to previous CSV results"
 msgstr ""
 
-msgid "Approve read-only browsing for this task"
+msgid "Conversation attachments"
 msgstr ""
 
-msgid "Deny"
+msgid "Preview of %(name)s"
 msgstr ""
 
-msgid ""
-"Public browsing is approved for this task only. The approval ends when the "
-"run ends."
+msgid "Video %(name)s"
 msgstr ""
 
-msgid "Return to conversation"
+msgid "PDF page preview"
 msgstr ""
 
-msgid "Hide browser"
+msgid "Previous page"
 msgstr ""
 
-msgid "Save screenshot"
+msgid "Next page"
 msgstr ""
 
-msgid "End browser session"
+msgid "Download file"
 msgstr ""
 
-msgid "Owner-only screenshot of the active public page"
+msgid "Generated file"
 msgstr ""
 
-msgid "Manual sign-in control"
+msgid "Generated"
 msgstr ""
 
-msgid "Return control and finish"
+msgid "Version group"
 msgstr ""
 
-msgid "Text to type into the page"
+msgid "Standalone file"
 msgstr ""
 
-msgid "Type into page"
+msgid "Review the files in the selected period before confirming deletion."
 msgstr ""
 
-msgid "Press Enter"
+msgid "Review guidance"
 msgstr ""
 
-msgid "Press Tab"
+msgid "Confirm deletion"
 msgstr ""
 
-msgid "Review this form action"
+msgid "Delete files?"
 msgstr ""
 
-msgid "Destination and method:"
+msgid "No files found."
 msgstr ""
 
-msgid "Approve this action"
+msgid "Open conversation"
 msgstr ""
 
-msgid "Reject this action"
+msgid "Time"
 msgstr ""
 
-msgid "Take control to sign in"
+msgid "Actor"
 msgstr ""
 
-msgid "Stop this browser task"
+msgid "Action"
+msgstr ""
+
+msgid "Deleted user"
+msgstr ""
+
+msgid "Removed file"
+msgstr ""
+
+msgid "No files match this deletion review."
+msgstr ""
+
+msgid "The file list changed. Review the deletion again."
+msgstr ""
+
+msgid "This deletion confirmation is invalid or expired."
+msgstr ""
+
+msgid "Choose a valid period."
 msgstr ""
 
 msgid ""
-"Account deactivation requested cancellation. Waiting for the worker to "
-"confirm that execution has stopped."
+"Uploaded and generated files remain available until you delete them or their"
+" conversation."
 msgstr ""
 
-msgid "Skill deleted; execution is stopping."
+msgid "Folder sections"
 msgstr ""
 
-msgid "Skill updated; execution is stopping or restarting."
+msgid "Conversation actions"
 msgstr ""
 
-msgid ""
-"Delivery outcome uncertain or publication in progress; operator "
-"investigation required."
+msgid "Page %(current)s of %(total)s"
 msgstr ""
 
-msgid "Job:"
+msgid "Files in"
 msgstr ""
 
-msgid "Execution pending"
-msgstr ""
-
-msgid "Sources opened"
-msgstr ""
-
-msgid "Public browsing was denied; no browser container was started."
+msgid "Generated files in"
 msgstr ""
 
 msgid ""
-"Browser approval expired or could not be verified. No page request was made."
+"Owner: %(username)s. Related generated versions are included. Earlier "
+"message links will show that deleted files are unavailable."
 msgstr ""
 
-msgid "The browser task was stopped."
+msgid "Confirm file deletion"
 msgstr ""
 
-msgid "Mwmbl search could not run."
+msgid "Delete %(count)s file?"
+msgid_plural "Delete %(count)s files?"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "uploaded"
 msgstr ""
 
-msgid ""
-"The shared quota ledger may be missing or the provider may be unavailable."
+msgid "generated"
 msgstr ""
 
-msgid ""
-"The public pages were opened, but the selected chat model could not generate"
-" an answer. No synthesized answer was saved."
+msgid "No group"
 msgstr ""
 
-msgid "The public page could not be read through the approved mediator."
-msgstr ""
+#~ msgid "Only you can inspect and manage your saved memories."
+#~ msgstr ""
 
-msgid "Execution timed out."
-msgstr ""
+#~ msgid "Add a memory"
+#~ msgstr ""
 
-msgid "Skill deleted; execution stopped."
-msgstr ""
+#~ msgid "Add memory"
+#~ msgstr ""
 
-msgid "Account was deactivated and the worker confirmed execution stopped."
-msgstr ""
+#~ msgid "Memory"
+#~ msgstr ""
 
-msgid "An external action may already have completed; it was not undone."
-msgstr ""
+#~ msgid "View memory"
+#~ msgstr ""
 
-msgid "Skill updated; execution stopped. External action was not repeated."
-msgstr ""
+#~ msgid "Memory details"
+#~ msgstr ""
 
-msgid ""
-"Skill updated; execution stopped because prior external activity is unknown."
-" The run was not automatically repeated."
-msgstr ""
+#~ msgid "Saved memory"
+#~ msgstr ""
 
-msgid ""
-"Skill updated; execution stopped because the original entrypoint is "
-"unavailable."
-msgstr ""
+#~ msgid "Private to your account."
+#~ msgstr ""
 
-msgid "Execution failed."
-msgstr ""
+#~ msgid "Only your account can access this saved memory."
+#~ msgstr ""
 
-msgid "partial result"
-msgstr ""
+#~ msgid "Content"
+#~ msgstr ""
 
-msgid "Network request awaiting approval"
-msgstr ""
+#~ msgid "Save memory"
+#~ msgstr ""
 
-msgid "Action: %(method)s"
-msgstr ""
+#~ msgid "Edit memory"
+#~ msgstr ""
 
-msgid "Destination (JSON escaped):"
-msgstr ""
+#~ msgid "Delete memory?"
+#~ msgstr ""
 
-msgid "Headers (JSON escaped):"
-msgstr ""
+#~ msgid "Delete memory"
+#~ msgstr ""
 
-msgid "Data (JSON escaped):"
-msgstr ""
+#~ msgid "This permanently removes the memory from your account."
+#~ msgstr ""
 
-msgid "Approve this request"
-msgstr ""
+#~ msgid "Review upcoming work and its latest result."
+#~ msgstr ""
 
-msgid "Skill details"
-msgstr ""
+#~ msgid "Your scheduled tasks"
+#~ msgstr ""
 
-msgid "Download %(name)s"
-msgstr ""
+#~ msgid "Task"
+#~ msgstr ""
 
-msgid "%(name)s is no longer available"
-msgstr ""
+#~ msgid "Scheduled task #%(schedule_id)s"
+#~ msgstr ""
+
+#~ msgid "View details"
+#~ msgstr ""
+
+#~ msgid "View details for scheduled task #%(schedule_id)s"
+#~ msgstr ""
+
+#~ msgid "Task details"
+#~ msgstr ""
+
+#~ msgid "Prompt"
+#~ msgstr ""
+
+#~ msgid "Next execution"
+#~ msgstr ""
+
+#~ msgid "None scheduled"
+#~ msgstr ""
+
+#~ msgid "Repetition"
+#~ msgstr ""
+
+#~ msgid "Once"
+#~ msgstr ""
+
+#~ msgid "Latest result"
+#~ msgstr ""
+
+#~ msgid "Latest execution"
+#~ msgstr ""
+
+#~ msgid "Submitted or finished"
+#~ msgstr ""
+
+#~ msgid "Needs user input"
+#~ msgstr ""
+
+#~ msgid "Preferred model"
+#~ msgstr ""
+
+#~ msgid "Conversation inputs"
+#~ msgstr ""
+
+#~ msgid "Edit"
+#~ msgstr ""
+
+#~ msgid "Breadcrumb"
+#~ msgstr ""
+
+#~ msgid "missed"
+#~ msgstr ""
+
+#~ msgid "Execution details"
+#~ msgstr ""
+
+#~ msgid "Pending user request"
+#~ msgstr ""
+
+#~ msgid "Created by"
+#~ msgstr ""
+
+#~ msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
+#~ msgstr ""
+
+#~ msgid "Browse available skills, their origin, and current preparation status."
+#~ msgstr ""
+
+#~ msgid "Create a skill draft"
+#~ msgstr ""
+
+#~ msgid "Purpose"
+#~ msgstr ""
+
+#~ msgid "Origin"
+#~ msgstr ""
+
+#~ msgid "Read-only"
+#~ msgstr ""
+
+#~ msgid "Repository skill, read-only."
+#~ msgstr ""
+
+#~ msgid "Create a VM skill draft"
+#~ msgstr ""
+
+#~ msgid "Edit skill draft"
+#~ msgstr ""
+
+#~ msgid "Skill execution is not yet available."
+#~ msgstr ""
+
+#~ msgid "Instructions"
+#~ msgstr ""
+
+#~ msgid "Dependencies"
+#~ msgstr ""
+
+#~ msgid "Save draft"
+#~ msgstr ""
+
+#~ msgid "Repository"
+#~ msgstr ""
+
+#~ msgid "VM"
+#~ msgstr ""
+
+#~ msgid "VM skill"
+#~ msgstr ""
+
+#~ msgid "Name conflict"
+#~ msgstr ""
+
+#~ msgid "Preparation required"
+#~ msgstr ""
+
+#~ msgid "Preparation unavailable"
+#~ msgstr ""
+
+#~ msgid "Preparation pending"
+#~ msgstr ""
+
+#~ msgid "Delivery pending"
+#~ msgstr ""
+
+#~ msgid "Preparation failed"
+#~ msgstr ""
+
+#~ msgid "Prepared"
+#~ msgstr ""
+
+#~ msgid "Preparation timed out"
+#~ msgstr ""
+
+#~ msgid "No skills available."
+#~ msgstr ""
+
+#~ msgid "Preparation job:"
+#~ msgstr ""
+
+#~ msgid "No files."
+#~ msgstr ""
+
+#~ msgid "None."
+#~ msgstr ""
+
+#~ msgid "Prepare skill"
+#~ msgstr ""
+
+#~ msgid "Entrypoint file"
+#~ msgstr ""
+
+#~ msgid "Offline dependency wheels"
+#~ msgstr ""
+
+#~ msgid "Prepare or retry"
+#~ msgstr ""
+
+#~ msgid "Run skill"
+#~ msgstr ""
+
+#~ msgid "Input for this execution"
+#~ msgstr ""
+
+#~ msgid "All skills"
+#~ msgstr ""
+
+#~ msgid "Create"
+#~ msgstr ""
+
+#~ msgid "This name belongs to a repository skill."
+#~ msgstr ""
+
+#~ msgid "Enter a JSON array of dependency specifications."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Selected conversation files are listed in the SKILL_INPUT_MANIFEST "
+#~ "environment variable as JSON objects with id, name, and sandbox path."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "JSON object mapping relative file names to text, e.g. {\"main.py\": "
+#~ "\"print(1)\"}."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "JSON array of Python package names or exact versions, e.g. "
+#~ "[\"reportlab==4.0.0\"]."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Convert one explicitly selected office file to PDF or PDF to DOCX in the "
+#~ "isolated converter worker."
+#~ msgstr ""
+
+#~ msgid "Create a simple DOCX in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid "Create a simple text PDF in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid "Create a basic XLSX workbook in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Summarize an explicitly selected owned CSV file. Pass its chat input ID as "
+#~ "the input."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Read paragraphs and tables from DOCX or create a simple Word document in the"
+#~ " isolated sandbox."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Inspect PNG or JPEG image dimensions, resize, crop, or convert between PNG "
+#~ "and JPEG in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Read text from a PDF or create a simple text PDF in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Research public web pages in a disposable browser and return page text with "
+#~ "source URLs."
+#~ msgstr ""
+
+#~ msgid "Read paragraphs and tables from one DOCX in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid "Read text from one PDF in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid "Read one XLSX workbook in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid "Summarize pasted text in chat."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Read an XLSX spreadsheet or create a basic workbook in the isolated sandbox."
+#~ msgstr ""
+
+#~ msgid "Skill changes affecting your runs"
+#~ msgstr ""
+
+#~ msgid "run"
+#~ msgstr ""
+
+#~ msgid "cancelled"
+#~ msgstr ""
+
+#~ msgid "deleted"
+#~ msgstr ""
+
+#~ msgid "updated"
+#~ msgstr ""
+
+#~ msgid "%(skill_name)s: run %(lifecycle)s"
+#~ msgstr ""
+
+#~ msgid "Skill changes affecting your runs"
+#~ msgstr ""
+
+#~ msgid "run"
+#~ msgstr ""
+
+#~ msgid "cancelled"
+#~ msgstr ""
+
+#~ msgid "deleted"
+#~ msgstr ""
+
+#~ msgid "updated"
+#~ msgstr ""
+
+#~ msgid "Skill result"
+#~ msgstr ""
+
+#~ msgid "Skill result: %(skill_name)s"
+#~ msgstr ""
+
+#~ msgid "Run result"
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Worker offline. This run remains queued and will start automatically when "
+#~ "the worker recovers."
+#~ msgstr ""
+
+#~ msgid "Approve public page reading?"
+#~ msgstr ""
+
+#~ msgid ""
+#~ "This task will open the requested URL or public search results, follow main-"
+#~ "page redirects, and may open up to five relevant public links using GET "
+#~ "requests. It may also contact third-party public sites for page resources. "
+#~ "Those requests pass through the host network mediator; the browser container"
+#~ " has no direct network connection. Sites can assign effects to GET requests,"
+#~ " and site or resource operators can receive request metadata."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Without the separate handoff option, this task uses GET requests only and "
+#~ "cannot sign in, fill or submit forms, or click links. Do not approve a URL "
+#~ "containing confidential information."
+#~ msgstr ""
+
+#~ msgid "Search question:"
+#~ msgstr ""
+
+#~ msgid "Task URL:"
+#~ msgstr ""
+
+#~ msgid "Approve read-only browsing for this task"
+#~ msgstr ""
+
+#~ msgid "Deny"
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Public browsing is approved for this task only. The approval ends when the "
+#~ "run ends."
+#~ msgstr ""
+
+#~ msgid "Return to conversation"
+#~ msgstr ""
+
+#~ msgid "Hide browser"
+#~ msgstr ""
+
+#~ msgid "Save screenshot"
+#~ msgstr ""
+
+#~ msgid "End browser session"
+#~ msgstr ""
+
+#~ msgid "Owner-only screenshot of the active public page"
+#~ msgstr ""
+
+#~ msgid "Manual sign-in control"
+#~ msgstr ""
+
+#~ msgid "Return control and finish"
+#~ msgstr ""
+
+#~ msgid "Text to type into the page"
+#~ msgstr ""
+
+#~ msgid "Type into page"
+#~ msgstr ""
+
+#~ msgid "Press Enter"
+#~ msgstr ""
+
+#~ msgid "Press Tab"
+#~ msgstr ""
+
+#~ msgid "Review this form action"
+#~ msgstr ""
+
+#~ msgid "Destination and method:"
+#~ msgstr ""
+
+#~ msgid "Approve this action"
+#~ msgstr ""
+
+#~ msgid "Reject this action"
+#~ msgstr ""
+
+#~ msgid "Take control to sign in"
+#~ msgstr ""
+
+#~ msgid "Stop this browser task"
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Account deactivation requested cancellation. Waiting for the worker to "
+#~ "confirm that execution has stopped."
+#~ msgstr ""
+
+#~ msgid "Skill deleted; execution is stopping."
+#~ msgstr ""
+
+#~ msgid "Skill updated; execution is stopping or restarting."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Delivery outcome uncertain or publication in progress; operator "
+#~ "investigation required."
+#~ msgstr ""
+
+#~ msgid "Job:"
+#~ msgstr ""
+
+#~ msgid "Execution pending"
+#~ msgstr ""
+
+#~ msgid "Sources opened"
+#~ msgstr ""
+
+#~ msgid "Public browsing was denied; no browser container was started."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Browser approval expired or could not be verified. No page request was made."
+#~ msgstr ""
+
+#~ msgid "The browser task was stopped."
+#~ msgstr ""
+
+#~ msgid "Mwmbl search could not run."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "The shared quota ledger may be missing or the provider may be unavailable."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "The public pages were opened, but the selected chat model could not generate"
+#~ " an answer. No synthesized answer was saved."
+#~ msgstr ""
+
+#~ msgid "The public page could not be read through the approved mediator."
+#~ msgstr ""
+
+#~ msgid "Execution timed out."
+#~ msgstr ""
+
+#~ msgid "Skill deleted; execution stopped."
+#~ msgstr ""
+
+#~ msgid "Account was deactivated and the worker confirmed execution stopped."
+#~ msgstr ""
+
+#~ msgid "An external action may already have completed; it was not undone."
+#~ msgstr ""
+
+#~ msgid "Skill updated; execution stopped. External action was not repeated."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Skill updated; execution stopped because prior external activity is unknown."
+#~ " The run was not automatically repeated."
+#~ msgstr ""
+
+#~ msgid ""
+#~ "Skill updated; execution stopped because the original entrypoint is "
+#~ "unavailable."
+#~ msgstr ""
+
+#~ msgid "Execution failed."
+#~ msgstr ""
+
+#~ msgid "partial result"
+#~ msgstr ""
+
+#~ msgid "Network request awaiting approval"
+#~ msgstr ""
+
+#~ msgid "Action: %(method)s"
+#~ msgstr ""
+
+#~ msgid "Destination (JSON escaped):"
+#~ msgstr ""
+
+#~ msgid "Headers (JSON escaped):"
+#~ msgstr ""
+
+#~ msgid "Data (JSON escaped):"
+#~ msgstr ""
+
+#~ msgid "Approve this request"
+#~ msgstr ""
+
+#~ msgid "Skill details"
+#~ msgstr ""
+
+#~ msgid "Download %(name)s"
+#~ msgstr ""
+
+#~ msgid "%(name)s is no longer available"
+#~ msgstr ""
 
 #~ msgid "Delete account %(username)s"
 #~ msgstr "Eliminar cuenta %(username)s"

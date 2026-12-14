@@ -1,4 +1,5 @@
-<nav class="sh-tabs" aria-label="Folder sections">
-  <a href="{% url 'inputs' %}"{% if active_folder_tab == 'inputs' %} aria-current="page"{% endif %}>Inputs</a>
-  <a href="{% url 'file-history' %}"{% if active_folder_tab == 'files' %} aria-current="page"{% endif %}>Files</a>
+{% load i18n %}
+<nav class="sh-tabs" aria-label="{% translate 'Folder sections' %}">
+  <a href="{% url 'inputs' %}"{% if active_folder_tab == 'inputs' %} aria-current="page"{% endif %}>{% translate "Inputs" %}</a>
+  <a href="{% url 'file-history' %}"{% if active_folder_tab == 'files' %} aria-current="page"{% endif %}>{% translate "Files" %}</a>
 </nav>
