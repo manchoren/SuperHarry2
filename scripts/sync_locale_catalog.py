@@ -154,7 +154,6 @@ SERVER_IDS = {
     "Next",
     "Previous",
     "Actions",
-<<<<<<< HEAD
     "View memory",
     "Memory details",
     "Saved memory",

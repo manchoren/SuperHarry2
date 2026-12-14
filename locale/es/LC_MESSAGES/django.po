@@ -93,9 +93,6 @@ msgstr "Apariencia"
 msgid "Sign out"
 msgstr "Cerrar sesión"
 
-msgid "Cancel"
-msgstr "Cancelar"
-
 msgid "Profile settings"
 msgstr "Configuración del perfil"
 
@@ -280,6 +277,138 @@ msgstr "Revisar la eliminación de todas las versiones en"
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
+msgid "Only you can inspect and manage your saved memories."
+msgstr ""
+
+msgid "Add a memory"
+msgstr ""
+
+msgid "Add memory"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "View memory"
+msgstr ""
+
+msgid "Memory details"
+msgstr ""
+
+msgid "Saved memory"
+msgstr ""
+
+msgid "Private to your account."
+msgstr ""
+
+msgid "Only your account can access this saved memory."
+msgstr ""
+
+msgid "Content"
+msgstr ""
+
+msgid "Save memory"
+msgstr ""
+
+msgid "Edit memory"
+msgstr ""
+
+msgid "Delete memory?"
+msgstr ""
+
+msgid "Delete memory"
+msgstr ""
+
+msgid "This permanently removes the memory from your account."
+msgstr ""
+
+msgid "Review upcoming work and its latest result."
+msgstr ""
+
+msgid "Your scheduled tasks"
+msgstr ""
+
+msgid "Task"
+msgstr ""
+
+msgid "Scheduled task #%(schedule_id)s"
+msgstr ""
+
+msgid "View details"
+msgstr ""
+
+msgid "View details for scheduled task #%(schedule_id)s"
+msgstr ""
+
+msgid "Task details"
+msgstr ""
+
+msgid "Prompt"
+msgstr ""
+
+msgid "Next execution"
+msgstr ""
+
+msgid "None scheduled"
+msgstr ""
+
+msgid "Repetition"
+msgstr ""
+
+msgid "Once"
+msgstr ""
+
+msgid "Latest result"
+msgstr ""
+
+msgid "Latest execution"
+msgstr ""
+
+msgid "Submitted or finished"
+msgstr ""
+
+msgid "Needs user input"
+msgstr ""
+
+msgid "Preferred model"
+msgstr ""
+
+msgid "Conversation inputs"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Conversation"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Breadcrumb"
+msgstr ""
+
+msgid "missed"
+msgstr ""
+
+msgid "Execution details"
+msgstr ""
+
+msgid "Pending user request"
+msgstr ""
+
+msgid "Created by"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
+msgstr ""
+
 msgid "What can we work on?"
 msgstr "¿En qué podemos trabajar?"
 
@@ -359,26 +488,812 @@ msgstr ""
 "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
 " de capacidad"
 
-msgid "Complete"
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Assistant attempt activity"
+msgstr "Actividad del intento del asistente"
+
+msgid "Reasoning"
+msgstr "Razonamiento"
+
+msgid "Interrupted"
+msgstr "Interrumpido"
+
+msgid "Running"
+msgstr "En ejecución"
+
+msgid "No saved memories yet"
+msgstr "Aún no hay memorias guardadas"
+
+msgid ""
+"Add a memory when you are ready. You choose whether a conversation can use "
+"it."
+msgstr ""
+"Agrega una memoria cuando estés listo. Tú decides si una conversación puede "
+"usarla."
+
+msgid "Daily"
+msgstr "Diariamente"
+
+msgid "Weekly"
+msgstr "Semanalmente"
+
+msgid "at"
+msgstr "a las"
+
+msgid "weekday"
+msgstr "día de la semana"
+
+msgid "No result yet"
+msgstr "Aún no hay resultado"
+
+msgid "Failed"
+msgstr "Falló"
+
+msgid "Queued"
+msgstr "En cola"
+
+msgid "Skipped"
+msgstr "Omitido"
+
+msgid "Timed out"
+msgstr "Caducó"
+
+msgid "Scheduled"
+msgstr "Programada"
+
+msgid "Canceled"
+msgstr "Cancelada"
+
+msgid "Use active model"
+msgstr "Usar el modelo activo"
+
+msgid "Save model"
+msgstr "Guardar modelo"
+
+msgid "Cancel schedule"
+msgstr "Cancelar tarea programada"
+
+msgid "Manage this task"
+msgstr "Administrar esta tarea"
+
+msgid "You"
+msgstr "Tú"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "%(counter)s tool action"
+msgid_plural "%(counter)s tool actions"
+msgstr[0] "%(counter)s acción de herramienta"
+msgstr[1] "%(counter)s acciones de herramienta"
+
+msgid "%(counter)s failed"
+msgid_plural "%(counter)s failed"
+msgstr[0] "%(counter)s falló"
+msgstr[1] "%(counter)s fallaron"
+
+msgid "Queued; view run"
+msgstr "En cola; ver ejecución"
+
+msgid "View result"
+msgstr "Ver resultado"
+
+msgid "Operation"
+msgstr "Operación"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Timeout"
+msgstr "Tiempo de espera"
+
+msgid "Input IDs"
+msgstr "ID de entrada"
+
+msgid "Artifact IDs"
+msgstr "ID de artefactos"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Exit code"
+msgstr "Código de salida"
+
+msgid "Agent activity"
+msgstr "Actividad del agente"
+
+msgid "Worker offline"
+msgstr "Trabajador sin conexión"
+
+msgid "Completed"
 msgstr "Completado"
 
-msgid "Delete"
-msgstr ""
+msgid "No scheduled tasks"
+msgstr "No hay tareas programadas"
 
-msgid "Conversation"
+msgid ""
+"When a conversation has scheduled work, its next run and latest result will "
+"appear here."
 msgstr ""
+"Cuando una conversación tenga trabajo programado, su próxima ejecución y "
+"último resultado aparecerán aquí."
 
-msgid "Back"
+msgid "%(counter)s tool actions"
+msgstr "%(counter)s acciones de herramienta"
+
+msgid "Reply in progress"
+msgstr "Respuesta en progreso"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Saved memory is on"
+msgstr "Memoria guardada activada"
+
+msgid "Saved memory is off"
+msgstr "Memoria guardada desactivada"
+
+msgid "On"
+msgstr "Activada"
+
+msgid "Off"
+msgstr "Desactivada"
+
+msgid "Conversation events"
+msgstr "Eventos de la conversación"
+
+msgid "Conversation context compacted manually"
+msgstr "Contexto de la conversación compactado manualmente."
+
+msgid "Profile image"
+msgstr "Imagen de perfil"
+
+msgid "Update image"
+msgstr "Actualizar imagen"
+
+msgid "Remove image"
+msgstr "Quitar imagen"
+
+msgid "Cancel selection"
+msgstr "Cancelar selección"
+
+msgid "Choose a PNG or JPEG image. Maximum file size: %(size)s."
+msgstr "Elige una imagen PNG o JPEG. Tamaño máximo del archivo: %(size)s."
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Show passwords"
+msgstr "Mostrar contraseñas"
+
+msgid "Change password"
+msgstr "Cambiar contraseña"
+
+msgid ""
+"SOUL.md contains general agent guidance. Application permissions and "
+"safeguards are enforced separately."
 msgstr ""
+"SOUL.md contiene orientación general del agente. Los permisos y las "
+"protecciones de la aplicación se aplican por separado."
 
-msgid "Details"
+msgid "Current repository-managed SOUL.md (read only)"
+msgstr "SOUL.md actual del repositorio (solo lectura)"
+
+msgid "Save workspace limits"
+msgstr "Guardar límites del espacio de trabajo"
+
+msgid "Name or model ID"
+msgstr "Nombre o ID del modelo"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Available"
+msgstr "Disponible"
+
+msgid "Disabled"
+msgstr "Deshabilitado"
+
+msgid "Select visible models"
+msgstr "Seleccionar modelos visibles"
+
+msgid "Enable selected"
+msgstr "Habilitar seleccionados"
+
+msgid "Disable selected"
+msgstr "Deshabilitar seleccionados"
+
+msgid "No models found."
+msgstr "No se encontraron modelos."
+
+msgid "Clear search"
+msgstr "Limpiar búsqueda"
+
+msgid "Save availability"
+msgstr "Guardar disponibilidad"
+
+msgid "Enabled %(count)d model."
+msgstr "Se habilitó %(count)d modelo."
+
+msgid "Enabled %(count)d models."
+msgstr "Se habilitaron %(count)d modelos."
+
+msgid "Disabled %(count)d model."
+msgstr "Se deshabilitó %(count)d modelo."
+
+msgid "Disabled %(count)d models."
+msgstr "Se deshabilitaron %(count)d modelos."
+
+msgid "Removed %(count)d favorite."
+msgstr "Se quitó %(count)d favorito."
+
+msgid "Removed %(count)d favorites."
+msgstr "Se quitaron %(count)d favoritos."
+
+msgid "Workspace limits updated."
+msgstr "Límites del espacio de trabajo actualizados."
+
+msgid "Enter valid positive workspace limits."
+msgstr "Ingresa límites válidos y positivos para el espacio de trabajo."
+
+msgid ""
+"A selected model is no longer in the gateway catalog. Refresh the list and "
+"try again."
 msgstr ""
+"Un modelo seleccionado ya no está en el catálogo de la puerta de enlace. "
+"Actualiza la lista y vuelve a intentarlo."
 
-msgid "Sign out"
-msgstr "Cerrar sesión"
+msgid "Model available. %(model_id)s can be selected in chat."
+msgstr "Modelo disponible. %(model_id)s se puede seleccionar en el chat."
+
+msgid "Model disabled. Removed %(count)d favorites."
+msgstr "Modelo deshabilitado. Se quitaron %(count)d favoritos."
+
+msgid "Model disabled. Removed %(count)d favorite."
+msgstr "Modelo deshabilitado. Se quitó %(count)d favorito."
+
+msgid "%(model_id)s added to favorites."
+msgstr "%(model_id)s agregado a favoritos."
+
+msgid "%(model_id)s removed from favorites."
+msgstr "%(model_id)s quitado de favoritos."
+
+msgid "Select %(model_id)s"
+msgstr "Seleccionar %(model_id)s"
+
+msgid "Delete account %(username)s"
+msgstr "Eliminar cuenta %(username)s"
+
+msgid ""
+"This action cannot be undone. The account will first be suspended while "
+"ongoing work is stopped."
+msgstr ""
+"Esta acción no se puede deshacer. Primero se suspenderá la cuenta mientras "
+"se detiene el trabajo en curso."
+
+msgid "Data that will be removed"
+msgstr "Datos que se eliminarán"
+
+msgid "Type %(username)s to confirm"
+msgstr "Escribe %(username)s para confirmar"
+
+msgid "Delete account and owned data"
+msgstr "Eliminar la cuenta y sus datos"
+
+msgid "Delete account permanently"
+msgstr "Eliminar la cuenta de forma permanente"
+
+msgid "From"
+msgstr "Desde"
+
+msgid "To"
+msgstr "Hasta"
+
+msgid "Existing provider connection"
+msgstr "Conexión existente con proveedor"
+
+msgid "Model ID"
+msgstr "ID del modelo"
+
+msgid "Model name"
+msgstr "Nombre del modelo"
+
+msgid "Account: %(username)s"
+msgstr "Cuenta: %(username)s"
+
+msgid "Edit %(username)s"
+msgstr "Editar %(username)s"
+
+msgid ""
+"Set a new password for %(username)s. Password values are never shown after "
+"submission, and existing sessions will be signed out."
+msgstr ""
+"Establece una contraseña nueva para %(username)s. Los valores de las "
+"contraseñas nunca se muestran después del envío y se cerrarán las sesiones "
+"existentes."
+
+msgid "Account deletion pending"
+msgstr "Eliminación de cuenta pendiente"
+
+msgid ""
+"%(username)s is inactive. Its data remains in place until every active "
+"worker confirms that it stopped."
+msgstr ""
+"%(username)s está inactiva. Sus datos permanecen hasta que cada trabajador "
+"activo confirme que se detuvo."
+
+msgid "Change your password"
+msgstr "Cambiar tu contraseña"
+
+msgid "This temporary password must be replaced before you can continue."
+msgstr ""
+"Esta contraseña temporal debe reemplazarse antes de que puedas continuar."
+
+msgid "Browse available skills, their origin, and current preparation status."
+msgstr ""
+"Consulta las habilidades disponibles, su origen y su estado de preparación."
+
+msgid "Create a skill draft"
+msgstr "Crear borrador de habilidad"
+
+msgid "Purpose"
+msgstr "Propósito"
+
+msgid "Origin"
+msgstr "Origen"
+
+msgid "Read-only"
+msgstr "Solo lectura"
+
+msgid "Repository skill, read-only."
+msgstr "Habilidad del repositorio de solo lectura."
+
+msgid "Create a VM skill draft"
+msgstr "Crear un borrador de habilidad para la máquina virtual"
+
+msgid "Edit skill draft"
+msgstr "Editar borrador de habilidad"
+
+msgid "Skill execution is not yet available."
+msgstr "La ejecución de habilidades aún no está disponible."
 
 msgid "Name"
+msgstr "Nombre"
+
+msgid "Instructions"
+msgstr "Instrucciones"
+
+msgid "Dependencies"
+msgstr "Dependencias"
+
+msgid "Save draft"
+msgstr "Guardar borrador"
+
+msgid "Repository"
+msgstr "Repositorio"
+
+msgid "VM"
+msgstr "Máquina virtual"
+
+msgid "VM skill"
+msgstr "Habilidad de la máquina virtual"
+
+msgid "Name conflict"
+msgstr "Conflicto de nombres"
+
+msgid "Preparation required"
+msgstr "Preparación requerida"
+
+msgid "Preparation unavailable"
+msgstr "Preparación no disponible"
+
+msgid "Preparation pending"
+msgstr "Preparación pendiente"
+
+msgid "Delivery pending"
+msgstr "Entrega pendiente"
+
+msgid "Preparation failed"
+msgstr "Preparación fallada"
+
+msgid "Prepared"
+msgstr "Preparada"
+
+msgid "Preparation timed out"
+msgstr "Se agotó el tiempo de preparación"
+
+msgid "No skills available."
+msgstr "No hay habilidades disponibles."
+
+msgid "Preparation job:"
+msgstr "Trabajo de preparación:"
+
+msgid "No files."
+msgstr "No hay archivos."
+
+msgid "None."
+msgstr "Ninguna."
+
+msgid "Prepare skill"
+msgstr "Preparar habilidad"
+
+msgid "Entrypoint file"
+msgstr "Archivo de entrada"
+
+msgid "Offline dependency wheels"
+msgstr "Archivos wheel de dependencias sin conexión"
+
+msgid "Prepare or retry"
+msgstr "Preparar o reintentar"
+
+msgid "Run skill"
+msgstr "Ejecutar habilidad"
+
+msgid "Input for this execution"
+msgstr "Entrada para esta ejecución"
+
+msgid "All skills"
+msgstr "Todas las habilidades"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "This name belongs to a repository skill."
+msgstr "Este nombre pertenece a una habilidad del repositorio."
+
+msgid "Enter a JSON array of dependency specifications."
+msgstr "Ingresa una matriz JSON de especificaciones de dependencias."
+
+msgid ""
+"Selected conversation files are listed in the SKILL_INPUT_MANIFEST "
+"environment variable as JSON objects with id, name, and sandbox path."
 msgstr ""
+"Los archivos seleccionados de la conversación aparecen en la variable de "
+"entorno SKILL_INPUT_MANIFEST como objetos JSON con id, name y sandbox path."
+
+msgid ""
+"JSON object mapping relative file names to text, e.g. {\"main.py\": "
+"\"print(1)\"}."
+msgstr ""
+"Objeto JSON que asigna nombres de archivos relativos a texto, por ejemplo "
+"{\"main.py\": \"print(1)\"}."
+
+msgid ""
+"JSON array of Python package names or exact versions, e.g. "
+"[\"reportlab==4.0.0\"]."
+msgstr ""
+"Matriz JSON de nombres de paquetes de Python o versiones exactas, por "
+"ejemplo [\"reportlab==4.0.0\"]."
+
+msgid ""
+"Convert one explicitly selected office file to PDF or PDF to DOCX in the "
+"isolated converter worker."
+msgstr ""
+"Convierte un archivo de oficina seleccionado explícitamente a PDF, o un PDF "
+"a DOCX, en el proceso aislado de conversión."
+
+msgid "Create a simple DOCX in the isolated sandbox."
+msgstr "Crea un documento DOCX sencillo en el entorno aislado."
+
+msgid "Create a simple text PDF in the isolated sandbox."
+msgstr "Crea un PDF de texto sencillo en el entorno aislado."
+
+msgid "Create a basic XLSX workbook in the isolated sandbox."
+msgstr "Crea un libro XLSX básico en el entorno aislado."
+
+msgid ""
+"Summarize an explicitly selected owned CSV file. Pass its chat input ID as "
+"the input."
+msgstr ""
+"Resume un archivo CSV de tu propiedad que hayas seleccionado explícitamente."
+" Usa su ID de entrada del chat como parámetro."
+
+msgid ""
+"Read paragraphs and tables from DOCX or create a simple Word document in the"
+" isolated sandbox."
+msgstr ""
+"Lee párrafos y tablas de un DOCX o crea un documento de Word sencillo en el "
+"entorno aislado."
+
+msgid ""
+"Inspect PNG or JPEG image dimensions, resize, crop, or convert between PNG "
+"and JPEG in the isolated sandbox."
+msgstr ""
+"Consulta las dimensiones de imágenes PNG o JPEG, cambia su tamaño, "
+"recórtalas o conviértelas entre ambos formatos en el entorno aislado."
+
+msgid ""
+"Read text from a PDF or create a simple text PDF in the isolated sandbox."
+msgstr ""
+"Lee el texto de un PDF o crea un PDF de texto sencillo en el entorno "
+"aislado."
+
+msgid ""
+"Research public web pages in a disposable browser and return page text with "
+"source URLs."
+msgstr ""
+"Investiga páginas web públicas en un navegador desechable y devuelve el "
+"texto de las páginas junto con las URL de las fuentes."
+
+msgid "Read paragraphs and tables from one DOCX in the isolated sandbox."
+msgstr "Lee los párrafos y las tablas de un DOCX en el entorno aislado."
+
+msgid "Read text from one PDF in the isolated sandbox."
+msgstr "Lee el texto de un PDF en el entorno aislado."
+
+msgid "Read one XLSX workbook in the isolated sandbox."
+msgstr "Lee un libro XLSX en el entorno aislado."
+
+msgid "Summarize pasted text in chat."
+msgstr "Resume el texto pegado en el chat."
+
+msgid ""
+"Read an XLSX spreadsheet or create a basic workbook in the isolated sandbox."
+msgstr ""
+"Lee una hoja de cálculo XLSX o crea un libro básico en el entorno aislado."
+
+msgid "Skill changes affecting your runs"
+msgstr "Cambios de habilidades que afectan tus ejecuciones"
+
+msgid "run"
+msgstr "ejecución"
+
+msgid "cancelled"
+msgstr "cancelada"
+
+msgid "deleted"
+msgstr "eliminada"
+
+msgid "updated"
+msgstr "actualizada"
+
+msgid "%(skill_name)s: run %(lifecycle)s"
+msgstr "%(skill_name)s: ejecución %(lifecycle)s"
+
+msgid "Skill result"
+msgstr "Resultado de la habilidad"
+
+msgid "Skill result: %(skill_name)s"
+msgstr "Resultado de la habilidad: %(skill_name)s"
+
+msgid "Run result"
+msgstr "Resultado de la ejecución"
+
+msgid ""
+"Worker offline. This run remains queued and will start automatically when "
+"the worker recovers."
+msgstr ""
+"El proceso de trabajo está desconectado. Esta ejecución permanece en cola y "
+"comenzará automáticamente cuando el proceso se recupere."
+
+msgid "Approve public page reading?"
+msgstr "¿Aprobar la lectura de páginas públicas?"
+
+msgid ""
+"This task will open the requested URL or public search results, follow main-"
+"page redirects, and may open up to five relevant public links using GET "
+"requests. It may also contact third-party public sites for page resources. "
+"Those requests pass through the host network mediator; the browser container"
+" has no direct network connection. Sites can assign effects to GET requests,"
+" and site or resource operators can receive request metadata."
+msgstr ""
+"Esta tarea abrirá la URL solicitada o los resultados públicos de búsqueda, "
+"seguirá redirecciones de la página principal y podrá abrir hasta cinco "
+"enlaces públicos relevantes mediante solicitudes GET. También podrá "
+"contactar sitios públicos de terceros para obtener recursos de página. Esas "
+"solicitudes pasan por el mediador de red del host; el contenedor del "
+"navegador no tiene conexión directa. Los sitios pueden asignar efectos a las"
+" solicitudes GET y los operadores del sitio o de los recursos pueden recibir"
+" metadatos de la solicitud."
+
+msgid ""
+"Without the separate handoff option, this task uses GET requests only and "
+"cannot sign in, fill or submit forms, or click links. Do not approve a URL "
+"containing confidential information."
+msgstr ""
+"Sin la opción independiente de entrega, esta tarea usa solo solicitudes GET "
+"y no puede iniciar sesión, completar ni enviar formularios, ni hacer clic en"
+" enlaces. No apruebes una URL que contenga información confidencial."
+
+msgid "Search question:"
+msgstr "Pregunta de búsqueda:"
+
+msgid "Task URL:"
+msgstr "URL de la tarea:"
+
+msgid "Approve read-only browsing for this task"
+msgstr "Aprobar la navegación de solo lectura para esta tarea"
+
+msgid "Deny"
+msgstr "Denegar"
+
+msgid ""
+"Public browsing is approved for this task only. The approval ends when the "
+"run ends."
+msgstr ""
+"La navegación pública está aprobada solo para esta tarea. La aprobación "
+"termina cuando finaliza la ejecución."
+
+msgid "Return to conversation"
+msgstr "Volver a la conversación"
+
+msgid "Hide browser"
+msgstr "Ocultar navegador"
+
+msgid "Save screenshot"
+msgstr "Guardar captura"
+
+msgid "End browser session"
+msgstr "Finalizar sesión del navegador"
+
+msgid "Owner-only screenshot of the active public page"
+msgstr "Captura solo para el propietario de la página pública activa"
+
+msgid "Manual sign-in control"
+msgstr "Control manual de inicio de sesión"
+
+msgid "Return control and finish"
+msgstr "Devolver el control y finalizar"
+
+msgid "Text to type into the page"
+msgstr "Texto para escribir en la página"
+
+msgid "Type into page"
+msgstr "Escribir en la página"
+
+msgid "Press Enter"
+msgstr "Presionar Enter"
+
+msgid "Press Tab"
+msgstr "Presionar Tab"
+
+msgid "Review this form action"
+msgstr "Revisar esta acción del formulario"
+
+msgid "Destination and method:"
+msgstr "Destino y método:"
+
+msgid "Approve this action"
+msgstr "Aprobar esta acción"
+
+msgid "Reject this action"
+msgstr "Rechazar esta acción"
+
+msgid "Take control to sign in"
+msgstr "Tomar el control para iniciar sesión"
+
+msgid "Stop this browser task"
+msgstr "Detener esta tarea del navegador"
+
+msgid ""
+"Account deactivation requested cancellation. Waiting for the worker to "
+"confirm that execution has stopped."
+msgstr ""
+"La desactivación de la cuenta solicitó la cancelación. Esperando que el "
+"proceso de trabajo confirme que la ejecución se detuvo."
+
+msgid "Skill deleted; execution is stopping."
+msgstr "Habilidad eliminada; la ejecución se está deteniendo."
+
+msgid "Skill updated; execution is stopping or restarting."
+msgstr "Habilidad actualizada; la ejecución se está deteniendo o reiniciando."
+
+msgid ""
+"Delivery outcome uncertain or publication in progress; operator "
+"investigation required."
+msgstr ""
+"El resultado de la entrega es incierto o la publicación está en curso; se "
+"requiere investigación del operador."
+
+msgid "Job:"
+msgstr "Trabajo:"
+
+msgid "Execution pending"
+msgstr "Ejecución pendiente"
+
+msgid "Sources opened"
+msgstr "Fuentes abiertas"
+
+msgid "Public browsing was denied; no browser container was started."
+msgstr ""
+"Se denegó la navegación pública; no se inició ningún contenedor del "
+"navegador."
+
+msgid ""
+"Browser approval expired or could not be verified. No page request was made."
+msgstr ""
+"La aprobación del navegador expiró o no pudo verificarse. No se realizó "
+"ninguna solicitud de página."
+
+msgid "The browser task was stopped."
+msgstr "La tarea del navegador fue detenida."
+
+msgid "Mwmbl search could not run."
+msgstr "La búsqueda de Mwmbl no pudo ejecutarse."
+
+msgid ""
+"The shared quota ledger may be missing or the provider may be unavailable."
+msgstr ""
+"Puede faltar el registro compartido de cuota o el proveedor puede no estar "
+"disponible."
+
+msgid ""
+"The public pages were opened, but the selected chat model could not generate"
+" an answer. No synthesized answer was saved."
+msgstr ""
+"Las páginas públicas se abrieron, pero el modelo de chat seleccionado no "
+"pudo generar una respuesta. No se guardó ninguna respuesta sintetizada."
+
+msgid "The public page could not be read through the approved mediator."
+msgstr "La página pública no pudo leerse mediante el mediador aprobado."
+
+msgid "Execution timed out."
+msgstr "Se agotó el tiempo de ejecución."
+
+msgid "Skill deleted; execution stopped."
+msgstr "Habilidad eliminada; ejecución detenida."
+
+msgid "Account was deactivated and the worker confirmed execution stopped."
+msgstr ""
+"La cuenta fue desactivada y el proceso de trabajo confirmó que la ejecución "
+"se detuvo."
+
+msgid "An external action may already have completed; it was not undone."
+msgstr ""
+"Es posible que una acción externa ya se haya completado; no se deshizo."
+
+msgid "Skill updated; execution stopped. External action was not repeated."
+msgstr ""
+"Habilidad actualizada; ejecución detenida. No se repitió la acción externa."
+
+msgid ""
+"Skill updated; execution stopped because prior external activity is unknown."
+" The run was not automatically repeated."
+msgstr ""
+"Habilidad actualizada; ejecución detenida porque se desconoce la actividad "
+"externa previa. La ejecución no se repitió automáticamente."
+
+msgid ""
+"Skill updated; execution stopped because the original entrypoint is "
+"unavailable."
+msgstr ""
+"Habilidad actualizada; ejecución detenida porque el punto de entrada "
+"original no está disponible."
+
+msgid "Execution failed."
+msgstr "La ejecución falló."
+
+msgid "partial result"
+msgstr "resultado parcial"
+
+msgid "Network request awaiting approval"
+msgstr "Solicitud de red pendiente de aprobación"
+
+msgid "Action: %(method)s"
+msgstr "Acción: %(method)s"
+
+msgid "Destination (JSON escaped):"
+msgstr "Destino (JSON escapado):"
+
+msgid "Headers (JSON escaped):"
+msgstr "Encabezados (JSON escapado):"
+
+msgid "Data (JSON escaped):"
+msgstr "Datos (JSON escapado):"
+
+msgid "Approve this request"
+msgstr "Aprobar esta solicitud"
+
+msgid "Skill details"
+msgstr "Detalles de la habilidad"
+
+msgid "Download %(name)s"
+msgstr "Descargar %(name)s"
+
+msgid "%(name)s is no longer available"
+msgstr "%(name)s ya no está disponible"
 
 msgid "Summaries are visible only to the account that uploaded each file."
 msgstr ""
@@ -658,10 +1573,10 @@ msgid "Action"
 msgstr ""
 
 msgid "Deleted user"
-msgstr ""
+msgstr "Usuario eliminado"
 
 msgid "Removed file"
-msgstr ""
+msgstr "Archivo eliminado"
 
 msgid "No files match this deletion review."
 msgstr ""
@@ -715,841 +1630,7 @@ msgid "generated"
 msgstr ""
 
 msgid "No group"
-msgstr ""
-
-#~ msgid "Only you can inspect and manage your saved memories."
-#~ msgstr ""
-
-#~ msgid "Add a memory"
-#~ msgstr ""
-
-#~ msgid "Add memory"
-#~ msgstr ""
-
-#~ msgid "Memory"
-#~ msgstr ""
-
-#~ msgid "View memory"
-#~ msgstr ""
-
-#~ msgid "Memory details"
-#~ msgstr ""
-
-#~ msgid "Saved memory"
-#~ msgstr ""
-
-#~ msgid "Private to your account."
-#~ msgstr ""
-
-#~ msgid "Only your account can access this saved memory."
-#~ msgstr ""
-
-#~ msgid "Content"
-#~ msgstr ""
-
-#~ msgid "Save memory"
-#~ msgstr ""
-
-#~ msgid "Edit memory"
-#~ msgstr ""
-
-#~ msgid "Delete memory?"
-#~ msgstr ""
-
-#~ msgid "Delete memory"
-#~ msgstr ""
-
-#~ msgid "This permanently removes the memory from your account."
-#~ msgstr ""
-
-#~ msgid "Review upcoming work and its latest result."
-#~ msgstr ""
-
-#~ msgid "Your scheduled tasks"
-#~ msgstr ""
-
-#~ msgid "Task"
-#~ msgstr ""
-
-#~ msgid "Scheduled task #%(schedule_id)s"
-#~ msgstr ""
-
-#~ msgid "View details"
-#~ msgstr ""
-
-#~ msgid "View details for scheduled task #%(schedule_id)s"
-#~ msgstr ""
-
-#~ msgid "Task details"
-#~ msgstr ""
-
-#~ msgid "Prompt"
-#~ msgstr ""
-
-#~ msgid "Next execution"
-#~ msgstr ""
-
-#~ msgid "None scheduled"
-#~ msgstr ""
-
-#~ msgid "Repetition"
-#~ msgstr ""
-
-#~ msgid "Once"
-#~ msgstr ""
-
-#~ msgid "Latest result"
-#~ msgstr ""
-
-#~ msgid "Latest execution"
-#~ msgstr ""
-
-#~ msgid "Submitted or finished"
-#~ msgstr ""
-
-#~ msgid "Needs user input"
-#~ msgstr ""
-
-#~ msgid "Preferred model"
-#~ msgstr ""
-
-#~ msgid "Conversation inputs"
-#~ msgstr ""
-
-#~ msgid "Edit"
-#~ msgstr ""
-
-#~ msgid "Breadcrumb"
-#~ msgstr ""
-
-#~ msgid "missed"
-#~ msgstr ""
-
-#~ msgid "Execution details"
-#~ msgstr ""
-
-#~ msgid "Pending user request"
-#~ msgstr ""
-
-#~ msgid "Created by"
-#~ msgstr ""
-
-#~ msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
-#~ msgstr ""
-
-#~ msgid "Browse available skills, their origin, and current preparation status."
-#~ msgstr ""
-
-#~ msgid "Create a skill draft"
-#~ msgstr ""
-
-#~ msgid "Purpose"
-#~ msgstr ""
-
-#~ msgid "Origin"
-#~ msgstr ""
-
-#~ msgid "Read-only"
-#~ msgstr ""
-
-#~ msgid "Repository skill, read-only."
-#~ msgstr ""
-
-#~ msgid "Create a VM skill draft"
-#~ msgstr ""
-
-#~ msgid "Edit skill draft"
-#~ msgstr ""
-
-#~ msgid "Skill execution is not yet available."
-#~ msgstr ""
-
-#~ msgid "Instructions"
-#~ msgstr ""
-
-#~ msgid "Dependencies"
-#~ msgstr ""
-
-#~ msgid "Save draft"
-#~ msgstr ""
-
-#~ msgid "Repository"
-#~ msgstr ""
-
-#~ msgid "VM"
-#~ msgstr ""
-
-#~ msgid "VM skill"
-#~ msgstr ""
-
-#~ msgid "Name conflict"
-#~ msgstr ""
-
-#~ msgid "Preparation required"
-#~ msgstr ""
-
-#~ msgid "Preparation unavailable"
-#~ msgstr ""
-
-#~ msgid "Preparation pending"
-#~ msgstr ""
-
-#~ msgid "Delivery pending"
-#~ msgstr ""
-
-#~ msgid "Preparation failed"
-#~ msgstr ""
-
-#~ msgid "Prepared"
-#~ msgstr ""
-
-#~ msgid "Preparation timed out"
-#~ msgstr ""
-
-#~ msgid "No skills available."
-#~ msgstr ""
-
-#~ msgid "Preparation job:"
-#~ msgstr ""
-
-#~ msgid "No files."
-#~ msgstr ""
-
-#~ msgid "None."
-#~ msgstr ""
-
-#~ msgid "Prepare skill"
-#~ msgstr ""
-
-#~ msgid "Entrypoint file"
-#~ msgstr ""
-
-#~ msgid "Offline dependency wheels"
-#~ msgstr ""
-
-#~ msgid "Prepare or retry"
-#~ msgstr ""
-
-#~ msgid "Run skill"
-#~ msgstr ""
-
-#~ msgid "Input for this execution"
-#~ msgstr ""
-
-#~ msgid "All skills"
-#~ msgstr ""
-
-#~ msgid "Create"
-#~ msgstr ""
-
-#~ msgid "This name belongs to a repository skill."
-#~ msgstr ""
-
-#~ msgid "Enter a JSON array of dependency specifications."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Selected conversation files are listed in the SKILL_INPUT_MANIFEST "
-#~ "environment variable as JSON objects with id, name, and sandbox path."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "JSON object mapping relative file names to text, e.g. {\"main.py\": "
-#~ "\"print(1)\"}."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "JSON array of Python package names or exact versions, e.g. "
-#~ "[\"reportlab==4.0.0\"]."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Convert one explicitly selected office file to PDF or PDF to DOCX in the "
-#~ "isolated converter worker."
-#~ msgstr ""
-
-#~ msgid "Create a simple DOCX in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid "Create a simple text PDF in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid "Create a basic XLSX workbook in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Summarize an explicitly selected owned CSV file. Pass its chat input ID as "
-#~ "the input."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Read paragraphs and tables from DOCX or create a simple Word document in the"
-#~ " isolated sandbox."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Inspect PNG or JPEG image dimensions, resize, crop, or convert between PNG "
-#~ "and JPEG in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Read text from a PDF or create a simple text PDF in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Research public web pages in a disposable browser and return page text with "
-#~ "source URLs."
-#~ msgstr ""
-
-#~ msgid "Read paragraphs and tables from one DOCX in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid "Read text from one PDF in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid "Read one XLSX workbook in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid "Summarize pasted text in chat."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Read an XLSX spreadsheet or create a basic workbook in the isolated sandbox."
-#~ msgstr ""
-
-#~ msgid "Skill changes affecting your runs"
-#~ msgstr ""
-
-#~ msgid "run"
-#~ msgstr ""
-
-#~ msgid "cancelled"
-#~ msgstr ""
-
-#~ msgid "deleted"
-#~ msgstr ""
-
-#~ msgid "updated"
-#~ msgstr ""
-
-#~ msgid "%(skill_name)s: run %(lifecycle)s"
-#~ msgstr ""
-
-#~ msgid "Skill changes affecting your runs"
-#~ msgstr ""
-
-#~ msgid "run"
-#~ msgstr ""
-
-#~ msgid "cancelled"
-#~ msgstr ""
-
-#~ msgid "deleted"
-#~ msgstr ""
-
-#~ msgid "updated"
-#~ msgstr ""
-
-#~ msgid "Skill result"
-#~ msgstr ""
-
-#~ msgid "Skill result: %(skill_name)s"
-#~ msgstr ""
-
-#~ msgid "Run result"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Worker offline. This run remains queued and will start automatically when "
-#~ "the worker recovers."
-#~ msgstr ""
-
-#~ msgid "Approve public page reading?"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "This task will open the requested URL or public search results, follow main-"
-#~ "page redirects, and may open up to five relevant public links using GET "
-#~ "requests. It may also contact third-party public sites for page resources. "
-#~ "Those requests pass through the host network mediator; the browser container"
-#~ " has no direct network connection. Sites can assign effects to GET requests,"
-#~ " and site or resource operators can receive request metadata."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Without the separate handoff option, this task uses GET requests only and "
-#~ "cannot sign in, fill or submit forms, or click links. Do not approve a URL "
-#~ "containing confidential information."
-#~ msgstr ""
-
-#~ msgid "Search question:"
-#~ msgstr ""
-
-#~ msgid "Task URL:"
-#~ msgstr ""
-
-#~ msgid "Approve read-only browsing for this task"
-#~ msgstr ""
-
-#~ msgid "Deny"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Public browsing is approved for this task only. The approval ends when the "
-#~ "run ends."
-#~ msgstr ""
-
-#~ msgid "Return to conversation"
-#~ msgstr ""
-
-#~ msgid "Hide browser"
-#~ msgstr ""
-
-#~ msgid "Save screenshot"
-#~ msgstr ""
-
-#~ msgid "End browser session"
-#~ msgstr ""
-
-#~ msgid "Owner-only screenshot of the active public page"
-#~ msgstr ""
-
-#~ msgid "Manual sign-in control"
-#~ msgstr ""
-
-#~ msgid "Return control and finish"
-#~ msgstr ""
-
-#~ msgid "Text to type into the page"
-#~ msgstr ""
-
-#~ msgid "Type into page"
-#~ msgstr ""
-
-#~ msgid "Press Enter"
-#~ msgstr ""
-
-#~ msgid "Press Tab"
-#~ msgstr ""
-
-#~ msgid "Review this form action"
-#~ msgstr ""
-
-#~ msgid "Destination and method:"
-#~ msgstr ""
-
-#~ msgid "Approve this action"
-#~ msgstr ""
-
-#~ msgid "Reject this action"
-#~ msgstr ""
-
-#~ msgid "Take control to sign in"
-#~ msgstr ""
-
-#~ msgid "Stop this browser task"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Account deactivation requested cancellation. Waiting for the worker to "
-#~ "confirm that execution has stopped."
-#~ msgstr ""
-
-#~ msgid "Skill deleted; execution is stopping."
-#~ msgstr ""
-
-#~ msgid "Skill updated; execution is stopping or restarting."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Delivery outcome uncertain or publication in progress; operator "
-#~ "investigation required."
-#~ msgstr ""
-
-#~ msgid "Job:"
-#~ msgstr ""
-
-#~ msgid "Execution pending"
-#~ msgstr ""
-
-#~ msgid "Sources opened"
-#~ msgstr ""
-
-#~ msgid "Public browsing was denied; no browser container was started."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Browser approval expired or could not be verified. No page request was made."
-#~ msgstr ""
-
-#~ msgid "The browser task was stopped."
-#~ msgstr ""
-
-#~ msgid "Mwmbl search could not run."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "The shared quota ledger may be missing or the provider may be unavailable."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "The public pages were opened, but the selected chat model could not generate"
-#~ " an answer. No synthesized answer was saved."
-#~ msgstr ""
-
-#~ msgid "The public page could not be read through the approved mediator."
-#~ msgstr ""
-
-#~ msgid "Execution timed out."
-#~ msgstr ""
-
-#~ msgid "Skill deleted; execution stopped."
-#~ msgstr ""
-
-#~ msgid "Account was deactivated and the worker confirmed execution stopped."
-#~ msgstr ""
-
-#~ msgid "An external action may already have completed; it was not undone."
-#~ msgstr ""
-
-#~ msgid "Skill updated; execution stopped. External action was not repeated."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Skill updated; execution stopped because prior external activity is unknown."
-#~ " The run was not automatically repeated."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Skill updated; execution stopped because the original entrypoint is "
-#~ "unavailable."
-#~ msgstr ""
-
-#~ msgid "Execution failed."
-#~ msgstr ""
-
-#~ msgid "partial result"
-#~ msgstr ""
-
-#~ msgid "Network request awaiting approval"
-#~ msgstr ""
-
-#~ msgid "Action: %(method)s"
-#~ msgstr ""
-
-#~ msgid "Destination (JSON escaped):"
-#~ msgstr ""
-
-#~ msgid "Headers (JSON escaped):"
-#~ msgstr ""
-
-#~ msgid "Data (JSON escaped):"
-#~ msgstr ""
-
-#~ msgid "Approve this request"
-#~ msgstr ""
-
-#~ msgid "Skill details"
-#~ msgstr ""
-
-#~ msgid "Download %(name)s"
-#~ msgstr ""
-
-#~ msgid "%(name)s is no longer available"
-#~ msgstr ""
-
-#~ msgid "Delete account %(username)s"
-#~ msgstr "Eliminar cuenta %(username)s"
-
-#~ msgid ""
-#~ "This action cannot be undone. The account will first be suspended while "
-#~ "ongoing work is stopped."
-#~ msgstr ""
-#~ "Esta acción no se puede deshacer. Primero se suspenderá la cuenta mientras "
-#~ "se detiene el trabajo en curso."
-
-#~ msgid "Data that will be removed"
-#~ msgstr "Datos que se eliminarán"
-
-#~ msgid "Type %(username)s to confirm"
-#~ msgstr "Escribe %(username)s para confirmar"
-
-#~ msgid "Delete account and owned data"
-#~ msgstr "Eliminar la cuenta y sus datos"
-
-#~ msgid "Delete account permanently"
-#~ msgstr "Eliminar la cuenta de forma permanente"
-
-#~ msgid "Profile image"
-#~ msgstr ""
-
-#~ msgid "Update image"
-#~ msgstr ""
-
-#~ msgid "Remove image"
-#~ msgstr ""
-
-#~ msgid "Cancel selection"
-#~ msgstr ""
-
-#~ msgid "Choose a PNG or JPEG image. Maximum file size: %(size)s."
-#~ msgstr ""
-
-#~ msgid "Password"
-#~ msgstr ""
-
-#~ msgid "Show passwords"
-#~ msgstr ""
-
-#~ msgid "Change password"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "SOUL.md contains general agent guidance. Application permissions and "
-#~ "safeguards are enforced separately."
-#~ msgstr ""
-
-#~ msgid "Current repository-managed SOUL.md (read only)"
-#~ msgstr ""
-
-#~ msgid "Save workspace limits"
-#~ msgstr ""
-
-#~ msgid "Name or model ID"
-#~ msgstr ""
-
-#~ msgid "All"
-#~ msgstr ""
-
-#~ msgid "Available"
-#~ msgstr ""
-
-#~ msgid "Disabled"
-#~ msgstr ""
-
-#~ msgid "Select visible models"
-#~ msgstr ""
-
-#~ msgid "Enable selected"
-#~ msgstr ""
-
-#~ msgid "Disable selected"
-#~ msgstr ""
-
-#~ msgid "No models found."
-#~ msgstr ""
-
-#~ msgid "Clear search"
-#~ msgstr ""
-
-#~ msgid "Save availability"
-#~ msgstr ""
-
-#~ msgid "Enabled %(count)d model."
-#~ msgstr ""
-
-#~ msgid "Enabled %(count)d models."
-#~ msgstr ""
-
-#~ msgid "Disabled %(count)d model."
-#~ msgstr ""
-
-#~ msgid "Disabled %(count)d models."
-#~ msgstr ""
-
-#~ msgid "Removed %(count)d favorite."
-#~ msgstr ""
-
-#~ msgid "Removed %(count)d favorites."
-#~ msgstr ""
-
-#~ msgid "Workspace limits updated."
-#~ msgstr ""
-
-#~ msgid "Enter valid positive workspace limits."
-#~ msgstr ""
-
-#~ msgid ""
-#~ "A selected model is no longer in the gateway catalog. Refresh the list and "
-#~ "try again."
-#~ msgstr ""
-
-#~ msgid "Model available. %(model_id)s can be selected in chat."
-#~ msgstr ""
-
-#~ msgid "Model disabled. Removed %(count)d favorites."
-#~ msgstr ""
-
-#~ msgid "Model disabled. Removed %(count)d favorite."
-#~ msgstr ""
-
-#~ msgid "%(model_id)s added to favorites."
-#~ msgstr ""
-
-#~ msgid "%(model_id)s removed from favorites."
-#~ msgstr ""
-
-#~ msgid "Select %(model_id)s"
-#~ msgstr ""
-
-#~ msgid "Cancelled"
-#~ msgstr "Cancelado"
-
-#~ msgid "Assistant attempt activity"
-#~ msgstr "Actividad del intento del asistente"
-
-#~ msgid "Reasoning"
-#~ msgstr "Razonamiento"
-
-#~ msgid "Interrupted"
-#~ msgstr "Interrumpido"
-
-#~ msgid "Running"
-#~ msgstr "En ejecución"
-
-#~ msgid "No saved memories yet"
-#~ msgstr "Aún no hay memorias guardadas"
-
-#~ msgid ""
-#~ "Add a memory when you are ready. You choose whether a conversation can use "
-#~ "it."
-#~ msgstr ""
-#~ "Agrega una memoria cuando estés listo. Tú decides si una conversación puede "
-#~ "usarla."
-
-#~ msgid "Daily"
-#~ msgstr "Diariamente"
-
-#~ msgid "Weekly"
-#~ msgstr "Semanalmente"
-
-#~ msgid "at"
-#~ msgstr "a las"
-
-#~ msgid "weekday"
-#~ msgstr "día de la semana"
-
-#~ msgid "No result yet"
-#~ msgstr "Aún no hay resultado"
-
-#~ msgid "Failed"
-#~ msgstr "Falló"
-
-#~ msgid "Queued"
-#~ msgstr "En cola"
-
-#~ msgid "Skipped"
-#~ msgstr "Omitido"
-
-#~ msgid "Timed out"
-#~ msgstr "Caducó"
-
-#~ msgid "Scheduled"
-#~ msgstr "Programada"
-
-#~ msgid "Canceled"
-#~ msgstr "Cancelada"
-
-#~ msgid "Use active model"
-#~ msgstr "Usar el modelo activo"
-
-#~ msgid "Save model"
-#~ msgstr "Guardar modelo"
-
-#~ msgid "Cancel schedule"
-#~ msgstr "Cancelar tarea programada"
-
-#~ msgid "Manage this task"
-#~ msgstr "Administrar esta tarea"
-
-#~ msgid "You"
-#~ msgstr "Tú"
-
-#~ msgid "Assistant"
-#~ msgstr "Asistente"
-
-#~ msgid "%(counter)s tool action"
-#~ msgid_plural "%(counter)s tool actions"
-#~ msgstr[0] "%(counter)s acción de herramienta"
-#~ msgstr[1] "%(counter)s acciones de herramienta"
-
-#~ msgid "%(counter)s failed"
-#~ msgid_plural "%(counter)s failed"
-#~ msgstr[0] "%(counter)s falló"
-#~ msgstr[1] "%(counter)s fallaron"
-
-#~ msgid "Queued; view run"
-#~ msgstr "En cola; ver ejecución"
-
-#~ msgid "View result"
-#~ msgstr "Ver resultado"
-
-#~ msgid "Operation"
-#~ msgstr "Operación"
-
-#~ msgid "Command"
-#~ msgstr "Comando"
-
-#~ msgid "Timeout"
-#~ msgstr "Tiempo de espera"
-
-#~ msgid "Input IDs"
-#~ msgstr "ID de entrada"
-
-#~ msgid "Artifact IDs"
-#~ msgstr "ID de artefactos"
-
-#~ msgid "Outcome"
-#~ msgstr "Resultado"
-
-#~ msgid "Exit code"
-#~ msgstr "Código de salida"
-
-#~ msgid "Agent activity"
-#~ msgstr "Actividad del agente"
-
-#~ msgid "Worker offline"
-#~ msgstr "Trabajador sin conexión"
-
-#~ msgid "Completed"
-#~ msgstr "Completado"
-
-#~ msgid "No scheduled tasks"
-#~ msgstr "No hay tareas programadas"
-
-#~ msgid ""
-#~ "When a conversation has scheduled work, its next run and latest result will "
-#~ "appear here."
-#~ msgstr ""
-#~ "Cuando una conversación tenga trabajo programado, su próxima ejecución y "
-#~ "último resultado aparecerán aquí."
-
-#~ msgid "%(counter)s tool actions"
-#~ msgstr "%(counter)s acciones de herramienta"
-
-#~ msgid "Reply in progress"
-#~ msgstr "Respuesta en progreso"
-
-#~ msgid "Retry"
-#~ msgstr "Reintentar"
-
-#~ msgid "Saved memory is on"
-#~ msgstr "Memoria guardada activada"
-
-#~ msgid "Saved memory is off"
-#~ msgstr "Memoria guardada desactivada"
-
-#~ msgid "On"
-#~ msgstr "Activada"
-
-#~ msgid "Off"
-#~ msgstr "Desactivada"
-
-#~ msgid "Conversation events"
-#~ msgstr "Eventos de la conversación"
-
-#~ msgid "Conversation context compacted manually"
-#~ msgstr "Contexto de la conversación compactado manualmente."
+msgstr "Sin grupo"
 
 #~ msgid "No se ejecutó a tiempo"
 #~ msgstr ""
@@ -1632,129 +1713,3 @@ msgstr ""
 #~ msgstr ""
 #~ "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
 #~ " de capacidad"
-
-#~ msgid "What can we work on?"
-#~ msgstr ""
-
-#~ msgid "Messages"
-#~ msgstr ""
-
-#~ msgid "Scheduled tasks"
-#~ msgstr ""
-
-#~ msgid "Conversation sidebar"
-#~ msgstr ""
-
-#~ msgid "Toggle conversations"
-#~ msgstr ""
-
-#~ msgid "Search conversations"
-#~ msgstr ""
-
-#~ msgid "Search conversations (coming later)"
-#~ msgstr ""
-
-#~ msgid "Hide conversations"
-#~ msgstr ""
-
-#~ msgid "Delete conversation"
-#~ msgstr ""
-
-#~ msgid "Delete conversation: %(title)s"
-#~ msgstr ""
-
-#~ msgid "Active model"
-#~ msgstr ""
-
-#~ msgid "Active model: %(model)s"
-#~ msgstr ""
-
-#~ msgid "Available models"
-#~ msgstr ""
-
-#~ msgid "Favorite model"
-#~ msgstr ""
-
-#~ msgid "Add %(model)s to favorites"
-#~ msgstr ""
-
-#~ msgid "Remove %(model)s from favorites"
-#~ msgstr ""
-
-#~ msgid "Free"
-#~ msgstr ""
-
-#~ msgid "unavailable"
-#~ msgstr ""
-
-#~ msgid "Use saved memories in this conversation"
-#~ msgstr ""
-
-#~ msgid "Seen"
-#~ msgstr ""
-
-#~ msgid "Incomplete reply"
-#~ msgstr ""
-
-#~ msgid "Retry reply"
-#~ msgstr ""
-
-#~ msgid "Context unknown"
-#~ msgstr ""
-
-#~ msgid "Context capacity unknown"
-#~ msgstr ""
-
-#~ msgid ""
-#~ "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
-#~ "capacity"
-#~ msgstr ""
-
-#~ msgid "From"
-#~ msgstr "Desde"
-
-#~ msgid "To"
-#~ msgstr "Hasta"
-
-#~ msgid "Existing provider connection"
-#~ msgstr "Conexión existente con proveedor"
-
-#~ msgid "Model ID"
-#~ msgstr "ID del modelo"
-
-#~ msgid "Model name"
-#~ msgstr "Nombre del modelo"
-
-#~ msgid "Account: %(username)s"
-#~ msgstr "Cuenta: %(username)s"
-
-#~ msgid "Edit %(username)s"
-#~ msgstr "Editar %(username)s"
-
-#~ msgid ""
-#~ "Set a new password for %(username)s. Password values are never shown after "
-#~ "submission, and existing sessions will be signed out."
-#~ msgstr ""
-#~ "Establece una contraseña nueva para %(username)s. Los valores de las "
-#~ "contraseñas nunca se muestran después del envío y se cerrarán las sesiones "
-#~ "existentes."
-
-#~ msgid "Account deletion pending"
-#~ msgstr "Eliminación de cuenta pendiente"
-
-#~ msgid ""
-#~ "%(username)s is inactive. Its data remains in place until every active "
-#~ "worker confirms that it stopped."
-#~ msgstr ""
-#~ "%(username)s está inactiva. Sus datos permanecen hasta que cada trabajador "
-#~ "activo confirme que se detuvo."
-
-#~ msgid "Change your password"
-#~ msgstr "Cambiar tu contraseña"
-
-#~ msgid "This temporary password must be replaced before you can continue."
-#~ msgstr ""
-#~ "Esta contraseña temporal debe reemplazarse antes de que puedas continuar."
-
-#~ msgid "Change password"
-#~ msgstr "Cambiar contraseña"
