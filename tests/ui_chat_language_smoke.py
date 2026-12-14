@@ -1,0 +1,110 @@
+# Django must be configured before importing the application models.
+# ruff: noqa: E402
+import atexit
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+from wsgiref.simple_server import make_server
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+temporary_directory = tempfile.TemporaryDirectory(prefix="superharry-chat-language-ui-")
+os.environ.update(
+    DJANGO_SETTINGS_MODULE="superharry.settings",
+    DJANGO_SECRET_KEY="synthetic-chat-language-ui",
+    DJANGO_DATABASE_PATH=str(Path(temporary_directory.name) / "ui.sqlite3"),
+)
+
+import django
+
+django.setup()
+from django.core.management import call_command
+from django.contrib.auth import get_user_model
+from django.core.wsgi import get_wsgi_application
+from django.contrib.staticfiles.handlers import StaticFilesHandler
+from django.db import connections
+from superharry.models import Conversation, Message
+
+call_command("migrate", verbosity=0)
+User = get_user_model()
+user = User.objects.create_user(username="chat-language-ui", password="synthetic-password-32")
+conversation = Conversation.objects.create(owner=user, title="Synthetic conversation")
+Message.objects.create(conversation=conversation, role="assistant", content="Respuesta original")
+
+server = make_server("127.0.0.1", 18767, StaticFilesHandler(get_wsgi_application()))
+atexit.register(connections.close_all)
+atexit.register(temporary_directory.cleanup)
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as playwright:
+    browser_path = os.environ.get("UI_BROWSER_PATH") or playwright.chromium.executable_path
+    browser = playwright.chromium.launch(executable_path=browser_path, headless=True)
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    page.goto("http://127.0.0.1:18767/login/")
+    page.get_by_label("Username").fill("chat-language-ui")
+    page.get_by_label("Password").fill("synthetic-password-32")
+    page.get_by_role("button", name="Sign in").click()
+    page.goto(f"http://127.0.0.1:18767/chat/{conversation.pk}/")
+
+    draft = "Preserve este borrador y mi nombre"
+    page.locator("#message").fill(draft)
+    page.locator('summary[aria-label="Attach files"]').click()
+    with page.expect_file_chooser() as chooser_info:
+        page.locator("#attachment").locator(".filepond--label-action").click()
+    chooser_info.value.set_files(
+        files=[{
+            "name": "pending.txt",
+            "mimeType": "text/plain",
+            "buffer": b"pending attachment",
+        }]
+    )
+    page.wait_for_timeout(500)
+
+    page.locator("[data-interface-language] summary").click()
+    page.locator('[data-interface-language-choice="es-419"]').click()
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.documentElement.lang") == "es-419"
+    assert page.locator("#message").input_value() == draft
+    assert page.evaluate("window.chatFilePond && window.chatFilePond.getFiles().length") == 1
+    assert page.get_by_role("button", name="Archivos").is_visible()
+
+    second_tab = context.new_page()
+    second_tab.goto("http://127.0.0.1:18767/")
+    assert second_tab.evaluate("document.documentElement.lang") == "es-419"
+
+    page.locator("#message").fill("Controlled active response")
+    page.route(
+        f"**/chat/{conversation.pk}/send/",
+        lambda route: (
+            time.sleep(2),
+            route.fulfill(
+                status=200,
+                headers={
+                    "Content-Type": "application/x-ndjson",
+                    "X-Conversation-Id": str(conversation.pk),
+                    "Location": f"/chat/{conversation.pk}/",
+                },
+                body='{"text":"Respuesta original"}\n{"done":true}\n',
+            ),
+        )[1],
+    )
+    page.get_by_role("button", name="Enviar").click()
+    page.locator("[data-interface-language] summary").click()
+    page.locator('[data-interface-language-choice="en"]').click()
+    assert page.evaluate("document.documentElement.lang") == "es-419"
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.documentElement.lang") == "en"
+    assert "Respuesta original" in page.locator("#messages").inner_text()
+
+    server.shutdown()
+    connections.close_all()
+    browser.close()

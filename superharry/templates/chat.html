@@ -1,6 +1,6 @@
 {% extends 'ui/base.html' %}
-{% load static tz %}
-{% block title %}{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %} · SuperHarry2{% endblock %}
+{% load static tz i18n %}
+{% block title %}{% if conversation %}{{ conversation.title }}{% else %}{% translate "New chat" %}{% endif %} · SuperHarry2{% endblock %}
 {% block body_class %}app-shell chat-page sh{% endblock %}
 {% block extra_head %}
   {{ block.super }}
@@ -15,7 +15,7 @@
   <h1>{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</h1>
   <button class="sh-button sh-button-quiet" id="files-panel-toggle" type="button" aria-controls="conversation-files-panel" aria-expanded="false">
     <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-folder"></use></svg>
-    Files
+    {% translate "Files" %}
   </button>
 </header>
 
@@ -160,16 +160,16 @@
 
 <p id="chat-status" class="sh-notice" role="status" aria-live="polite"></p>
 
-<form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}"{% if active_submission_cancel_url %} data-active-cancel-url="{{ active_submission_cancel_url }}"{% endif %}>
+<form id="composer" class="sh-composer" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'chat-continue' conversation.pk %}{% else %}{% url 'chat-send' %}{% endif %}"{% if active_submission_cancel_url %} data-active-cancel-url="{{ active_submission_cancel_url }}"{% endif %}{% if active_submission_key %} data-active-response="true"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="submission_id" value="{{ submission_id }}">
   <div class="composer-active-model" role="status" aria-live="polite" aria-label="Active model: {{ active_model }}" title="{{ active_model }}">
     <span>Active model</span><span class="composer-active-model-name">{{ active_model }}</span>
   </div>
-  <label class="visually-hidden" for="message">Message</label>
+  <label class="visually-hidden" for="message">{% translate "Message" %}</label>
   <div class="composer-message">
     <pre id="message-highlights" class="message-highlights" aria-hidden="true"></pre>
-    <textarea id="message" name="message" rows="3" placeholder="Ask SuperHarry" required aria-autocomplete="list" aria-controls="skill-suggestions"></textarea>
+    <textarea id="message" name="message" rows="3" placeholder="{% translate 'Ask SuperHarry' %}" required aria-autocomplete="list" aria-controls="skill-suggestions"></textarea>
     <div id="skill-suggestions" class="skill-suggestions" role="listbox" aria-label="Skill suggestions" hidden></div>
     <span id="skill-suggestion-status" class="visually-hidden" role="status" aria-live="polite"></span>
   </div>
@@ -177,26 +177,26 @@
     <span id="context-capacity" class="context-doughnut" role="img" aria-label="{% if context_limit %}Approximate context: {{ context_estimate }} used, {{ response_reservation_tokens }} reserved, {{ context_limit }} capacity{% else %}Context capacity unknown{% endif %}"{% if context_used_percent != None %} style="--context-used: {{ context_used_percent }}%"{% endif %}{% if conversation %} data-context-url="{% url 'conversation-context' conversation.pk %}"{% endif %}>
       <span>{% if context_limit %}~{{ context_estimate }} / {{ context_limit }}{% else %}Context unknown{% endif %}</span>
     </span>
-    <button type="button" id="compact-context" class="sh-button sh-button-quiet composer-action"{% if conversation %} data-endpoint="{% url 'conversation-compact' conversation.pk %}"{% endif %}{% if not conversation or not context_compact_eligible %} disabled{% endif %}>Compact context</button>
+    <button type="button" id="compact-context" class="sh-button sh-button-quiet composer-action"{% if conversation %} data-endpoint="{% url 'conversation-compact' conversation.pk %}"{% endif %}{% if not conversation or not context_compact_eligible %} disabled{% endif %}>{% translate "Compact context" %}</button>
     <details class="composer-popover sh-disclosure">
-      <summary class="sh-button sh-button-quiet" aria-label="Attach files"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-clip"></use></svg><span>Attach files</span></summary>
-      <div class="composer-panel sh-popover chat-attachment-panel"><label for="attachment">Attach files</label><input id="attachment" type="file" name="attachment" multiple>
+      <summary class="sh-button sh-button-quiet" aria-label="{% translate 'Attach files' %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-clip"></use></svg><span>{% translate "Attach files" %}</span></summary>
+      <div class="composer-panel sh-popover chat-attachment-panel"><label for="attachment">{% translate "Attach files" %}</label><input id="attachment" type="file" name="attachment" multiple>
       </div>
     </details>
     <details class="composer-popover sh-disclosure">
-      <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> Skills</summary>
-      <div class="composer-panel sh-popover"><label for="skill-menu-search">Insert skill mention</label>
-        <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="Search skills">
+      <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> {% translate "Skills" %}</summary>
+      <div class="composer-panel sh-popover"><label for="skill-menu-search">{% translate "Insert skill mention" %}</label>
+        <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="{% translate 'Search skills' %}">
         <datalist id="available-skills">{% for item in available_skills %}<option value="{{ item.name }}" label="{{ item.purpose }}">{% endfor %}</datalist>
         <small>Select a skill to insert its editable <code>/name</code> mention.</small>
       </div>
     </details>
     <details class="composer-popover model-controls sh-disclosure">
-      <summary class="sh-button sh-button-quiet"><span>Model</span><span id="selected-model-label">{{ model_selection_label }}</span></summary>
+      <summary class="sh-button sh-button-quiet"><span>{% translate "Model" %}</span><span id="selected-model-label">{{ model_selection_label }}</span></summary>
       <div class="composer-panel sh-popover model-controls-panel">
         <div class="model-picker-top-row">
-          <label class="sh-field model-picker-search-field" for="model-picker-search">Search models
-            <input id="model-picker-search" type="search" autocomplete="off" placeholder="Search by ID or label">
+          <label class="sh-field model-picker-search-field" for="model-picker-search">{% translate "Search models" %}
+            <input id="model-picker-search" type="search" autocomplete="off" placeholder="{% translate 'Search by ID or label' %}">
           </label>
           {% if not conversation %}
             <div class="memory-toggle-wrap">
@@ -225,59 +225,59 @@
         </label>
       </div>
     </details>
-    <button class="sh-button sh-button-primary sh-send{% if active_submission_key %} sh-cancel-attempt{% endif %}" type="{% if active_submission_key %}button{% else %}submit{% endif %}"{% if active_submission_cancel_url %} data-cancel-url="{{ active_submission_cancel_url }}"{% endif %}>{% if active_submission_key %}{% if active_submission_cancelling %}Cancelling…{% else %}Cancel{% endif %}{% else %}Send{% endif %}</button>
+    <button class="sh-button sh-button-primary sh-send{% if active_submission_key %} sh-cancel-attempt{% endif %}" type="{% if active_submission_key %}button{% else %}submit{% endif %}"{% if active_submission_cancel_url %} data-cancel-url="{{ active_submission_cancel_url }}"{% endif %}>{% if active_submission_key %}{% if active_submission_cancelling %}{% translate "Cancelling…" %}{% else %}{% translate "Cancel" %}{% endif %}{% else %}{% translate "Send" %}{% endif %}</button>
   </div>
 </form>
 {% if conversation_events %}<section id="conversation-events" aria-label="Conversation events">{% for event in conversation_events %}<p>{{ event.content }}</p>{% endfor %}</section>{% endif %}
-<aside id="conversation-files-panel" class="conversation-files-panel" aria-label="Conversation files"{% if not conversation_sources and not result_files and not working_files %} hidden{% endif %}>
-  <header><h2>Files</h2><button class="sh-button sh-button-secondary" type="button" id="files-panel-close">Close</button></header>
+<aside id="conversation-files-panel" class="conversation-files-panel" aria-label="{% translate 'Conversation files' %}"{% if not conversation_sources and not result_files and not working_files %} hidden{% endif %}>
+  <header><h2>{% translate "Files" %}</h2><button class="sh-button sh-button-secondary" type="button" id="files-panel-close">{% translate "Close" %}</button></header>
   <form id="source-upload-form" class="source-upload-form" method="post" enctype="multipart/form-data" action="{% if conversation %}{% url 'conversation-source-upload' conversation.pk %}{% else %}{% url 'source-upload' %}{% endif %}">
     {% csrf_token %}
-    <label for="source-upload">Add files to Sources</label>
+    <label for="source-upload">{% translate "Add files to Sources" %}</label>
     <input id="source-upload" type="file" name="attachment" multiple>
-    <button class="sh-button sh-button-primary" type="submit">Add files</button>
+    <button class="sh-button sh-button-primary" type="submit">{% translate "Add files" %}</button>
   </form>
   <p id="source-upload-status" class="sh-notice" role="status" aria-live="polite"></p>
   <section aria-label="Conversation attachments" aria-labelledby="files-sources-heading">
-    <h3 id="files-sources-heading">Sources</h3>
+    <h3 id="files-sources-heading">{% translate "Sources" %}</h3>
     <ul id="files-sources-list" class="conversation-file-list">
       {% for entry in conversation_sources %}{% with file=entry.file %}
       <li data-source-id="{{ file.pk }}">
         <strong>{{ file.name }}</strong>
         {% if entry.kind == "image" %}<img class="chat-attachment-image" data-source="{{ entry.download_url }}" alt="Preview of {{ file.name }}" loading="lazy">{% elif entry.kind == "video" %}<video class="chat-attachment-video" controls preload="metadata" data-source="{{ entry.download_url }}" data-media-type="{{ entry.video_type|default:'video/mp4' }}" aria-label="Video {{ file.name }}"></video>{% endif %}
         <div class="conversation-file-actions">
-          {% if entry.kind == "pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ entry.download_url }}" data-name="{{ file.name }}">Preview</button>{% endif %}
-          <a class="sh-button sh-button-secondary" href="{{ entry.download_url }}">Download</a>
+          {% if entry.kind == "pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ entry.download_url }}" data-name="{{ file.name }}">{% translate "Preview" %}</button>{% endif %}
+          <a class="sh-button sh-button-secondary" href="{{ entry.download_url }}">{% translate "Download" %}</a>
         </div>
       </li>
-      {% endwith %}{% empty %}<li class="sh-empty">No sources yet.</li>{% endfor %}
+      {% endwith %}{% empty %}<li class="sh-empty">{% translate "No sources yet." %}</li>{% endfor %}
     </ul>
   </section>
   <section aria-labelledby="files-results-heading">
-    <h3 id="files-results-heading">Results</h3>
+    <h3 id="files-results-heading">{% translate "Results" %}</h3>
     <ul id="files-results-list" class="conversation-file-list">
       {% for file in result_files %}
       <li>
-        <strong>{{ file.name }}</strong>{% if file.partial %}<small>Partial result</small>{% endif %}
+        <strong>{{ file.name }}</strong>{% if file.partial %}<small>{% translate "Partial result" %}</small>{% endif %}
         <div class="conversation-file-actions">
-          {% if file.name|lower|slice:"-4:" == ".pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ file.download_url }}" data-name="{{ file.name }}">Preview</button>{% endif %}
-          <a class="sh-button sh-button-secondary" href="{{ file.download_url }}">Download</a>
+          {% if file.name|lower|slice:"-4:" == ".pdf" %}<button class="sh-button sh-button-quiet preview-file" type="button" data-url="{{ file.download_url }}" data-name="{{ file.name }}">{% translate "Preview" %}</button>{% endif %}
+          <a class="sh-button sh-button-secondary" href="{{ file.download_url }}">{% translate "Download" %}</a>
         </div>
       </li>
-      {% empty %}<li class="sh-empty">No results yet.</li>{% endfor %}
+      {% empty %}<li class="sh-empty">{% translate "No results yet." %}</li>{% endfor %}
     </ul>
   </section>
   <section aria-labelledby="files-working-heading">
-    <h3 id="files-working-heading">Working</h3>
+    <h3 id="files-working-heading">{% translate "Working" %}</h3>
     <ul id="files-working-list" class="conversation-file-list">
       {% for file in working_files %}
-      <li><strong>{{ file.name }}</strong><div class="conversation-file-actions"><a class="sh-button sh-button-secondary" href="{{ file.download_url }}">Download</a></div></li>
-      {% empty %}<li class="sh-empty">No working files yet.</li>{% endfor %}
+      <li><strong>{{ file.name }}</strong><div class="conversation-file-actions"><a class="sh-button sh-button-secondary" href="{{ file.download_url }}">{% translate "Download" %}</a></div></li>
+      {% empty %}<li class="sh-empty">{% translate "No working files yet." %}</li>{% endfor %}
     </ul>
   </section>
 </aside>
-<aside id="file-preview" class="file-preview" aria-label="File preview" hidden>
-  <header><h2 id="preview-name">File preview</h2><button class="sh-button sh-button-secondary" type="button" id="preview-close">Close preview</button></header>
+<aside id="file-preview" class="file-preview" aria-label="{% translate 'File preview' %}" hidden>
+  <header><h2 id="preview-name">{% translate "File preview" %}</h2><button class="sh-button sh-button-secondary" type="button" id="preview-close">{% translate "Close preview" %}</button></header>
   <p id="preview-status" role="status"></p>
   <img id="preview-image" alt="" hidden>
   <canvas id="preview-pdf" aria-label="PDF page preview" hidden></canvas>

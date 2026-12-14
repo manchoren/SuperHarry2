@@ -19,3 +19,30 @@ msgstr "Idioma de la interfaz: English"
 
 msgid "Interface language: Español (Latinoamérica)"
 msgstr "Idioma de la interfaz: Español (Latinoamérica)"
+
+msgid "Waiting for the model…"
+msgstr "Esperando al modelo…"
+
+msgid "Receiving reply…"
+msgstr "Recibiendo respuesta…"
+
+msgid "Assistant attempt cancelled."
+msgstr "Intento del asistente cancelado."
+
+msgid "Reply complete."
+msgstr "Respuesta completa."
+
+msgid "Files added."
+msgstr "Archivos agregados."
+
+msgid "The upload could not be completed."
+msgstr "No se pudo completar la carga."
+
+msgid "Loading preview…"
+msgstr "Cargando vista previa…"
+
+msgid "Preview is not available for this file."
+msgstr "La vista previa no está disponible para este archivo."
+
+msgid "Preview is unavailable for this file."
+msgstr "La vista previa no está disponible para este archivo."

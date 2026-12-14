@@ -44,6 +44,7 @@ def set_interface_language(request):
     language = request.POST.get("language")
     if not is_supported_interface_language(language):
         return JsonResponse({"error": gettext("Unsupported interface language.")}, status=400)
+    active_response = request.POST.get("active_response") == "true"
     language = activate_interface_language(language)
     if request.user.is_authenticated:
         profile, _ = UserProfile.objects.get_or_create(user=request.user)
@@ -51,7 +52,10 @@ def set_interface_language(request):
             profile.interface_language = language
             profile.save(update_fields=("interface_language",))
     request.session[INTERFACE_LANGUAGE_SESSION_KEY] = language
-    return JsonResponse({"language": language})
+    return JsonResponse({
+        "language": language,
+        "active_response": active_response,
+    })
 
 
 class InterfaceLoginView(LoginView):
