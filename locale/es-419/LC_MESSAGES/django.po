@@ -682,3 +682,6 @@ msgstr "subido"
 
 msgid "generated"
 msgstr "generado"
+
+msgid "No group"
+msgstr "Sin grupo"

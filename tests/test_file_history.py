@@ -73,6 +73,14 @@ class FileHistoryTests(TestCase):
         self.assertContains(detail, "Tipo de medio")
         self.assertContains(detail, "ID del archivo")
 
+        no_group = SkillArtifact.objects.create(
+            run=self.run,
+            name="standalone-generated.pdf",
+            payload=b"standalone",
+        )
+        no_group_detail = self.client.get(f"/files/artifact/{no_group.pk}/")
+        self.assertContains(no_group_detail, "Sin grupo")
+
         deletion_review = self.client.get(
             f"/files/delete/?kind=input&id={self.recent.pk}&origin=files"
         )
@@ -98,6 +106,49 @@ class FileHistoryTests(TestCase):
         self.assertContains(audit, "Auditoría de acceso administrativo a archivos")
         self.assertContains(audit, "Volver al historial de archivos")
         self.assertContains(audit, "Páginas de auditoría")
+        FileAccessAudit.objects.create(
+            actor=None,
+            actor_username="",
+            owner=None,
+            owner_username="",
+            action="download",
+            file_kind="input",
+            file_id=999,
+            file_name="deleted.txt",
+        )
+        audit = self.client.get("/files/audit/")
+        self.assertContains(audit, "Usuario eliminado")
+
+    def test_deleted_user_and_no_group_fallbacks_translate_in_es_419(self):
+        profile, _ = UserProfile.objects.get_or_create(user=self.owner)
+        profile.interface_language = "es-419"
+        profile.save(update_fields=["interface_language"])
+
+        no_group = SkillArtifact.objects.create(
+            run=self.run,
+            name="standalone-generated.pdf",
+            payload=b"standalone",
+        )
+        detail = self.client.get(f"/files/artifact/{no_group.pk}/")
+        self.assertContains(detail, "Sin grupo")
+
+        self.client.force_login(self.admin)
+        UserProfile.objects.update_or_create(
+            user=self.admin,
+            defaults={"interface_language": "es-419"},
+        )
+        FileAccessAudit.objects.create(
+            actor=None,
+            actor_username="",
+            owner=None,
+            owner_username="",
+            action="download",
+            file_kind="input",
+            file_id=999,
+            file_name="deleted.txt",
+        )
+        audit = self.client.get("/files/audit/")
+        self.assertContains(audit, "Usuario eliminado")
 
     def test_owner_isolation_and_admin_audit(self):
         page = self.client.get('/files/')

@@ -129,6 +129,9 @@ SERVER_IDS = {
     "Actions",
     "Confirm file deletion",
     "Delete %(count)s file?",
+    "Deleted user",
+    "No group",
+    "Removed file",
 }
 
 JAVASCRIPT_IDS = {
