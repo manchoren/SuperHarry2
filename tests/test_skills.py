@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -219,6 +220,112 @@ class SkillCatalogTests(TransactionTestCase):
 
     def test_catalog_requires_authentication(self):
         self.assertEqual(self.client.get("/skills/").status_code, 302)
+
+    def test_catalog_run_notice_uses_english_run_and_lifecycle_ids(self):
+        from superharry.models import SkillRun
+
+        user = get_user_model().objects.create_user(username="english-run-reader")
+        SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
+        self.client.force_login(user)
+
+        catalog = self.client.get("/skills/")
+
+        self.assertContains(catalog, "Skill changes affecting your runs")
+        self.assertContains(catalog, "synthetic-draft: run updated")
+
+    def test_skills_es_419_run_detail_edit_title_and_raw_prepared_control(self):
+        from superharry.models import SkillPreparation, SkillRun, UserProfile, VmSkill
+        from superharry.skill_lifecycle import definition_fingerprint
+
+        user = get_user_model().objects.create_user(username="spanish-run-reader")
+        UserProfile.objects.create(user=user, interface_language="es-419")
+        skill = VmSkill.objects.create(
+            owner=user, name="synthetic-draft", purpose="Synthetic purpose", instructions="Synthetic instructions",
+        )
+        preparation = SkillPreparation.objects.create(
+            skill=skill,
+            job_id=str(uuid4()),
+            fingerprint=definition_fingerprint(skill),
+            payload={},
+        )
+        run = SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
+        self.client.force_login(user)
+
+        edit = self.client.get("/skills/synthetic-draft/edit/")
+        self.assertContains(edit, "Editar borrador de habilidad")
+        detail = self.client.get("/skills/synthetic-draft/")
+        self.assertContains(detail, "Preparación no disponible")
+        self.assertNotContains(detail, "Prepared")
+
+        run_detail = self.client.get(f"/skill-runs/{run.job_id}/")
+        self.assertContains(run_detail, "Habilidad actualizada; la ejecución se está deteniendo o reiniciando.")
+
+    def test_skills_catalog_detail_and_draft_are_translated_for_es_419(self):
+        from superharry.models import SkillRun, UserProfile, VmSkill
+
+        user = get_user_model().objects.create_user(username="spanish-reader")
+        UserProfile.objects.create(user=user, interface_language="es-419")
+        VmSkill.objects.create(
+            owner=user,
+            name="synthetic-draft",
+            purpose="Synthetic purpose authored verbatim",
+            instructions="Keep this user-authored instruction verbatim.",
+            files={"main.py": "print('Keep this code verbatim')"},
+            dependencies=["reportlab==4.0.0"],
+        )
+        SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
+        self.client.force_login(user)
+
+        catalog = self.client.get("/skills/")
+        self.assertContains(catalog, "Habilidades")
+        self.assertContains(catalog, "Consulta las habilidades disponibles")
+        self.assertContains(catalog, "Crear borrador de habilidad")
+        self.assertContains(catalog, "Habilidad")
+        self.assertContains(catalog, "Propósito")
+        self.assertContains(catalog, "Origen")
+        self.assertContains(catalog, "Solo lectura")
+        self.assertContains(catalog, "Synthetic purpose authored verbatim")
+        self.assertContains(catalog, "Cambios de habilidades que afectan tus ejecuciones")
+        self.assertContains(catalog, "synthetic-draft: ejecución actualizada")
+
+        localized_descriptions = {
+            "convert": "Convierte un archivo de oficina seleccionado explícitamente a PDF",
+            "create-docx": "Crea un documento DOCX sencillo",
+            "create-pdf": "Crea un PDF de texto sencillo",
+            "create-xlsx": "Crea un libro XLSX básico",
+            "csv-summary": "Resume un archivo CSV de tu propiedad",
+            "docx": "Lee párrafos y tablas de un DOCX",
+            "image": "Consulta las dimensiones de imágenes PNG o JPEG",
+            "pdf": "Lee el texto de un PDF",
+            "playwright": "Investiga páginas web públicas",
+            "read-docx": "Lee los párrafos y las tablas de un DOCX",
+            "read-pdf": "Lee el texto de un PDF",
+            "read-xlsx": "Lee un libro XLSX",
+            "summarize": "Resume el texto pegado en el chat.",
+            "xlsx": "Lee una hoja de cálculo XLSX",
+        }
+        for name, text in localized_descriptions.items():
+            with self.subTest(name=name):
+                self.assertContains(catalog, text)
+
+        detail = self.client.get("/skills/synthetic-draft/")
+        self.assertContains(detail, "Habilidad")
+        self.assertContains(detail, "Instrucciones")
+        self.assertContains(detail, "Archivos")
+        self.assertContains(detail, "Dependencias")
+        self.assertContains(detail, "Keep this user-authored instruction verbatim.")
+        self.assertContains(detail, "print(&#x27;Keep this code verbatim&#x27;)")
+
+        form = self.client.get("/skills/new/")
+        self.assertContains(form, "Crear un borrador de habilidad para la máquina virtual")
+        self.assertContains(form, "La ejecución de habilidades aún no está disponible.")
+        self.assertContains(form, "Nombre")
+        self.assertContains(form, "Propósito")
+        self.assertContains(form, "Instrucciones")
+        self.assertContains(form, "Archivos")
+        self.assertContains(form, "Dependencias")
+        self.assertContains(form, "Guardar borrador")
+        self.assertContains(form, "SKILL_INPUT_MANIFEST")
 
     def test_signed_in_user_can_browse_repository_skills(self):
         self.client.force_login(get_user_model().objects.create_user(username="reader"))
