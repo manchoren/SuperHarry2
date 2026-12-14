@@ -126,6 +126,9 @@ SERVER_IDS = {
     "File history pages",
     "Next",
     "Previous",
+    "Actions",
+    "Confirm file deletion",
+    "Delete %(count)s file?",
 }
 
 JAVASCRIPT_IDS = {

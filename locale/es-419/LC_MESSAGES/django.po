@@ -668,3 +668,17 @@ msgstr "Archivos generados en"
 
 msgid "Owner: %(username)s. Related generated versions are included. Earlier message links will show that deleted files are unavailable."
 msgstr "Propietario: %(username)s. Se incluyen las versiones generadas relacionadas. Los enlaces anteriores mostrarán que los archivos eliminados no están disponibles."
+
+msgid "Confirm file deletion"
+msgstr "Confirmar eliminación de archivos"
+
+msgid "Delete %(count)s file?"
+msgid_plural "Delete %(count)s files?"
+msgstr[0] "¿Eliminar %(count)s archivo?"
+msgstr[1] "¿Eliminar %(count)s archivos?"
+
+msgid "uploaded"
+msgstr "subido"
+
+msgid "generated"
+msgstr "generado"

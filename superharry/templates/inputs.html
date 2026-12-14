@@ -26,7 +26,7 @@
           <th class="sh-compact-record" scope="row" data-label="{% translate 'Input' %}"><a href="{% url 'input-detail' item.pk %}?origin=inputs">{% blocktranslate with pk=item.pk name=item.name|truncatechars:72 %}Input #{{ pk }}: {{ name }}{% endblocktranslate %}</a></th>
           <td class="sh-compact-record" data-label="{% translate 'Conversation' %}">{% if item.message_id and item.message.conversation_id %}<a href="{% url 'chat-history' item.message.conversation_id %}">{{ item.message.conversation.title }}</a>{% else %}{% translate "Not attached to a conversation" %}{% endif %}</td>
           <td class="sh-compact-record" data-label="{% translate 'Uploaded' %}">{% if item.created_at %}<time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at }}</time>{% else %}{% translate "Date unavailable" %}{% endif %}</td>
-          <td class="sh-compact-record" data-label="Actions"><div class="sh-actions">
+          <td class="sh-compact-record" data-label="{% translate 'Actions' %}"><div class="sh-actions">
             <a class="sh-button sh-button-quiet" href="{% url 'input-download' item.pk %}">{% translate "Download" %}</a>
             <form method="post" action="{% url 'input-delete' item.pk %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">{% translate "Delete" %}</button></form>
           </div></td>

@@ -612,6 +612,20 @@ msgid ""
 "message links will show that deleted files are unavailable."
 msgstr ""
 
+msgid "Confirm file deletion"
+msgstr ""
+
+msgid "Delete %(count)s file?"
+msgid_plural "Delete %(count)s files?"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "uploaded"
+msgstr ""
+
+msgid "generated"
+msgstr ""
+
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"
 

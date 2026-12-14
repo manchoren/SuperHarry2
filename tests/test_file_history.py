@@ -55,6 +55,7 @@ class FileHistoryTests(TestCase):
         self.assertContains(inputs, "Archivos de entrada del chat")
         self.assertContains(inputs, "Archivo de texto, CSV, PNG o JPEG")
         self.assertContains(inputs, "Subir archivo")
+        self.assertContains(inputs, 'data-label="Acciones"', html=False)
 
         ChatInput.objects.bulk_create([
             ChatInput(owner=self.owner, name=f"paginado-{index}.txt", media_type="text/plain", payload=b"x")
@@ -71,6 +72,12 @@ class FileHistoryTests(TestCase):
         self.assertContains(detail, "Archivo de entrada subido")
         self.assertContains(detail, "Tipo de medio")
         self.assertContains(detail, "ID del archivo")
+
+        deletion_review = self.client.get(
+            f"/files/delete/?kind=input&id={self.recent.pk}&origin=files"
+        )
+        self.assertContains(deletion_review, "Confirmar eliminación de archivos")
+        self.assertContains(deletion_review, "¿Eliminar 1 archivo?")
 
         conversation_files = self.client.get(f"/chat/{self.conversation.pk}/files/")
         self.assertContains(conversation_files, "Archivos de la conversación")
