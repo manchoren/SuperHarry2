@@ -3,6 +3,7 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+BASE_DIR = Path(__file__).resolve().parent.parent
 secret_file = os.environ.get("DJANGO_SECRET_KEY_FILE")
 SECRET_KEY = (
     Path(secret_file).read_text(encoding="utf-8").strip()
@@ -19,6 +20,13 @@ LOGIN_REDIRECT_URL = "chat"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 TIME_ZONE = os.environ.get("DJANGO_TIME_ZONE", "America/Guayaquil")
 USE_TZ = True
+USE_I18N = True
+LANGUAGE_CODE = "en"
+LANGUAGES = [
+    ("en", "English"),
+    ("es-419", "Español (Latinoamérica)"),
+]
+LOCALE_PATHS = [BASE_DIR / "locale"]
 AVATAR_MAX_BYTES = int(os.environ.get("DJANGO_AVATAR_MAX_BYTES", str(2 * 1024 * 1024)))
 CHAT_ATTACHMENT_MAX_BYTES = int(os.environ.get("DJANGO_CHAT_ATTACHMENT_MAX_BYTES", str(10 * 1024 * 1024)))
 CHAT_ATTACHMENT_MAX_COUNT = int(os.environ.get("DJANGO_CHAT_ATTACHMENT_MAX_COUNT", "5"))
@@ -44,9 +52,11 @@ AUTH_PASSWORD_VALIDATORS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "superharry.middleware.InterfaceLanguageMiddleware",
     "superharry.middleware.RequiredPasswordChangeMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -61,6 +71,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "superharry.context_processors.navigation",
+                "superharry.context_processors.interface_language",
             ],
         },
     },

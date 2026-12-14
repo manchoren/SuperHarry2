@@ -13,6 +13,11 @@ class UserProfile(models.Model):
     deletion_pending = models.BooleanField(default=False)
     deletion_stop_confirmed = models.BooleanField(default=False)
     preferred_model = models.CharField(max_length=255, default="auto")
+    interface_language = models.CharField(
+        max_length=10,
+        choices=(("en", "English"), ("es-419", "Español (Latinoamérica)")),
+        default="en",
+    )
 
 
 class ModelVisibility(models.Model):

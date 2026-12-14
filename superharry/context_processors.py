@@ -1,4 +1,13 @@
 from .models import CsvFile
+from .languages import DEFAULT_INTERFACE_LANGUAGE
+
+
+def interface_language(request):
+    language = getattr(request, "interface_language", DEFAULT_INTERFACE_LANGUAGE)
+    return {
+        "interface_language": language,
+        "interface_language_label": "Español (Latinoamérica)" if language == "es-419" else "English",
+    }
 
 
 def navigation(request):

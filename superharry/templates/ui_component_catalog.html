@@ -29,7 +29,7 @@
   <header class="catalog-header">
     <a class="catalog-brand" href="#top"><span class="sh-monogram" aria-hidden="true">S</span> SuperHarry</a>
     <nav class="catalog-jumps" aria-label="Catalog sections">
-      <a href="#chat">Chat</a><a href="#inputs-files">Files</a><a href="#schedules">Schedules</a><a href="#memories">Memories</a><a href="#skills">Skills</a><a href="#csv">CSV</a><a href="#settings">Settings</a><a href="#settings-accounts">Accounts</a><a href="#access">Access</a><a href="#components">Components</a>
+      <a href="#chat">Chat</a><a href="#inputs-files">Files</a><a href="#schedules">Schedules</a><a href="#memories">Memories</a><a href="#skills">Skills</a><a href="#csv">CSV</a><a href="#settings">Settings</a><a href="#settings-accounts">Accounts</a><a href="#access">Access</a><a href="#language">Language</a><a href="#components">Components</a>
     </nav>
     <fieldset class="catalog-theme">
       <legend class="sh-sr-only">Appearance</legend>
@@ -234,6 +234,17 @@
       <form class="sh-card catalog-settings-columns" id="settings-profile"><div class="catalog-profile-section"><h3>Profile</h3><p class="sh-monogram" aria-label="Avatar preview">JL</p><label class="sh-field">Avatar <input type="file" accept="image/*"></label><button class="sh-button sh-button-primary" type="button">Update image</button></div><div class="catalog-password-section"><h4>Password</h4><label class="sh-field">Current password <input type="password"></label><label class="sh-field">New password <input type="password"></label><button class="sh-button sh-button-secondary" type="button">Change password</button></div></form>
       <article class="sh-card sh-stack" id="settings-agent"><h3>Agent</h3><p class="sh-muted">Repository-managed guidance · read only</p><label class="sh-field">Current SOUL.md <textarea rows="4" readonly>Be concise, useful, and explicit about uncertainty.</textarea></label></article>
       <section class="sh-card sh-stack" id="settings-models" aria-labelledby="settings-models-heading"><h3 id="settings-models-heading">Models · administrator only</h3><label class="sh-field">Search models <input type="search" placeholder="Filter by model ID"></label><article class="sh-settings-model-row"><div><strong>google/gemma-4</strong><code>google/gemma-4</code></div><label class="sh-field">Availability <select><option>Available</option><option>Disabled</option></select></label><button class="sh-button model-favorite" type="button" aria-label="Remove google/gemma-4 from favorites" aria-pressed="true"><svg class="sh-icon"><use href="#icon-star"/></svg></button><p class="sh-status" role="status">Model available. google/gemma-4 can be selected in chat.</p></article><div class="sh-empty"><p>No models found</p><button class="sh-button sh-button-secondary" type="button">Clear search</button></div></section>
+    </div></section>
+
+    <section class="catalog-section" id="language" aria-labelledby="language-heading"><header class="catalog-section-heading"><h2 id="language-heading">Interface language</h2><p>Shared flag selector for the interface language. Use the active-language name for the control label and restore focus after selection or Escape.</p></header><div class="sh-screen-content sh-stack">
+      <details class="interface-language"><summary class="interface-language-trigger" aria-label="Interface language: English">🇺🇸</summary><div class="interface-language-panel" role="menu" aria-label="Interface language"><button type="button" role="menuitemradio" aria-checked="true">🇺🇸 <span>English</span></button><button type="button" role="menuitemradio" aria-checked="false">🇪🇸 <span>Español (Latinoamérica)</span></button></div></details>
+      <pre><code>&lt;details class="interface-language"&gt;
+  &lt;summary class="interface-language-trigger" aria-label="Interface language: English"&gt;🇺🇸&lt;/summary&gt;
+  &lt;div class="interface-language-panel" role="menu" aria-label="Interface language"&gt;
+    &lt;button type="button" role="menuitemradio" aria-checked="true"&gt;🇺🇸 English&lt;/button&gt;
+    &lt;button type="button" role="menuitemradio" aria-checked="false"&gt;🇪🇸 Español (Latinoamérica)&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/details&gt;</code></pre>
     </div></section>
 
     <section class="catalog-section" id="access" aria-labelledby="access-heading"><header class="catalog-section-heading"><h2 id="access-heading">Access</h2><p>Sign in and required password change, with validation feedback.</p></header><div class="sh-screen-content sh-stack">

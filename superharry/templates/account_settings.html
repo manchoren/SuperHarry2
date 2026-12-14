@@ -23,6 +23,10 @@
               <input type="{{ field.field.widget.input_type }}" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default_if_none:'' }}"{% if field.field.required %} required{% endif %}{% if field.errors %} aria-invalid="true" aria-describedby="{{ field.id_for_label }}-errors"{% endif %}>
             </label>{% if field.errors %}<div class="sh-notice sh-notice-error field-errors" id="{{ field.id_for_label }}-errors" role="alert">{{ field.errors }}</div>{% endif %}</div>
           {% endfor %}
+          <label class="sh-field" for="{{ interface_language_form.interface_language.id_for_label }}">Interface language
+            {{ interface_language_form.interface_language }}
+          </label>
+          {% if interface_language_form.interface_language.errors %}<div class="sh-notice sh-notice-error field-errors" role="alert">{{ interface_language_form.interface_language.errors }}</div>{% endif %}
           <button class="sh-button sh-button-primary" type="submit">Save profile</button>
         </form>
         <hr class="profile-card-divider">
