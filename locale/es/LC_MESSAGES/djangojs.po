@@ -66,6 +66,19 @@ msgstr ""
 msgid "%(count)d selected"
 msgstr ""
 
+msgid "0 selected"
+msgstr ""
+
+msgid "1 selected"
+msgstr ""
+
+msgid "Disable %(count)d selected model? Its saved favorites will be removed."
+msgstr ""
+
+msgid ""
+"Disable %(count)d selected models? Their saved favorites will be removed."
+msgstr ""
+
 #~ msgid "Interface language: English"
 #~ msgstr "Idioma de la interfaz: English"
 

@@ -392,6 +392,18 @@ msgstr "Modelos"
 msgid "Control which gateway models users can newly select. Your star remains personal."
 msgstr "Controla qué modelos de la puerta de enlace los usuarios pueden seleccionar. Tu estrella permanece personal."
 
+msgid "Select %(model_id)s"
+msgstr "Seleccionar %(model_id)s"
+
+msgid "Availability for %(model_id)s"
+msgstr "Disponibilidad de %(model_id)s"
+
+msgid "Remove %(model_id)s from favorites"
+msgstr "Quitar %(model_id)s de favoritos"
+
+msgid "Add %(model_id)s to favorites"
+msgstr "Agregar %(model_id)s a favoritos"
+
 msgid "Name or model ID"
 msgstr "Nombre o ID del modelo"
 
@@ -504,3 +516,21 @@ msgstr "%(model_id)s agregado a favoritos."
 
 msgid "%(model_id)s removed from favorites."
 msgstr "%(model_id)s quitado de favoritos."
+
+msgid "Enabled %(count)d model."
+msgstr "Se habilitó %(count)d modelo."
+
+msgid "Enabled %(count)d models."
+msgstr "Se habilitaron %(count)d modelos."
+
+msgid "Disabled %(count)d model."
+msgstr "Se deshabilitó %(count)d modelo."
+
+msgid "Disabled %(count)d models."
+msgstr "Se deshabilitaron %(count)d modelos."
+
+msgid "Removed %(count)d favorite."
+msgstr "Se quitó %(count)d favorito."
+
+msgid "Removed %(count)d favorites."
+msgstr "Se quitaron %(count)d favoritos."

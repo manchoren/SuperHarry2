@@ -128,7 +128,9 @@
         checkbox.checked = selected.has(row.dataset.model);
       });
       const count = selected.size;
-      selectedCount.textContent = ngettext("%(count)d selected", "%(count)d selected", count).replace("%(count)d", String(count));
+      if (count === 0) selectedCount.textContent = gettext("0 selected");
+      else if (count === 1) selectedCount.textContent = gettext("1 selected");
+      else selectedCount.textContent = gettext("%(count)d selected").replace("%(count)d", String(count));
       enableSelected.disabled = count === 0;
       disableSelected.disabled = count === 0;
       const visible = visibleRows();
@@ -186,10 +188,9 @@
       if (enabled) {
         // Enable is immediate and applies only to models that are currently disabled.
       } else if (!window.confirm(
-        ngettext(
-          "Disable %(count)d selected model? Its saved favorites will be removed.",
-          "Disable %(count)d selected models? Their saved favorites will be removed.",
-          affected.length,
+        (affected.length === 1
+          ? gettext("Disable %(count)d selected model? Its saved favorites will be removed.")
+          : gettext("Disable %(count)d selected models? Their saved favorites will be removed.")
         ).replace("%(count)d", String(affected.length))
       )) {
         return;

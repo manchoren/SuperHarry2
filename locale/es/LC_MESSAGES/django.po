@@ -342,6 +342,27 @@ msgstr ""
 msgid "Save availability"
 msgstr ""
 
+msgid "Enabled %(count)d model."
+msgstr ""
+
+msgid "Enabled %(count)d models."
+msgstr ""
+
+msgid "Disabled %(count)d model."
+msgstr ""
+
+msgid "Disabled %(count)d models."
+msgstr ""
+
+msgid "Removed %(count)d favorite."
+msgstr ""
+
+msgid "Removed %(count)d favorites."
+msgstr ""
+
+msgid "Select %(model_id)s"
+msgstr ""
+
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"
 

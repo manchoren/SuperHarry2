@@ -296,10 +296,22 @@ def update_model_setting(request):
                 ).delete()
             changed = len(changed_ids)
         if enabled:
-            message = ngettext("Enabled %(count)d model.", "Enabled %(count)d models.", changed) % {"count": changed}
+            message = (
+                gettext("Enabled %(count)d model.") % {"count": changed}
+                if changed == 1
+                else gettext("Enabled %(count)d models.") % {"count": changed}
+            )
         else:
-            model_message = ngettext("Disabled %(count)d model.", "Disabled %(count)d models.", changed) % {"count": changed}
-            favorite_message = ngettext("Removed %(count)d favorite.", "Removed %(count)d favorites.", favorites_removed) % {"count": favorites_removed}
+            model_message = (
+                gettext("Disabled %(count)d model.") % {"count": changed}
+                if changed == 1
+                else gettext("Disabled %(count)d models.") % {"count": changed}
+            )
+            favorite_message = (
+                gettext("Removed %(count)d favorite.") % {"count": favorites_removed}
+                if favorites_removed == 1
+                else gettext("Removed %(count)d favorites.") % {"count": favorites_removed}
+            )
             message = f"{model_message} {favorite_message}"
         return JsonResponse({
             "changed": changed,

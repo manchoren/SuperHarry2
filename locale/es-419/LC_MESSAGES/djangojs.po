@@ -70,8 +70,6 @@ msgid "The model could not be updated."
 msgstr ""
 
 msgid "Disable %(count)d selected model? Its saved favorites will be removed."
-msgid_plural ""
-"Disable %(count)d selected models? Their saved favorites will be removed."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -79,6 +77,16 @@ msgid "%(count)d selected"
 msgid_plural "%(count)d selected"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "0 selected"
+msgstr ""
+
+msgid "1 selected"
+msgstr ""
+
+msgid ""
+"Disable %(count)d selected models? Their saved favorites will be removed."
+msgstr ""
 
 #~ msgid "Active model: %(route)s"
 #~ msgstr "Modelo activo: %(route)s"
