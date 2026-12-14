@@ -633,6 +633,21 @@ msgstr "%(skill_name)s: ejecución %(lifecycle)s"
 #~ msgid "No se ejecutó a tiempo"
 #~ msgstr ""
 
+msgid "Skill changes affecting your runs"
+msgstr ""
+
+msgid "run"
+msgstr ""
+
+msgid "cancelled"
+msgstr ""
+
+msgid "deleted"
+msgstr ""
+
+msgid "updated"
+msgstr ""
+
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"
 

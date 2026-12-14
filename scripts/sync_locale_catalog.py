@@ -141,6 +141,12 @@ SERVER_IDS = {
     "Created by",
     "Details",
     "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)",
+    "Skill changes affecting your runs",
+    "run",
+    "cancelled",
+    "deleted",
+    "updated",
+    "%(skill_name)s: run %(lifecycle)s",
 }
 
 JAVASCRIPT_IDS = {

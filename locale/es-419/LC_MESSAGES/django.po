@@ -770,12 +770,6 @@ msgid ""
 msgstr ""
 "Lee una hoja de cálculo XLSX o crea un libro básico en el entorno aislado."
 
-msgid "Skill changes affecting your runs"
-msgstr "Cambios de habilidades que afectan tus ejecuciones"
-
-msgid "run"
-msgstr "ejecución"
-
 msgid "cancelled"
 msgstr "cancelada"
 
@@ -784,6 +778,5 @@ msgstr "eliminada"
 
 msgid "updated"
 msgstr "actualizada"
-
 msgid "%(skill_name)s: run %(lifecycle)s"
 msgstr "%(skill_name)s: ejecución %(lifecycle)s"

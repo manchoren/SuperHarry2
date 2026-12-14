@@ -25,7 +25,7 @@ from django.core.management import call_command
 from django.core.wsgi import get_wsgi_application
 from django.db import connections
 
-from superharry.models import UserProfile, VmSkill
+from superharry.models import SkillRun, UserProfile, VmSkill
 
 call_command("migrate", verbosity=0)
 user = get_user_model().objects.create_user(username="issue272-ui", password="synthetic-password-32")
@@ -38,6 +38,7 @@ VmSkill.objects.create(
     files={"main.py": "print('synthetic code')"},
     dependencies=["reportlab==4.0.0"],
 )
+SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
 
 server = make_server("127.0.0.1", 18768, StaticFilesHandler(get_wsgi_application()))
 atexit.register(temporary_directory.cleanup)
@@ -58,10 +59,12 @@ with sync_playwright() as playwright:
     page.get_by_role("button", name="Sign in").click()
 
     page.goto("http://127.0.0.1:18768/skills/")
-    assert page.get_by_role("heading", name="Habilidades").is_visible()
+    assert page.get_by_role("heading", name="Habilidades", exact=True).is_visible()
     assert "Consulta las habilidades disponibles" in page.locator("header").inner_text()
     assert "Convierte un archivo de oficina seleccionado explícitamente" in page.locator("body").inner_text()
     assert "Synthetic purpose authored verbatim" in page.locator("body").inner_text()
+    assert "Cambios de habilidades que afectan tus ejecuciones" in page.locator("body").inner_text()
+    assert "synthetic-draft: ejecución actualizada" in page.locator("body").inner_text()
 
     page.goto("http://127.0.0.1:18768/skills/repository/summarize/")
     assert page.get_by_role("heading", name="summarize").is_visible()

@@ -220,8 +220,20 @@ class SkillCatalogTests(TransactionTestCase):
     def test_catalog_requires_authentication(self):
         self.assertEqual(self.client.get("/skills/").status_code, 302)
 
+    def test_catalog_run_notice_uses_english_run_and_lifecycle_ids(self):
+        from superharry.models import SkillRun
+
+        user = get_user_model().objects.create_user(username="english-run-reader")
+        SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
+        self.client.force_login(user)
+
+        catalog = self.client.get("/skills/")
+
+        self.assertContains(catalog, "Skill changes affecting your runs")
+        self.assertContains(catalog, "synthetic-draft: run updated")
+
     def test_skills_catalog_detail_and_draft_are_translated_for_es_419(self):
-        from superharry.models import UserProfile, VmSkill
+        from superharry.models import SkillRun, UserProfile, VmSkill
 
         user = get_user_model().objects.create_user(username="spanish-reader")
         UserProfile.objects.create(user=user, interface_language="es-419")
@@ -233,6 +245,7 @@ class SkillCatalogTests(TransactionTestCase):
             files={"main.py": "print('Keep this code verbatim')"},
             dependencies=["reportlab==4.0.0"],
         )
+        SkillRun.objects.create(owner=user, skill_name="synthetic-draft", lifecycle="updated")
         self.client.force_login(user)
 
         catalog = self.client.get("/skills/")
@@ -244,6 +257,8 @@ class SkillCatalogTests(TransactionTestCase):
         self.assertContains(catalog, "Origen")
         self.assertContains(catalog, "Solo lectura")
         self.assertContains(catalog, "Synthetic purpose authored verbatim")
+        self.assertContains(catalog, "Cambios de habilidades que afectan tus ejecuciones")
+        self.assertContains(catalog, "synthetic-draft: ejecución actualizada")
 
         localized_descriptions = {
             "convert": "Convierte un archivo de oficina seleccionado explícitamente a PDF",
