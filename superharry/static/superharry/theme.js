@@ -1,12 +1,7 @@
 (() => {
-  const gettext = window.django && window.django.gettext
-    ? window.django.gettext
-    : (text) => text;
-  const themeLabel = {
-    system: gettext("System"),
-    light: gettext("Light"),
-    dark: gettext("Dark"),
-  };
+  const gettext = (text) => window.django && window.django.gettext
+    ? window.django.gettext(text)
+    : text;
   const key = "superharry-theme";
   let preference = "system";
   try {
@@ -16,6 +11,11 @@
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const choices = ["light", "system", "dark"];
   const apply = () => {
+    const themeLabel = {
+      system: gettext("System"),
+      light: gettext("Light"),
+      dark: gettext("Dark"),
+    };
     document.documentElement.dataset.theme = preference === "system" ? (media.matches ? "dark" : "light") : preference;
     document.querySelectorAll("[data-theme-select]").forEach((slider) => {
       slider.value = String(choices.indexOf(preference));
@@ -24,6 +24,7 @@
     document.querySelectorAll("[data-theme-value]").forEach((label) => { label.textContent = themeLabel[preference]; });
   };
   apply();
+  window.addEventListener("load", apply);
   media.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", () => {
     apply();

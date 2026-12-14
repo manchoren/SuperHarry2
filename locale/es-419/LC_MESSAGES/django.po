@@ -558,6 +558,61 @@ msgstr "Migas de pan"
 msgid "Manage this task"
 msgstr "Administrar esta tarea"
 
+msgid "You"
+msgstr "Tú"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "%(counter)s tool action"
+msgid_plural "%(counter)s tool actions"
+msgstr[0] "%(counter)s acción de herramienta"
+msgstr[1] "%(counter)s acciones de herramienta"
+
+msgid "%(counter)s failed"
+msgid_plural "%(counter)s failed"
+msgstr[0] "%(counter)s falló"
+msgstr[1] "%(counter)s fallaron"
+
+msgid "Queued; view run"
+msgstr "En cola; ver ejecución"
+
+msgid "View result"
+msgstr "Ver resultado"
+
+msgid "Operation"
+msgstr "Operación"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Timeout"
+msgstr "Tiempo de espera"
+
+msgid "Input IDs"
+msgstr "ID de entrada"
+
+msgid "Artifact IDs"
+msgstr "ID de artefactos"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Exit code"
+msgstr "Código de salida"
+
+msgid "Agent activity"
+msgstr "Actividad del agente"
+
+msgid "Complete"
+msgstr "Completado"
+
+msgid "Worker offline"
+msgstr "Trabajador sin conexión"
+
+msgid "Completed"
+msgstr "Completado"
+
 msgid "Execution details"
 msgstr "Detalles de la ejecución"
 
@@ -584,3 +639,30 @@ msgid ""
 msgstr ""
 "Cuando una conversación tenga trabajo programado, su próxima ejecución y "
 "último resultado aparecerán aquí."
+
+msgid "%(counter)s tool actions"
+msgstr "%(counter)s acciones de herramienta"
+
+msgid "Reply in progress"
+msgstr "Respuesta en progreso"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Saved memory is on"
+msgstr "Memoria guardada activada"
+
+msgid "Saved memory is off"
+msgstr "Memoria guardada desactivada"
+
+msgid "On"
+msgstr "Activada"
+
+msgid "Off"
+msgstr "Desactivada"
+
+msgid "Conversation events"
+msgstr "Eventos de la conversación"
+
+msgid "Conversation context compacted manually"
+msgstr "Contexto de la conversación compactado manualmente."

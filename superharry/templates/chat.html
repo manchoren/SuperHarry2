@@ -24,9 +24,9 @@
     <article class="sh-schedule-line">
       <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-calendar"></use></svg>
       {% if schedule.canceled %}<span class="sh-status">Canceled</span>
-      {% elif schedule.running %}<span class="sh-status sh-status-info">Running</span>
-      {% elif schedule.next_run %}<span class="sh-status sh-status-success">Scheduled</span>
-      {% else %}<span class="sh-status">Submitted or finished</span>{% endif %}
+      {% elif schedule.running %}<span class="sh-status sh-status-info">{% translate "Running" %}</span>
+      {% elif schedule.next_run %}<span class="sh-status sh-status-success">{% translate "Scheduled" %}</span>
+      {% else %}<span class="sh-status">{% translate "Submitted or finished" %}</span>{% endif %}
       <span class="sh-schedule-prompt">{{ schedule.prompt|truncatechars:100 }}</span>
       {% if schedule.repetition == "daily" %}<span>Daily</span>{% elif schedule.repetition == "weekly" %}<span>Weekly</span>{% endif %}
       {% if schedule.next_run and not schedule.canceled %}<span>Next: {% localtime off %}{{ schedule.local_next_run|date:"Y-m-d H:i T" }}{% endlocaltime %} ({{ schedule.timezone }})</span>{% endif %}
@@ -40,7 +40,7 @@
   {% for message in history %}
     <article class="sh-message{% if message.role == 'user' %} sh-message-user{% endif %}">
       <header class="message-header">
-        <strong class="sh-message-label">{% if message.role == "user" %}You{% else %}Assistant{% endif %}</strong>
+        <strong class="sh-message-label">{% if message.role == "user" %}{% translate "You" %}{% else %}{% translate "Assistant" %}{% endif %}</strong>
         {% if message.role == "user" %}{% include 'includes/avatar.html' %}{% endif %}
         {% if message.cancelled_attempt %}
           <span class="sh-attempt-cancelled" role="status" aria-label="{% translate 'Cancelled' %}">
@@ -56,24 +56,24 @@
               <details class="assistant-activity-group">
                 <summary>
                   <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/vendor/fontawesome-icons.svg' %}#puzzle-piece"></use></svg>
-                  <span>{{ group.actions|length }} tool action{{ group.actions|length|pluralize }}</span>
-                  {% if group.failed %}<span class="assistant-activity-failed">{{ group.failed }} failed</span>{% endif %}
+                  {% blocktranslate count counter=group.actions|length %}{{ counter }} tool action{% plural %}{{ counter }} tool actions{% endblocktranslate %}
+                  {% if group.failed %}<span class="assistant-activity-failed">{% blocktranslate count counter=group.failed %}{{ counter }} failed{% plural %}{{ counter }} failed{% endblocktranslate %}</span>{% endif %}
                 </summary>
                 <ul>
                   {% for action in group.actions %}
                     <li class="assistant-activity-action">
                       <div class="assistant-activity-action-heading">
                         <span>{{ action.label }}</span>
-                        {% if action.url and action.state == "queued" %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">Queued; view run</a>{% elif action.url %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">View result</a>{% elif action.state == "failed" %}<span class="assistant-activity-state" data-state="failed">Failed</span>{% else %}<span class="assistant-activity-state" data-state="{{ action.state }}">{{ action.state|capfirst }}</span>{% endif %}
+                        {% if action.url and action.state == "queued" %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">{% translate "Queued; view run" %}</a>{% elif action.url %}<a class="assistant-activity-state" data-state="{{ action.state }}" href="{{ action.url }}">{% translate "View result" %}</a>{% elif action.state == "failed" %}<span class="assistant-activity-state" data-state="failed">{% translate "Failed" %}</span>{% else %}<span class="assistant-activity-state" data-state="{{ action.state }}">{% if action.state == "interrupted" %}{% translate "Interrupted" %}{% elif action.state == "running" %}{% translate "Running" %}{% elif action.state == "complete" %}{% translate "Complete" %}{% else %}{{ action.state|capfirst }}{% endif %}</span>{% endif %}
                       </div>
                       {% if action.operation or action.outcome or action.exit_code != None or action.parameters %}
                         <dl class="assistant-activity-details">
-                          {% if action.operation %}<div><dt>Operation</dt><dd>{{ action.operation }}</dd></div>{% endif %}
+                          {% if action.operation %}<div><dt>{% translate "Operation" %}</dt><dd>{{ action.operation }}</dd></div>{% endif %}
                           {% for key, value in action.parameters.items %}
-                            <div><dt>{% if key == "command" %}Command{% elif key == "timeout" %}Timeout{% elif key == "input_ids" %}Input IDs{% elif key == "artifact_ids" %}Artifact IDs{% else %}{{ key|title }}{% endif %}</dt><dd>{% if key == "timeout" %}{{ value }}{% else %}{{ value }}{% endif %}</dd></div>
+                            <div><dt>{% if key == "command" %}{% translate "Command" %}{% elif key == "timeout" %}{% translate "Timeout" %}{% elif key == "input_ids" %}{% translate "Input IDs" %}{% elif key == "artifact_ids" %}{% translate "Artifact IDs" %}{% else %}{{ key|title }}{% endif %}</dt><dd>{% if key == "timeout" %}{{ value }}{% else %}{{ value }}{% endif %}</dd></div>
                           {% endfor %}
-                          {% if action.outcome %}<div><dt>Outcome</dt><dd>{{ action.outcome }}</dd></div>{% endif %}
-                          {% if action.exit_code != None %}<div><dt>Exit code</dt><dd>{{ action.exit_code }}</dd></div>{% endif %}
+                          {% if action.outcome %}<div><dt>{% translate "Outcome" %}</dt><dd>{{ action.outcome }}</dd></div>{% endif %}
+                          {% if action.exit_code != None %}<div><dt>{% translate "Exit code" %}</dt><dd>{{ action.exit_code }}</dd></div>{% endif %}
                         </dl>
                       {% endif %}
                     </li>
@@ -84,7 +84,7 @@
               <details class="assistant-activity-notices sh-assistant-activity-notices">
                 <summary>
                   <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-audit"></use></svg>
-                  <span>Agent activity</span>
+                  <span>{% translate "Agent activity" %}</span>
                 </summary>
                 <ul>
                   {% for action in group.actions %}
@@ -131,7 +131,7 @@
           {% if failure.retry_url %}
             <form class="chat-skill-retry" method="post" action="{{ failure.retry_url }}">
               {% csrf_token %}
-              <button class="sh-button sh-button-secondary" type="submit">Retry</button>
+              <button class="sh-button sh-button-secondary" type="submit">{% translate "Retry" %}</button>
             </form>
           {% endif %}
         </div>
@@ -141,7 +141,7 @@
         <div class="skill-artifacts" data-run-id="{{ run.job_id }}" data-status-url="{% url 'skill-artifact-status' run.job_id %}" aria-live="polite"></div>
       {% endfor %}
       {% if message.in_progress %}
-        <small class="sh-status sh-status-info">Reply in progress</small>
+        <small class="sh-status sh-status-info">{% translate "Reply in progress" %}</small>
       {% elif not message.complete %}
         <div class="message-retry-row">
           <small class="sh-status sh-status-warning">{% translate "Incomplete reply" %}</small>
@@ -208,9 +208,9 @@
               </label>
             </div>
           {% else %}
-            <p class="conversation-memory-state" role="status" aria-label="Saved memory is {% if conversation.memory_enabled %}on{% else %}off{% endif %}" title="Saved memory is {% if conversation.memory_enabled %}on{% else %}off{% endif %}">
+            <p class="conversation-memory-state" role="status" aria-label="{% if conversation.memory_enabled %}{% translate 'Saved memory is on' %}{% else %}{% translate 'Saved memory is off' %}{% endif %}" title="{% if conversation.memory_enabled %}{% translate 'Saved memory is on' %}{% else %}{% translate 'Saved memory is off' %}{% endif %}">
               <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-brain"></use></svg>
-              Saved memory <strong>{% if conversation.memory_enabled %}On{% else %}Off{% endif %}</strong>
+              {% translate "Saved memory" %} <strong>{% if conversation.memory_enabled %}{% translate "On" %}{% else %}{% translate "Off" %}{% endif %}</strong>
             </p>
           {% endif %}
         </div>

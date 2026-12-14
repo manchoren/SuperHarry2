@@ -162,3 +162,162 @@ msgstr "Elige al menos un archivo."
 
 msgid "Adding files…"
 msgstr "Agregando archivos…"
+
+msgid "Agent activity"
+msgstr "Actividad del agente"
+
+msgid "Thinking…"
+msgstr "Pensando…"
+
+msgid "New response"
+msgstr "Nueva respuesta"
+
+msgid "Queued; view run"
+msgstr "En cola; ver ejecución"
+
+msgid "View result"
+msgstr "Ver resultado"
+
+msgid "Operation"
+msgstr "Operación"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Timeout"
+msgstr "Tiempo de espera"
+
+msgid "Input IDs"
+msgstr "ID de entrada"
+
+msgid "Artifact IDs"
+msgstr "ID de artefactos"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Exit code"
+msgstr "Código de salida"
+
+msgid "Worker offline"
+msgstr "Trabajador sin conexión"
+
+msgid "Completed"
+msgstr "Completado"
+
+msgid "Timed out"
+msgstr "Caducó"
+
+msgid "%(count)s tool action"
+msgid_plural "%(count)s tool actions"
+msgstr[0] "%(count)s acción de herramienta"
+msgstr[1] "%(count)s acciones de herramienta"
+
+msgid "%(count)s failed"
+msgid_plural "%(count)s failed"
+msgstr[0] "%(count)s falló"
+msgstr[1] "%(count)s fallaron"
+
+msgid "Favorite could not be updated."
+msgstr "No se pudo actualizar el favorito."
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "Conversation events"
+msgstr "Eventos de la conversación"
+
+msgid "Conversation context compacted manually."
+msgstr "Contexto de la conversación compactado manualmente."
+
+msgid "The conversation could not be compacted."
+msgstr "No se pudo compactar la conversación."
+
+msgid "The reasoning setting could not be saved."
+msgstr "No se pudo guardar la configuración de razonamiento."
+
+msgid "Changing the model can affect conversation coherence. Change it?"
+msgstr ""
+"Cambiar el modelo puede afectar la coherencia de la conversación. "
+"¿Cambiarlo?"
+
+msgid "The model could not be changed."
+msgstr "No se pudo cambiar el modelo."
+
+msgid "Model changed to %(model)s."
+msgstr "Modelo cambiado a %(model)s."
+
+msgid "You"
+msgstr "Tú"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "No skill suggestions available."
+msgstr "No hay sugerencias de habilidades disponibles."
+
+msgid "%(count)s tool actions"
+msgstr "%(count)s acciones de herramienta"
+
+msgid "Failed"
+msgstr "Falló"
+
+msgid "The model reply was interrupted."
+msgstr "La respuesta del modelo fue interrumpida."
+
+msgid "Sign in again to continue."
+msgstr "Inicia sesión de nuevo para continuar."
+
+msgid "Saved memory"
+msgstr "Memoria guardada"
+
+msgid "Saved memory is %(state)s"
+msgstr "Memoria guardada: %(state)s"
+
+msgid "on"
+msgstr "activada"
+
+msgid "off"
+msgstr "desactivada"
+
+msgid "On"
+msgstr "Activada"
+
+msgid "Off"
+msgstr "Desactivada"
+
+msgid "Your message could not be sent."
+msgstr "No se pudo enviar tu mensaje."
+
+msgid "Queued"
+msgstr "En cola"
+
+msgid "Download %(name)s"
+msgstr "Descargar %(name)s"
+
+msgid "Preview"
+msgstr "Vista previa"
+
+msgid "Skill outcome uncertain: %(skill)s"
+msgstr "Resultado incierto de la habilidad: %(skill)s"
+
+msgid "Skill timed out: %(skill)s"
+msgstr "La habilidad agotó el tiempo: %(skill)s"
+
+msgid "Skill failed: %(skill)s"
+msgstr "La habilidad falló: %(skill)s"
+
+msgid "Execution failed or timed out; these files are partial."
+msgstr "La ejecución falló o agotó el tiempo; estos archivos son parciales."
+
+msgid "The upload was rejected."
+msgstr "Se rechazó la carga."
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Partial result"
+msgstr "Resultado parcial"
+
+msgid "View recorded result"
+msgstr "Ver resultado registrado"

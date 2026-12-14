@@ -102,6 +102,21 @@ class ProfileTests(TestCase):
             content="Preserved model output",
             complete=False,
             prompt_id=prompt.pk,
+            activity=[
+                {
+                    "kind": "reasoning",
+                    "label": "Reasoning",
+                    "state": "interrupted",
+                    "segments": ["Synthetic interrupted reasoning"],
+                },
+                {
+                    "kind": "tool",
+                    "label": "Synthetic tool",
+                    "state": "failed",
+                    "operation": "inspect",
+                    "outcome": "Synthetic outcome",
+                },
+            ],
         )
         ChatSubmission.objects.create(
             owner=self.user,
@@ -132,6 +147,11 @@ class ProfileTests(TestCase):
         self.assertContains(response, "Respuesta incompleta")
         self.assertContains(response, "Reintentar respuesta")
         self.assertContains(response, "Cancelado")
+        self.assertContains(response, "Razonamiento")
+        self.assertContains(response, "Interrumpido")
+        self.assertContains(response, "acción de herramienta")
+        self.assertContains(response, "Falló")
+        self.assertContains(response, "Actividad del intento del asistente")
 
     def test_login_starts_english_temp_selection_and_profile_precedence(self):
         browser = Client()

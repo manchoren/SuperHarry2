@@ -40,6 +40,25 @@ reply = Message.objects.create(
     content="Respuesta original",
     complete=False,
     prompt_id=prompt.pk,
+    activity=[
+        {
+            "kind": "reasoning",
+            "label": "Reasoning",
+            "state": "interrupted",
+            "segments": ["Synthetic interrupted reasoning"],
+        },
+        {
+            "kind": "tool",
+            "label": "Synthetic tool",
+            "state": "failed",
+            "operation": "inspect",
+            "outcome": "Synthetic outcome",
+        },
+        {
+            "kind": "notice",
+            "label": "Synthetic notice",
+        },
+    ],
 )
 ChatSubmission.objects.create(
     owner=user,
@@ -96,8 +115,27 @@ with sync_playwright() as playwright:
     assert page.locator('summary[aria-label="Apariencia"]').is_visible()
     assert page.get_by_text("Conversaciones", exact=True).is_visible()
     assert page.locator("#messages").get_attribute("aria-label") == "Mensajes"
+    assert page.locator(".sh-attempt-cancelled").inner_text() == "Cancelado"
+    activity_text = page.locator(".assistant-activity").inner_text()
+    assert "acción de herramienta" in activity_text, activity_text
+    assert "1 falló" in page.locator(".assistant-activity").inner_text()
+    assert page.get_by_text("Razonamiento", exact=True).is_visible()
+    assert page.get_by_text("Interrumpido", exact=True).is_visible()
     assert page.get_by_text("Cancelado", exact=True).is_visible()
     assert page.get_by_role("button", name="Reintentar respuesta").is_visible()
+    assert "Contexto aproximado:" in page.locator("#context-capacity").get_attribute("aria-label")
+    page.locator('summary[aria-label="Apariencia"]').click()
+    page.wait_for_timeout(300)
+    theme = page.locator("#theme-slider")
+    assert theme.get_attribute("aria-valuetext") == "Sistema"
+    theme.evaluate("(slider) => { slider.value = '0'; slider.dispatchEvent(new Event('input', {bubbles: true})) }")
+    assert page.locator("[data-theme-value]").inner_text() == "Claro"
+    assert theme.get_attribute("aria-valuetext") == "Claro"
+    theme.evaluate("(slider) => { slider.value = '2'; slider.dispatchEvent(new Event('input', {bubbles: true})) }")
+    assert page.locator("[data-theme-value]").inner_text() == "Oscuro"
+    assert theme.get_attribute("aria-valuetext") == "Oscuro"
+    theme.evaluate("(slider) => { slider.value = '1'; slider.dispatchEvent(new Event('input', {bubbles: true})) }")
+    assert page.locator("[data-theme-value]").inner_text() == "Sistema"
     page.screenshot(path=str(Path(__file__).resolve().parents[1] / "docs" / "screenshots" / "issue-268-es419.png"), full_page=True)
 
     page.goto("http://127.0.0.1:18767/")
