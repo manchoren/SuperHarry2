@@ -9,6 +9,12 @@
   font-weight: 650;
 }
 
+.chat-audit-filter-summary {
+  display: block;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
 .chat-audit-filter-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

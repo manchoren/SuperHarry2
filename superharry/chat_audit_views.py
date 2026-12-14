@@ -137,8 +137,9 @@ def index(request):
         for key, value in params.items()
         if value and key not in {"owner", "from", "to"}
     ]
-    if params.get("owner") in {"self", "authorized", "regular"}:
-        owner_label = dict(owner_choices).get(params["owner"], params["owner"])
+    owner = params.get("owner")
+    if owner:
+        owner_label = dict(owner_choices).get(owner, owner)
         active_filters.insert(0, f"Owner: {owner_label}")
     if params.get("from") or params.get("to"):
         active_filters.insert(

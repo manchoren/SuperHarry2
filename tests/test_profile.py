@@ -14,6 +14,21 @@ class ProfileTests(TestCase):
         self.user = get_user_model().objects.create_user(username="alex", password="old-password-123")
         self.client.force_login(self.user)
 
+    def test_spanish_settings_and_accounts_use_translated_interface_strings(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+
+        response = self.client.get("/settings/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Configuración")
+        self.assertContains(response, "Perfil")
+        self.assertContains(response, "Guardar perfil")
+
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        response = self.client.get("/accounts/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Cuentas")
+        self.assertContains(response, "Encuentra cuentas que puedes administrar")
     def test_interface_language_defaults_persists_and_is_scoped_to_signed_in_user(self):
         self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
         response = self.client.get("/")

@@ -91,6 +91,27 @@ class ChatAuditAdministrationTests(TestCase):
         self.assertContains(root_detail, "Administrator detail views")
         self.assertContains(root_detail, "audit-admin")
 
+    def test_delegated_admin_can_find_only_authorized_records_by_exact_diagnostic_id(self):
+        earlier = self.admin_own_audit
+        earlier.created_at = timezone.now() - timedelta(days=2)
+        earlier.save(update_fields=("created_at",))
+
+        self.client.force_login(self.admin)
+        filters = {"owner": "", "from": "", "to": ""}
+        own_id = str(earlier.diagnostic_id)
+        own_search = self.client.get(
+            "/chat/audit/", {**filters, "diagnostic_id": own_id}
+        )
+        self.assertEqual(list(own_search.context["records"]), [earlier])
+        self.assertEqual(self.client.get(f"/chat/audit/{own_id}/").status_code, 200)
+
+        forbidden_id = str(self.other_privileged_audit.diagnostic_id)
+        forbidden_search = self.client.get(
+            "/chat/audit/", {**filters, "diagnostic_id": forbidden_id}
+        )
+        self.assertEqual(list(forbidden_search.context["records"]), [])
+        self.assertEqual(self.client.get(f"/chat/audit/{forbidden_id}/").status_code, 404)
+
     def test_filters_and_pagination_keep_filter_values(self):
         for index in range(30):
             record(

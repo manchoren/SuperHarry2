@@ -11,6 +11,114 @@ msgstr "English"
 msgid "Español (Latinoamérica)"
 msgstr "Español (Latinoamérica)"
 
+msgid "Settings"
+msgstr "Configuración"
+
+msgid "Settings sections"
+msgstr "Secciones de configuración"
+
+msgid "Manage your profile, password, and agent guidance."
+msgstr "Administra tu perfil, contraseña y orientación del agente."
+
+msgid "Profile"
+msgstr "Perfil"
+
+msgid "Agent"
+msgstr "Agente"
+
+msgid "Workspaces"
+msgstr "Espacios de trabajo"
+
+msgid "Models"
+msgstr "Modelos"
+
+msgid "Username"
+msgstr "Nombre de usuario"
+
+msgid "Save profile"
+msgstr "Guardar perfil"
+
+msgid "First name"
+msgstr "Nombre"
+
+msgid "Last name"
+msgstr "Apellidos"
+
+msgid "Email"
+msgstr "Correo electrónico"
+
+msgid "Accounts"
+msgstr "Cuentas"
+
+msgid "Find accounts you can manage. Passwords are never shown after they are set."
+msgstr "Encuentra cuentas que puedes administrar. Las contraseñas nunca se muestran después de configurarse."
+
+msgid "Main navigation"
+msgstr "Navegación principal"
+
+msgid "Application navigation"
+msgstr "Navegación de la aplicación"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Chat"
+msgstr "Chat"
+
+msgid "Folders"
+msgstr "Carpetas"
+
+msgid "Schedules"
+msgstr "Tareas programadas"
+
+msgid "Saved memories"
+msgstr "Memorias guardadas"
+
+msgid "Skills"
+msgstr "Habilidades"
+
+msgid "Chat audit"
+msgstr "Auditoría del chat"
+
+msgid "Previous CSV results"
+msgstr "Resultados CSV anteriores"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Sign out"
+msgstr "Cerrar sesión"
+
+msgid "Profile settings"
+msgstr "Configuración del perfil"
+
+msgid "Conversations"
+msgstr "Conversaciones"
+
+msgid "No conversations yet"
+msgstr "Aún no hay conversaciones"
+
+msgid "Permanently delete this conversation?"
+msgstr "¿Eliminar permanentemente esta conversación?"
+
+msgid "Profile updated."
+msgstr "Perfil actualizado."
+
+msgid "Password updated."
+msgstr "Contraseña actualizada."
+
+msgid "Profile image removed."
+msgstr "Imagen de perfil eliminada."
+
+msgid "Choose a PNG or JPEG within the profile image size limit."
+msgstr "Elige una imagen PNG o JPEG dentro del límite de tamaño."
+
+msgid "Profile image updated."
+msgstr "Imagen de perfil actualizada."
+
+msgid "Choose a valid PNG or JPEG image."
+msgstr "Elige una imagen PNG o JPEG válida."
+
 msgid "Interface language"
 msgstr "Idioma de la interfaz"
 

@@ -16,6 +16,20 @@ Regular users can sign in, see the active model, and use chat. Check ownership s
 
 Provide global daily message and maximum response length limits with optional per-user overrides. Allow one active response per user initially. Count a turn when Django submits it to OmniRoute and count the same submission only once. Local validation rejections are free. Reset the counter at midnight in the configured deployment timezone, initially `America/Guayaquil`. Persist partial replies and mark interrupted turns incomplete. Offer an explicit retry.
 
+## Interface language
+
+The [interface language specification (#260)](https://github.com/manchoren/SuperHarry2/issues/260) defines implementation and acceptance criteria for this design.
+
+The initial languages are English (`en`) and Latin American Spanish (`es-419`). Store the interface language in the user's profile, with English as the default for existing and new accounts. Apply the saved preference on sign-in across browsers and devices. The sign-in screen starts in English and offers a temporary language selection for the form and its feedback. An anonymous selection never writes to a user profile.
+
+Place a flag button in the shared right-hand controls, with a corresponding control on the sign-in screen. The menu displays `English` and `Español (Latinoamérica)` by name. Include the active language in the trigger's accessible name and follow the shared keyboard and focus patterns. Keep the selector available when the conversation Files panel is closed.
+
+Apply a saved language change on the current page and preserve composer drafts and pending attachments. If an assistant response is streaming, apply the change to that page after streaming finishes. Other open tabs pick up the preference on navigation or reload.
+
+Translate the first-party interface, including sign-in, chat, settings, account management, validation, and user-facing errors. Django Admin can use its built-in translations. Render conversations, model responses, and user-entered names in their original form. Format displayed dates and numbers for the selected language and preserve the configured time zone.
+
+Use Django gettext with full English phrases as message IDs and as the fallback for missing translations. Keep versioned `.po` catalogs for Python, templates, and JavaScript. Use named placeholders and gettext plural rules, and use neutral Latin American Spanish with informal singular address.
+
 ## Model gateway
 
 Django sends streaming inference requests to OmniRoute's OpenAI-compatible chat endpoint. OmniRoute owns provider connections, upstream credentials, the model catalog, routing, and upstream quotas. The installer seeds the OpenRouter route for `google/gemma-4-26b-a4b-it:free` and verifies its canonical ID against OmniRoute. Groq and Gemini can be provisioned as additional connections. A user's initial preferred model is Auto; choosing a model for a new conversation updates that preference for future new conversations. Auto is routed by OmniRoute through the verified free route and then the configured local Ollama route, and it contains no paid route. A per-conversation Free or explicit-model selection uses only that selected route and does not silently fall back. If Auto's effective model cannot be identified, retain that event internally without rendering it in the conversation transcript. Unavailable selections and quota exhaustion fail visibly. This routing has controlled Docker validation, but that does not establish production acceptance.
@@ -39,6 +53,8 @@ The approved [chat history and cancellation specification (#233)](https://github
 Manual context compaction uses the selected route. Auto can compact before dispatch when the configured capacity and response reservation require it. Preserve the visible transcript and invalidate a summary when its source messages change or are deleted.
 
 ## Conversations and attachments
+
+When Django first saves a new conversation, place it at the top of the conversation list and mark it as current in the tab that created it, without reloading the page. Use the title Django saved. The first accepted message triggers the update as soon as it is saved, while the assistant response can still be pending. A later response failure leaves the conversation visible. The first successful direct upload from the approved Files panel follows the same rule. Opening New Chat leaves the list unchanged until a conversation is saved. Other tabs show the new conversation on navigation or reload.
 
 Permanent conversation deletion requires server-side ownership and confirmation. Deleting the current conversation returns the owner to a valid chat page. Deleting another conversation keeps the current one open.
 

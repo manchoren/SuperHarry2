@@ -18,7 +18,7 @@ COMPOSE_FILES = (
 )
 BUILD_FILES = ("Dockerfile", ".dockerignore", "requirements.txt", "requirements-skill.txt", "SOUL.md", "skill_worker.py", *COMPOSE_FILES,
                "compose.csv.yaml", "compose.skill.yaml")
-BUILD_DIRECTORIES = ("superharry", "scripts", "tests")
+BUILD_DIRECTORIES = ("superharry", "locale", "scripts", "tests")
 POLL_SECONDS = 1
 WINDOWS_STARTUP_TASK = "SuperHarry2-SkillWorker"
 
