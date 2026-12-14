@@ -11,7 +11,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from PIL import Image, ImageOps, UnidentifiedImageError
-from django.utils.translation import gettext, gettext_lazy
+from django.utils.translation import gettext, gettext_lazy, ngettext
 
 from .gateway import GatewayFailure, available_route_catalog
 from .models import ChatLimits, ModelFavorite, ModelVisibility, UserProfile
@@ -199,6 +199,9 @@ def settings(request):
             ]
     return render(request, "account_settings.html", {
         "soul": guidance(),
+        "avatar_guidance": gettext("Choose a PNG or JPEG image. Maximum file size: %(size)s.") % {
+            "size": f"{django_settings.AVATAR_MAX_BYTES / (1024 * 1024):.1f} MB",
+        },
         "profile_form": profile_form,
         "interface_language_form": interface_language_form,
         "password_form": password_form,
@@ -221,7 +224,7 @@ def settings(request):
 @require_POST
 def update_workspace_quota(request):
     if not can_manage_models(request.user):
-        return JsonResponse({"error": "Administrator access is required."}, status=403)
+        return JsonResponse({"error": gettext("Administrator access is required.")}, status=403)
     with transaction.atomic():
         limits = ChatLimits.objects.select_for_update().get(pk=1)
         form = WorkspaceQuotaForm(request.POST, instance=limits)
@@ -230,10 +233,10 @@ def update_workspace_quota(request):
                 field: messages[0]
                 for field, messages in form.errors.get_json_data().items()
             }
-            return JsonResponse({"error": "Enter valid positive workspace limits.", "fields": errors}, status=400)
+            return JsonResponse({"error": gettext("Enter valid positive workspace limits."), "fields": errors}, status=400)
         form.save()
     return JsonResponse({
-        "message": "Workspace limits updated.",
+        "message": gettext("Workspace limits updated."),
         "workspace_conversation_bytes": limits.workspace_conversation_bytes,
         "workspace_conversation_files": limits.workspace_conversation_files,
         "workspace_account_bytes": limits.workspace_account_bytes,
@@ -245,7 +248,7 @@ def update_workspace_quota(request):
 @require_POST
 def update_model_setting(request):
     if not can_manage_models(request.user):
-        return JsonResponse({"error": "Administrator access is required."}, status=403)
+        return JsonResponse({"error": gettext("Administrator access is required.")}, status=403)
     try:
         routes = set(available_route_catalog())
     except GatewayFailure as failure:
@@ -254,16 +257,16 @@ def update_model_setting(request):
     if action == "bulk_availability":
         enabled_value = request.POST.get("enabled")
         if enabled_value not in ("0", "1"):
-            return JsonResponse({"error": "Choose Available or Disabled."}, status=400)
+            return JsonResponse({"error": gettext("Choose Available or Disabled.")}, status=400)
         model_ids = list(dict.fromkeys(request.POST.getlist("models")))
         if not model_ids:
-            return JsonResponse({"error": "Select at least one model."}, status=400)
+            return JsonResponse({"error": gettext("Select at least one model.")}, status=400)
         if any(not 0 < len(model_id) <= 255 for model_id in model_ids):
-            return JsonResponse({"error": "Select valid model IDs."}, status=400)
+            return JsonResponse({"error": gettext("Select valid model IDs.")}, status=400)
         if any(model_id not in routes for model_id in model_ids):
             return JsonResponse(
                 {
-                    "error": "A selected model is no longer in the gateway catalog. Refresh the list and try again.",
+                    "error": gettext("A selected model is no longer in the gateway catalog. Refresh the list and try again."),
                 },
                 status=409,
             )
@@ -293,11 +296,23 @@ def update_model_setting(request):
                 ).delete()
             changed = len(changed_ids)
         if enabled:
-            message = f"Enabled {changed} {'model' if changed == 1 else 'models'}."
+            message = (
+                gettext("Enabled %(count)d model.") % {"count": changed}
+                if changed == 1
+                else gettext("Enabled %(count)d models.") % {"count": changed}
+            )
         else:
-            favorite_label = "favorite" if favorites_removed == 1 else "favorites"
-            model_label = "model" if changed == 1 else "models"
-            message = f"Disabled {changed} {model_label}. Removed {favorites_removed} {favorite_label}."
+            model_message = (
+                gettext("Disabled %(count)d model.") % {"count": changed}
+                if changed == 1
+                else gettext("Disabled %(count)d models.") % {"count": changed}
+            )
+            favorite_message = (
+                gettext("Removed %(count)d favorite.") % {"count": favorites_removed}
+                if favorites_removed == 1
+                else gettext("Removed %(count)d favorites.") % {"count": favorites_removed}
+            )
+            message = f"{model_message} {favorite_message}"
         return JsonResponse({
             "changed": changed,
             "favorites_removed": favorites_removed,
@@ -307,14 +322,14 @@ def update_model_setting(request):
     model_id = request.POST.get("model", "")
     if not 0 < len(model_id) <= 255 or model_id not in routes:
         return JsonResponse(
-            {"error": "Select a model reported by the gateway."},
+            {"error": gettext("Select a model reported by the gateway.")},
             status=400,
         )
     action = request.POST.get("action", "")
     if action == "availability":
         enabled_value = request.POST.get("enabled")
         if enabled_value not in ("0", "1"):
-            return JsonResponse({"error": "Choose Available or Disabled."}, status=400)
+            return JsonResponse({"error": gettext("Choose Available or Disabled.")}, status=400)
         enabled = enabled_value == "1"
         favorites_removed = 0
         with transaction.atomic():
@@ -327,9 +342,13 @@ def update_model_setting(request):
                     model_id=model_id
                 ).delete()
         message = (
-            f"Model available. {model_id} can be selected in chat."
+            gettext("Model available. %(model_id)s can be selected in chat.") % {"model_id": model_id}
             if enabled
-            else f"Model disabled. Removed {favorites_removed} favorites."
+            else ngettext(
+                "Model disabled. Removed %(count)d favorite.",
+                "Model disabled. Removed %(count)d favorites.",
+                favorites_removed,
+            ) % {"count": favorites_removed}
         )
         return JsonResponse({
             "model": model_id,
@@ -340,13 +359,13 @@ def update_model_setting(request):
     if action == "favorite":
         if not ModelVisibility.is_enabled(model_id):
             return JsonResponse(
-                {"error": "Enable the model before adding it to favorites."},
+                {"error": gettext("Enable the model before adding it to favorites.")},
                 status=409,
             )
         favorite_value = request.POST.get("favorite")
         if favorite_value not in ("0", "1"):
             return JsonResponse(
-                {"error": "Choose whether to favorite this model."},
+                {"error": gettext("Choose whether to favorite this model.")},
                 status=400,
             )
         favorite = favorite_value == "1"
@@ -355,19 +374,19 @@ def update_model_setting(request):
                 user=request.user,
                 model_id=model_id,
             )
-            message = f"{model_id} added to favorites."
+            message = gettext("%(model_id)s added to favorites.") % {"model_id": model_id}
         else:
             ModelFavorite.objects.filter(
                 user=request.user,
                 model_id=model_id,
             ).delete()
-            message = f"{model_id} removed from favorites."
+            message = gettext("%(model_id)s removed from favorites.") % {"model_id": model_id}
         return JsonResponse({
             "model": model_id,
             "favorite": favorite,
             "message": message,
         })
-    return JsonResponse({"error": "Choose a supported model update."}, status=400)
+    return JsonResponse({"error": gettext("Choose a supported model update.")}, status=400)
 
 
 @login_required

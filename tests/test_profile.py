@@ -1,4 +1,5 @@
 from io import BytesIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -30,6 +31,45 @@ class ProfileTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Cuentas")
         self.assertContains(response, "Encuentra cuentas que puedes administrar")
+
+    def test_remaining_settings_strings_use_neutral_latin_american_spanish(self):
+        UserProfile.objects.create(user=self.user, interface_language="es-419")
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+
+        with patch("superharry.soul.available_route_catalog", return_value={}):
+            response = self.client.get("/settings/")
+
+        self.assertContains(response, "Imagen de perfil")
+        self.assertContains(response, "Actualizar imagen")
+        self.assertContains(response, "Cancelar selección")
+        self.assertContains(response, "Elige una imagen PNG o JPEG. Tamaño máximo del archivo:")
+        self.assertContains(response, "Contraseña")
+        self.assertContains(response, "Mostrar contraseñas")
+        self.assertContains(response, "Cambiar contraseña")
+        self.assertContains(response, "SOUL.md actual del repositorio (solo lectura)")
+        self.assertContains(response, "Guardar límites del espacio de trabajo")
+        self.assertContains(response, "Buscar modelos")
+        self.assertContains(response, "Nombre o ID del modelo")
+        self.assertContains(response, "Todos")
+        self.assertContains(response, "Disponible")
+        self.assertContains(response, "Deshabilitado")
+        self.assertContains(response, "Seleccionar modelos visibles")
+        self.assertContains(response, "Habilitar seleccionados")
+        self.assertContains(response, "Deshabilitar seleccionados")
+        self.assertContains(response, "No se encontraron modelos.")
+        self.assertContains(response, "Limpiar búsqueda")
+
+        with patch(
+            "superharry.soul.available_route_catalog",
+            return_value={"test/model": {"name": "Test model"}},
+        ):
+            response = self.client.get("/settings/")
+        self.assertContains(response, "Guardar disponibilidad")
+
+        response = self.client.post("/settings/", {"action": "avatar", "avatar": self.image()})
+        self.assertContains(response, "Imagen de perfil actual")
+        self.assertContains(response, "Quitar imagen")
     def test_interface_language_defaults_persists_and_is_scoped_to_signed_in_user(self):
         self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
         response = self.client.get("/")
