@@ -93,6 +93,27 @@ msgstr "Apariencia"
 msgid "Sign out"
 msgstr "Cerrar sesión"
 
+msgid "Delete account %(username)s"
+msgstr "Eliminar cuenta %(username)s"
+
+msgid "This action cannot be undone. The account will first be suspended while ongoing work is stopped."
+msgstr "Esta acción no se puede deshacer. Primero se suspenderá la cuenta mientras se detiene el trabajo en curso."
+
+msgid "Data that will be removed"
+msgstr "Datos que se eliminarán"
+
+msgid "Type %(username)s to confirm"
+msgstr "Escribe %(username)s para confirmar"
+
+msgid "Delete account and owned data"
+msgstr "Eliminar la cuenta y sus datos"
+
+msgid "Delete account permanently"
+msgstr "Eliminar la cuenta de forma permanente"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
 msgid "Profile settings"
 msgstr "Configuración del perfil"
 
@@ -490,3 +511,120 @@ msgstr ""
 #~ msgstr ""
 #~ "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
 #~ " de capacidad"
+
+msgid "What can we work on?"
+msgstr ""
+
+msgid "Messages"
+msgstr ""
+
+msgid "Scheduled tasks"
+msgstr ""
+
+msgid "Conversation sidebar"
+msgstr ""
+
+msgid "Toggle conversations"
+msgstr ""
+
+msgid "Search conversations"
+msgstr ""
+
+msgid "Search conversations (coming later)"
+msgstr ""
+
+msgid "Hide conversations"
+msgstr ""
+
+msgid "Delete conversation"
+msgstr ""
+
+msgid "Delete conversation: %(title)s"
+msgstr ""
+
+msgid "Active model"
+msgstr ""
+
+msgid "Active model: %(model)s"
+msgstr ""
+
+msgid "Available models"
+msgstr ""
+
+msgid "Favorite model"
+msgstr ""
+
+msgid "Add %(model)s to favorites"
+msgstr ""
+
+msgid "Remove %(model)s from favorites"
+msgstr ""
+
+msgid "Free"
+msgstr ""
+
+msgid "unavailable"
+msgstr ""
+
+msgid "Use saved memories in this conversation"
+msgstr ""
+
+msgid "Seen"
+msgstr ""
+
+msgid "Incomplete reply"
+msgstr ""
+
+msgid "Retry reply"
+msgstr ""
+
+msgid "Context unknown"
+msgstr ""
+
+msgid "Context capacity unknown"
+msgstr ""
+
+msgid "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"
+msgstr ""
+
+msgid "From"
+msgstr "Desde"
+
+msgid "To"
+msgstr "Hasta"
+
+msgid "Existing provider connection"
+msgstr "Conexión existente con proveedor"
+
+msgid "Model ID"
+msgstr "ID del modelo"
+
+msgid "Model name"
+msgstr "Nombre del modelo"
+
+msgid "Account: %(username)s"
+msgstr "Cuenta: %(username)s"
+
+msgid "Edit %(username)s"
+msgstr "Editar %(username)s"
+
+msgid "Set a new password for %(username)s. Password values are never shown after submission, and existing sessions will be signed out."
+msgstr "Establece una contraseña nueva para %(username)s. Los valores de las contraseñas nunca se muestran después del envío y se cerrarán las sesiones existentes."
+
+msgid "Account deletion pending"
+msgstr "Eliminación de cuenta pendiente"
+
+msgid "%(username)s is inactive. Its data remains in place until every active worker confirms that it stopped."
+msgstr "%(username)s está inactiva. Sus datos permanecen hasta que cada trabajador activo confirme que se detuvo."
+
+msgid "Change your password"
+msgstr "Cambiar tu contraseña"
+
+msgid "This temporary password must be replaced before you can continue."
+msgstr "Esta contraseña temporal debe reemplazarse antes de que puedas continuar."
+
+msgid "Change password"
+msgstr "Cambiar contraseña"
+
+msgid "Sign out"
+msgstr "Cerrar sesión"

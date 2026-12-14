@@ -1,5 +1,6 @@
 {% extends 'ui/base.html' %}
-{% block title %}Account: {{ account.username }}{% endblock %}
+{% load i18n %}
+{% block title %}{% blocktranslate with username=account.username %}Account: {{ username }}{% endblocktranslate %}{% endblock %}
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url=context_back_url breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading">

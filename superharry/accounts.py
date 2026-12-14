@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
+from django.utils.translation import gettext
 
 from .models import AccountAudit, UserProfile
 
@@ -91,6 +92,10 @@ class RegularAccountCreateForm(forms.ModelForm):
     def __init__(self, *args, allow_admin_role=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.allow_admin_role = allow_admin_role
+        self.fields["password"].label = gettext("Initial password")
+        self.fields["must_change_password"].label = gettext("Require a password change at first sign-in")
+        if allow_admin_role:
+            self.fields["administrators_group"].label = gettext("Make this account an administrator")
         if not allow_admin_role:
             self.fields.pop("administrators_group")
 
@@ -125,6 +130,8 @@ class RegularAccountEditForm(forms.ModelForm):
     def __init__(self, *args, allow_admin_role=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.allow_admin_role = allow_admin_role
+        if "administrators_group" in self.fields:
+            self.fields["administrators_group"].label = gettext("Member of Administrators group")
         if allow_admin_role:
             self.fields["administrators_group"].initial = self.instance.groups.filter(
                 name=ADMIN_GROUP
@@ -166,6 +173,10 @@ class AccountPasswordResetForm(SetPasswordForm):
         required=False,
         initial=True,
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["must_change_password"].label = gettext("Require a password change at next sign-in")
 
 
 def _audit(actor, target, action):
