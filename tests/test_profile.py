@@ -65,6 +65,10 @@ class ProfileTests(TestCase):
         ):
             response = self.client.get("/settings/")
         self.assertContains(response, "Guardar disponibilidad")
+
+        response = self.client.post("/settings/", {"action": "avatar", "avatar": self.image()})
+        self.assertContains(response, "Imagen de perfil actual")
+        self.assertContains(response, "Quitar imagen")
     def test_interface_language_defaults_persists_and_is_scoped_to_signed_in_user(self):
         self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
         response = self.client.get("/")
