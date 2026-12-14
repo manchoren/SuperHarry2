@@ -1,37 +1,38 @@
 {% extends 'ui/base.html' %}
-{% block title %}Chat inputs{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Chat inputs" %}{% endblock %}
 {% block ui_content %}
 {% include 'includes/contextual_navigation.html' with back_url='/' breadcrumbs=context_breadcrumbs %}
 <header class="sh-heading">
   <div>
-    <h1>Chat inputs</h1>
-    <p class="sh-muted">The model receives input names and IDs in chat. Input contents are sent only when selected for scheduled work.</p>
+    <h1>{% translate "Chat inputs" %}</h1>
+    <p class="sh-muted">{% translate "The model receives input names and IDs in chat. Input contents are sent only when selected for scheduled work." %}</p>
   </div>
 </header>
 {% include 'includes/folder_tabs.html' with active_folder_tab='inputs' %}
 {% if error %}<p class="sh-notice sh-notice-error" role="alert">{{ error }}</p>{% endif %}
 <form class="sh-card sh-stack input-upload-form" method="post" enctype="multipart/form-data" data-warn-unsaved>
   {% csrf_token %}
-  <label class="sh-field">Text, CSV, PNG or JPEG file <input type="file" name="file" required></label>
-  <div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">Upload</button></div>
+  <label class="sh-field">{% translate "Text, CSV, PNG or JPEG file" %} <input type="file" name="file" required></label>
+  <div class="sh-actions"><button class="sh-button sh-button-primary" type="submit">{% translate "Upload" %}</button></div>
 </form>
-<div class="sh-table-region" role="region" aria-label="Chat inputs" tabindex="0">
+<div class="sh-table-region" role="region" aria-label="{% translate 'Chat inputs' %}" tabindex="0">
   <table class="sh-table sh-table-actions sh-compact-records">
-    <caption class="sh-sr-only">Uploaded chat inputs</caption>
-    <thead><tr><th scope="col">Input</th><th scope="col">Conversation</th><th scope="col">Uploaded</th><th scope="col">Actions</th></tr></thead>
+    <caption class="sh-sr-only">{% translate "Uploaded chat inputs" %}</caption>
+    <thead><tr><th scope="col">{% translate "Input" %}</th><th scope="col">{% translate "Conversation" %}</th><th scope="col">{% translate "Uploaded" %}</th><th scope="col">{% translate "Actions" %}</th></tr></thead>
     <tbody>
       {% for item in inputs %}
         <tr class="sh-compact-record">
-          <th class="sh-compact-record" scope="row" data-label="Input"><a href="{% url 'input-detail' item.pk %}?origin=inputs">Input #{{ item.pk }}: {{ item.name|truncatechars:72 }}</a></th>
-          <td class="sh-compact-record" data-label="Conversation">{% if item.message_id and item.message.conversation_id %}<a href="{% url 'chat-history' item.message.conversation_id %}">{{ item.message.conversation.title }}</a>{% else %}Not attached to a conversation{% endif %}</td>
-          <td class="sh-compact-record" data-label="Uploaded">{% if item.created_at %}<time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at }}</time>{% else %}Date unavailable{% endif %}</td>
+          <th class="sh-compact-record" scope="row" data-label="{% translate 'Input' %}"><a href="{% url 'input-detail' item.pk %}?origin=inputs">{% blocktranslate with pk=item.pk name=item.name|truncatechars:72 %}Input #{{ pk }}: {{ name }}{% endblocktranslate %}</a></th>
+          <td class="sh-compact-record" data-label="{% translate 'Conversation' %}">{% if item.message_id and item.message.conversation_id %}<a href="{% url 'chat-history' item.message.conversation_id %}">{{ item.message.conversation.title }}</a>{% else %}{% translate "Not attached to a conversation" %}{% endif %}</td>
+          <td class="sh-compact-record" data-label="{% translate 'Uploaded' %}">{% if item.created_at %}<time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at }}</time>{% else %}{% translate "Date unavailable" %}{% endif %}</td>
           <td class="sh-compact-record" data-label="Actions"><div class="sh-actions">
-            <a class="sh-button sh-button-quiet" href="{% url 'input-download' item.pk %}">Download</a>
-            <form method="post" action="{% url 'input-delete' item.pk %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">Delete</button></form>
+            <a class="sh-button sh-button-quiet" href="{% url 'input-download' item.pk %}">{% translate "Download" %}</a>
+            <form method="post" action="{% url 'input-delete' item.pk %}">{% csrf_token %}<button class="sh-button sh-button-danger" type="submit">{% translate "Delete" %}</button></form>
           </div></td>
         </tr>
       {% empty %}
-        <tr class="sh-compact-empty-row"><td colspan="4"><div class="sh-empty"><strong>No chat inputs yet.</strong><p>Upload a text, CSV, PNG or JPEG file to get started.</p></div></td></tr>
+        <tr class="sh-compact-empty-row"><td colspan="4"><div class="sh-empty"><strong>{% translate "No chat inputs yet." %}</strong><p>{% translate "Upload a text, CSV, PNG or JPEG file to get started." %}</p></div></td></tr>
       {% endfor %}
     </tbody>
   </table>

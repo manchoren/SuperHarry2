@@ -277,140 +277,340 @@ msgstr "Revisar la eliminación de todas las versiones en"
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
-msgid "Only you can inspect and manage your saved memories."
+msgid "Summaries are visible only to the account that uploaded each file."
 msgstr ""
 
-msgid "Add a memory"
+msgid "No previous CSV results"
 msgstr ""
 
-msgid "Add memory"
+msgid "Completed summaries for your files will appear here."
 msgstr ""
 
-msgid "Memory"
+msgid "Inputs"
 msgstr ""
 
-msgid "View memory"
+msgid "Chat inputs"
 msgstr ""
 
-msgid "Memory details"
+msgid "Text, CSV, PNG or JPEG file"
 msgstr ""
 
-msgid "Saved memory"
+msgid "Upload"
 msgstr ""
 
-msgid "Private to your account."
+msgid "Uploaded chat inputs"
 msgstr ""
 
-msgid "Only your account can access this saved memory."
+msgid "Input"
 msgstr ""
 
-msgid "Content"
+msgid "No chat inputs yet."
 msgstr ""
 
-msgid "Save memory"
+msgid "Upload a text, CSV, PNG or JPEG file to get started."
 msgstr ""
 
-msgid "Edit memory"
+msgid ""
+"The model receives input names and IDs in chat. Input contents are sent only"
+" when selected for scheduled work."
 msgstr ""
 
-msgid "Delete memory?"
+msgid ""
+"Choose a UTF-8 text or CSV file (up to 256 KiB), or a PNG or JPEG image (up "
+"to 2 MiB)."
 msgstr ""
 
-msgid "Delete memory"
+msgid "Not attached to a conversation"
 msgstr ""
 
-msgid "This permanently removes the memory from your account."
+msgid "Name"
 msgstr ""
 
-msgid "Review upcoming work and its latest result."
+msgid "File history"
 msgstr ""
 
-msgid "Your scheduled tasks"
+msgid "User"
 msgstr ""
 
-msgid "Task"
+msgid "All users"
 msgstr ""
 
-msgid "Scheduled task #%(schedule_id)s"
+msgid "Show files"
 msgstr ""
 
-msgid "View details"
+msgid "Uploaded and generated files"
 msgstr ""
 
-msgid "View details for scheduled task #%(schedule_id)s"
+msgid "Type"
 msgstr ""
 
-msgid "Task details"
-msgstr ""
-
-msgid "Prompt"
-msgstr ""
-
-msgid "Next execution"
-msgstr ""
-
-msgid "None scheduled"
-msgstr ""
-
-msgid "Repetition"
-msgstr ""
-
-msgid "Once"
-msgstr ""
-
-msgid "Latest result"
-msgstr ""
-
-msgid "Latest execution"
-msgstr ""
-
-msgid "Submitted or finished"
-msgstr ""
-
-msgid "Needs user input"
-msgstr ""
-
-msgid "Preferred model"
-msgstr ""
-
-msgid "Conversation inputs"
-msgstr ""
-
-msgid "Edit"
-msgstr ""
-
-msgid "Delete"
+msgid "Owner"
 msgstr ""
 
 msgid "Conversation"
 msgstr ""
 
-msgid "Back"
+msgid "Date"
 msgstr ""
 
-msgid "Breadcrumb"
+msgid "Uploaded"
 msgstr ""
 
-msgid "missed"
+msgid "Uploaded input"
 msgstr ""
 
-msgid "Execution details"
+msgid "File ID"
 msgstr ""
 
-msgid "Pending user request"
-msgstr ""
-
-msgid "Created by"
+msgid "Media type"
 msgstr ""
 
 msgid "Details"
 msgstr ""
 
-msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
+msgid "Period-based deletion"
 msgstr ""
 
-#~ msgid "No se ejecutó a tiempo"
-#~ msgstr ""
+msgid "Delete files from"
+msgstr ""
+
+msgid "Last hour"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last 30 days"
+msgstr ""
+
+msgid "All time"
+msgstr ""
+
+msgid "Review deletion"
+msgstr ""
+
+msgid "Select a user before deleting by period."
+msgstr ""
+
+msgid ""
+"Deleting a generated file also deletes every file in its version group."
+msgstr ""
+
+msgid ""
+"Some older files have no recorded date and are included only when deleting "
+"all time."
+msgstr ""
+
+msgid "File history controls"
+msgstr ""
+
+msgid "Filter and audit"
+msgstr ""
+
+msgid "Filter files by user"
+msgstr ""
+
+msgid "File list"
+msgstr ""
+
+msgid "File actions"
+msgstr ""
+
+msgid "Delete action"
+msgstr ""
+
+msgid "File history pages"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Administrative access audit"
+msgstr ""
+
+msgid "File access audit"
+msgstr ""
+
+msgid "Administrative file access audit"
+msgstr ""
+
+msgid "Administrative file access records"
+msgstr ""
+
+msgid "Access records for administrative file actions."
+msgstr ""
+
+msgid "Back to file history"
+msgstr ""
+
+msgid "Audit pages"
+msgstr ""
+
+msgid "No recorded access."
+msgstr ""
+
+msgid "View summary"
+msgstr ""
+
+msgid "Result"
+msgstr ""
+
+msgid "CSV summary"
+msgstr ""
+
+msgid "Summary complete. Data rows: %(rows)s"
+msgstr ""
+
+msgid "Columns"
+msgstr ""
+
+msgid "Summary result"
+msgstr ""
+
+msgid "Summary columns"
+msgstr ""
+
+msgid "Column"
+msgstr ""
+
+msgid "Empty cells"
+msgstr ""
+
+msgid "Download summary"
+msgstr ""
+
+msgid "The summary timed out."
+msgstr ""
+
+msgid "The CSV could not be summarized."
+msgstr ""
+
+msgid "An approved summary is queued or running."
+msgstr ""
+
+msgid "Refresh status"
+msgstr ""
+
+msgid "The CSV runner is unavailable."
+msgstr ""
+
+msgid "Back to previous CSV results"
+msgstr ""
+
+msgid "Conversation attachments"
+msgstr ""
+
+msgid "Preview of %(name)s"
+msgstr ""
+
+msgid "Video %(name)s"
+msgstr ""
+
+msgid "PDF page preview"
+msgstr ""
+
+msgid "Previous page"
+msgstr ""
+
+msgid "Next page"
+msgstr ""
+
+msgid "Download file"
+msgstr ""
+
+msgid "Generated file"
+msgstr ""
+
+msgid "Generated"
+msgstr ""
+
+msgid "Version group"
+msgstr ""
+
+msgid "Standalone file"
+msgstr ""
+
+msgid "Review the files in the selected period before confirming deletion."
+msgstr ""
+
+msgid "Review guidance"
+msgstr ""
+
+msgid "Confirm deletion"
+msgstr ""
+
+msgid "Delete files?"
+msgstr ""
+
+msgid "No files found."
+msgstr ""
+
+msgid "Open conversation"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Actor"
+msgstr ""
+
+msgid "Action"
+msgstr ""
+
+msgid "Deleted user"
+msgstr ""
+
+msgid "Removed file"
+msgstr ""
+
+msgid "No files match this deletion review."
+msgstr ""
+
+msgid "The file list changed. Review the deletion again."
+msgstr ""
+
+msgid "This deletion confirmation is invalid or expired."
+msgstr ""
+
+msgid "Choose a valid period."
+msgstr ""
+
+msgid ""
+"Uploaded and generated files remain available until you delete them or their"
+" conversation."
+msgstr ""
+
+msgid "Folder sections"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Conversation actions"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Page %(current)s of %(total)s"
+msgstr ""
+
+msgid "Files in"
+msgstr ""
+
+msgid "Generated files in"
+msgstr ""
+
+msgid ""
+"Owner: %(username)s. Related generated versions are included. Earlier "
+"message links will show that deleted files are unavailable."
+msgstr ""
 
 #~ msgid "What can we work on?"
 #~ msgstr "¿En qué podemos trabajar?"

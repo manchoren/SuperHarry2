@@ -1,3 +1,4 @@
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: SuperHarry2\n"
@@ -51,7 +52,7 @@ msgid "Accounts"
 msgstr "Cuentas"
 
 msgid "Find accounts you can manage. Passwords are never shown after they are set."
-msgstr "Encuentra cuentas que puedes administrar. Las contraseñas nunca se muestran después de configurarse."
+msgstr "Encuentra cuentas que puedes administrar. Las contraseñas no se muestran después de establecerlas."
 
 msgid "Main navigation"
 msgstr "Navegación principal"
@@ -81,7 +82,7 @@ msgid "Chat audit"
 msgstr "Auditoría del chat"
 
 msgid "Previous CSV results"
-msgstr "Resultados CSV anteriores"
+msgstr "Resultados anteriores de CSV"
 
 msgid "Appearance"
 msgstr "Apariencia"
@@ -344,203 +345,326 @@ msgstr "Revisar la eliminación de todas las versiones en"
 msgid "No generated files yet."
 msgstr "Aún no hay archivos generados."
 
-msgid "Only you can inspect and manage your saved memories."
-msgstr "Solo tú puedes consultar y administrar tus memorias guardadas."
+msgid "Summaries are visible only to the account that uploaded each file."
+msgstr "Solo la cuenta que subió cada archivo puede ver sus resúmenes."
 
-msgid "Add a memory"
-msgstr "Agregar memoria"
+msgid "No previous CSV results"
+msgstr "Sin resultados anteriores de CSV"
 
-msgid "Add memory"
-msgstr "Agregar memoria"
+msgid "Completed summaries for your files will appear here."
+msgstr "Aquí aparecerán los resúmenes completados de tus archivos."
 
-msgid "Memory"
-msgstr "Memoria"
+msgid "Inputs"
+msgstr "Entradas"
 
-msgid "View memory"
-msgstr "Ver memoria"
+msgid "Chat inputs"
+msgstr "Archivos de entrada del chat"
 
-msgid "Memory details"
-msgstr "Detalles de la memoria"
+msgid "Text, CSV, PNG or JPEG file"
+msgstr "Archivo de texto, CSV, PNG o JPEG"
 
-msgid "Saved memory"
-msgstr "Memoria guardada"
+msgid "Upload"
+msgstr "Subir archivo"
 
-msgid "Private to your account."
-msgstr "Solo tu cuenta puede acceder."
+msgid "Uploaded chat inputs"
+msgstr "Archivos de entrada subidos al chat"
 
-msgid "Only your account can access this saved memory."
-msgstr "Solo tu cuenta puede acceder a esta memoria guardada."
+msgid "Input"
+msgstr "Archivo de entrada"
 
-msgid "Content"
-msgstr "Contenido"
+msgid "No chat inputs yet."
+msgstr "Aún no hay archivos de entrada en el chat."
 
-msgid "Save memory"
-msgstr "Guardar memoria"
+msgid "Upload a text, CSV, PNG or JPEG file to get started."
+msgstr "Sube un archivo de texto, CSV, PNG o JPEG para comenzar."
 
-msgid "Edit memory"
-msgstr "Editar memoria"
+msgid "The model receives input names and IDs in chat. Input contents are sent only when selected for scheduled work."
+msgstr "El modelo recibe los nombres y los ID de las entradas en el chat. El contenido de las entradas solo se envía cuando se selecciona para trabajo programado."
 
-msgid "Delete memory?"
-msgstr "¿Eliminar la memoria?"
+msgid "Choose a UTF-8 text or CSV file (up to 256 KiB), or a PNG or JPEG image (up to 2 MiB)."
+msgstr "Elige un archivo de texto o CSV en UTF-8 (hasta 256 KiB), o una imagen PNG o JPEG (hasta 2 MiB)."
 
-msgid "Delete memory"
-msgstr "Eliminar memoria"
+msgid "Not attached to a conversation"
+msgstr "No adjunto a una conversación"
 
-msgid "This permanently removes the memory from your account."
-msgstr "Esto elimina la memoria de tu cuenta de forma permanente."
+msgid "Name"
+msgstr "Nombre"
 
-msgid "No saved memories yet"
-msgstr "Aún no hay memorias guardadas"
+msgid "File history"
+msgstr "Historial de archivos"
 
-msgid "Add a memory when you are ready. You choose whether a conversation can use it."
-msgstr "Agrega una memoria cuando estés listo. Tú decides si una conversación puede usarla."
+msgid "User"
+msgstr "Usuario"
 
-msgid "Review upcoming work and its latest result."
-msgstr "Consulta las próximas tareas y su último resultado."
+msgid "All users"
+msgstr "Todos los usuarios"
 
-msgid "Your scheduled tasks"
-msgstr "Tus tareas programadas"
+msgid "Show files"
+msgstr "Mostrar archivos"
 
-msgid "Task"
-msgstr "Tarea"
+msgid "Uploaded and generated files"
+msgstr "Archivos subidos y generados"
 
-msgid "Scheduled task #%(schedule_id)s"
-msgstr "Tarea programada n.º %(schedule_id)s"
+msgid "Type"
+msgstr "Tipo"
 
-msgid "View details"
-msgstr "Ver detalles"
-
-msgid "View details for scheduled task #%(schedule_id)s"
-msgstr "Ver detalles de la tarea programada n.º %(schedule_id)s"
-
-msgid "Task details"
-msgstr "Detalles de la tarea"
-
-msgid "Prompt"
-msgstr "Instrucción"
-
-msgid "Next execution"
-msgstr "Próxima ejecución"
-
-msgid "None scheduled"
-msgstr "Sin próxima ejecución"
-
-msgid "Repetition"
-msgstr "Repetición"
-
-msgid "Once"
-msgstr "Una vez"
-
-msgid "Daily"
-msgstr "Diariamente"
-
-msgid "Weekly"
-msgstr "Semanalmente"
-
-msgid "at"
-msgstr "a las"
-
-msgid "weekday"
-msgstr "día de la semana"
-
-msgid "Latest result"
-msgstr "Último resultado"
-
-msgid "Latest execution"
-msgstr "Última ejecución"
-
-msgid "missed"
-msgstr "No se ejecutó a tiempo"
-
-msgid "Needs user input"
-msgstr "Requiere intervención del usuario"
-
-msgid "No result yet"
-msgstr "Aún no hay resultado"
-
-msgid "Failed"
-msgstr "Falló"
-
-msgid "Cancelled"
-msgstr "Cancelado"
-
-msgid "Running"
-msgstr "En ejecución"
-
-msgid "Queued"
-msgstr "En cola"
-
-msgid "Skipped"
-msgstr "Omitido"
-
-msgid "Interrupted"
-msgstr "Interrumpido"
-
-msgid "Timed out"
-msgstr "Caducó"
-
-msgid "Submitted or finished"
-msgstr "Enviada o finalizada"
-
-msgid "Scheduled"
-msgstr "Programada"
-
-msgid "Canceled"
-msgstr "Cancelada"
-
-msgid "Preferred model"
-msgstr "Modelo preferido"
-
-msgid "Conversation inputs"
-msgstr "Archivos de entrada de la conversación"
-
-msgid "Use active model"
-msgstr "Usar el modelo activo"
-
-msgid "unavailable"
-msgstr "no disponible"
-
-msgid "Save model"
-msgstr "Guardar modelo"
-
-msgid "Cancel schedule"
-msgstr "Cancelar tarea programada"
-
-msgid "Edit"
-msgstr "Editar"
-
-msgid "Delete"
-msgstr "Eliminar"
+msgid "Owner"
+msgstr "Propietario"
 
 msgid "Conversation"
 msgstr "Conversación"
 
-msgid "Back"
-msgstr "Volver"
+msgid "Date"
+msgstr "Fecha"
 
-msgid "Breadcrumb"
-msgstr "Migas de pan"
+msgid "Uploaded"
+msgstr "Subido"
 
-msgid "Manage this task"
-msgstr "Administrar esta tarea"
+msgid "Uploaded input"
+msgstr "Archivo de entrada subido"
 
-msgid "Execution details"
-msgstr "Detalles de la ejecución"
+msgid "File ID"
+msgstr "ID del archivo"
 
-msgid "Pending user request"
-msgstr "Solicitud pendiente del usuario"
-
-msgid "Created by"
-msgstr "Creada por"
+msgid "Media type"
+msgstr "Tipo de medio"
 
 msgid "Details"
 msgstr "Detalles"
 
-msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
-msgstr "Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º %(run_id)s)"
+msgid "Period-based deletion"
+msgstr "Eliminación por período"
 
-msgid "No scheduled tasks"
-msgstr "No hay tareas programadas"
+msgid "Delete files from"
+msgstr "Eliminar archivos de"
 
-msgid "When a conversation has scheduled work, its next run and latest result will appear here."
-msgstr "Cuando una conversación tenga trabajo programado, su próxima ejecución y último resultado aparecerán aquí."
+msgid "Last hour"
+msgstr "Última hora"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Last 7 days"
+msgstr "Últimos 7 días"
+
+msgid "Last 30 days"
+msgstr "Últimos 30 días"
+
+msgid "All time"
+msgstr "Todo el historial"
+
+msgid "Review deletion"
+msgstr "Revisar eliminación"
+
+msgid "Select a user before deleting by period."
+msgstr "Selecciona un usuario antes de eliminar por período."
+
+msgid "Deleting a generated file also deletes every file in its version group."
+msgstr "Eliminar un archivo generado también elimina todos los archivos de su grupo de versiones."
+
+msgid "Some older files have no recorded date and are included only when deleting all time."
+msgstr "Algunos archivos antiguos no tienen fecha registrada y solo se incluyen al eliminar todo el historial."
+
+msgid "File history controls"
+msgstr "Controles del historial de archivos"
+
+msgid "Filter and audit"
+msgstr "Filtros y auditoría"
+
+msgid "Filter files by user"
+msgstr "Filtrar archivos por usuario"
+
+msgid "File list"
+msgstr "Lista de archivos"
+
+msgid "File actions"
+msgstr "Acciones del archivo"
+
+msgid "Delete action"
+msgstr "Acción de eliminación"
+
+msgid "File history pages"
+msgstr "Páginas del historial de archivos"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Administrative access audit"
+msgstr "Auditoría de acceso administrativo"
+
+msgid "File access audit"
+msgstr "Auditoría de acceso a archivos"
+
+msgid "Administrative file access audit"
+msgstr "Auditoría de acceso administrativo a archivos"
+
+msgid "Administrative file access records"
+msgstr "Registros de acceso administrativo a archivos"
+
+msgid "Access records for administrative file actions."
+msgstr "Registros de operaciones administrativas sobre archivos."
+
+msgid "Back to file history"
+msgstr "Volver al historial de archivos"
+
+msgid "Audit pages"
+msgstr "Páginas de auditoría"
+
+msgid "No recorded access."
+msgstr "No hay operaciones registradas."
+
+msgid "View summary"
+msgstr "Ver resumen"
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "CSV summary"
+msgstr "Resumen CSV"
+
+msgid "Summary complete. Data rows: %(rows)s"
+msgstr "Resumen completo. Filas de datos: %(rows)s"
+
+msgid "Columns"
+msgstr "Columnas"
+
+msgid "Summary result"
+msgstr "Resultado del resumen"
+
+msgid "Summary columns"
+msgstr "Columnas del resumen"
+
+msgid "Column"
+msgstr "Columna"
+
+msgid "Empty cells"
+msgstr "Celdas vacías"
+
+msgid "Download summary"
+msgstr "Descargar resumen"
+
+msgid "The summary timed out."
+msgstr "El resumen agotó el tiempo de espera."
+
+msgid "The CSV could not be summarized."
+msgstr "No se pudo resumir el CSV."
+
+msgid "An approved summary is queued or running."
+msgstr "Hay un resumen aprobado en cola o en ejecución."
+
+msgid "Refresh status"
+msgstr "Actualizar estado"
+
+msgid "The CSV runner is unavailable."
+msgstr "El procesador de CSV no está disponible."
+
+msgid "Back to previous CSV results"
+msgstr "Volver a los resultados anteriores de CSV"
+
+msgid "Conversation attachments"
+msgstr "Archivos adjuntos del chat"
+
+msgid "Preview of %(name)s"
+msgstr "Vista previa de %(name)s"
+
+msgid "Video %(name)s"
+msgstr "Video de %(name)s"
+
+msgid "PDF page preview"
+msgstr "Vista previa de página PDF"
+
+msgid "Previous page"
+msgstr "Página anterior"
+
+msgid "Next page"
+msgstr "Página siguiente"
+
+msgid "Download file"
+msgstr "Descargar archivo"
+
+msgid "Generated file"
+msgstr "Archivo generado"
+
+msgid "Generated"
+msgstr "Generado"
+
+msgid "Version group"
+msgstr "Grupo de versiones"
+
+msgid "Standalone file"
+msgstr "Archivo independiente"
+
+msgid "Review the files in the selected period before confirming deletion."
+msgstr "Revisa los archivos del período seleccionado antes de confirmar la eliminación."
+
+msgid "Review guidance"
+msgstr "Revisa las opciones antes de confirmar la eliminación."
+
+msgid "Confirm deletion"
+msgstr "Confirmar eliminación"
+
+msgid "Delete files?"
+msgstr "¿Eliminar archivos?"
+
+msgid "No files found."
+msgstr "No se encontraron archivos."
+
+msgid "Open conversation"
+msgstr "Abrir conversación"
+
+msgid "Time"
+msgstr "Hora"
+
+msgid "Actor"
+msgstr "Actor"
+
+msgid "Action"
+msgstr "Acción"
+
+msgid "Deleted user"
+msgstr "Usuario eliminado"
+
+msgid "Removed file"
+msgstr "Archivo eliminado"
+
+msgid "No files match this deletion review."
+msgstr "Ningún archivo coincide con esta revisión de eliminación."
+
+msgid "The file list changed. Review the deletion again."
+msgstr "La lista de archivos cambió. Revisa la eliminación nuevamente."
+
+msgid "This deletion confirmation is invalid or expired."
+msgstr "Esta confirmación de eliminación no es válida o expiró."
+
+msgid "Choose a valid period."
+msgstr "Elige un período válido."
+
+msgid "Uploaded and generated files remain available until you delete them or their conversation."
+msgstr "Los archivos subidos y generados permanecen disponibles hasta que los elimines o elimines su conversación."
+
+msgid "Folder sections"
+msgstr "Secciones de carpetas"
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Conversation actions"
+msgstr "Acciones de la conversación"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Page %(current)s of %(total)s"
+msgstr "Página %(current)s de %(total)s"
+
+msgid "Files in"
+msgstr "Archivos en"
+
+msgid "Generated files in"
+msgstr "Archivos generados en"
+
+msgid "Owner: %(username)s. Related generated versions are included. Earlier message links will show that deleted files are unavailable."
+msgstr "Propietario: %(username)s. Se incluyen las versiones generadas relacionadas. Los enlaces anteriores mostrarán que los archivos eliminados no están disponibles."
