@@ -14,6 +14,7 @@
     {% if has_previous_csv_results %}<a class="rail-button" href="{% url 'csv-upload' %}" aria-label="Previous CSV results" title="Previous CSV results"{% if request.resolver_match.url_name|slice:":3" == 'csv' %} aria-current="page"{% endif %}><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-file"></use></svg></a>{% endif %}
   </nav>
   <div class="sidebar-footer">
+    {% include 'includes/interface_language.html' %}
     <a class="rail-button" href="{% url 'account-settings' %}" aria-label="Settings" title="Settings"{% if request.resolver_match.url_name == 'account-settings' or request.resolver_match.url_name == 'account-avatar' %} aria-current="page"{% endif %}><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-settings"></use></svg></a>
     <details class="appearance-popover"><summary class="rail-button" aria-label="Appearance" title="Appearance"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-contrast"></use></svg></summary><div class="appearance-panel">{% include 'includes/theme.html' %}</div></details>
     <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="rail-button" type="submit" aria-label="Sign out" title="Sign out"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-logout"></use></svg></button></form>

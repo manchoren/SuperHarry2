@@ -1,0 +1,30 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: SuperHarry2\n"
+"Language: es-419\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "English"
+msgstr "English"
+
+msgid "Español (Latinoamérica)"
+msgstr "Español (Latinoamérica)"
+
+msgid "Interface language"
+msgstr "Idioma de la interfaz"
+
+msgid "Interface language: %(interface_language_label)s"
+msgstr "Idioma de la interfaz: %(interface_language_label)s"
+
+msgid "Sign in"
+msgstr "Iniciar sesión"
+
+msgid "Use your SuperHarry account to continue."
+msgstr "Usa tu cuenta de SuperHarry para continuar."
+
+msgid "Please enter a correct username and password."
+msgstr "Por favor, ingresa un nombre de usuario y contraseña correctos."
+
+msgid "Unsupported interface language."
+msgstr "Idioma de interfaz no compatible."

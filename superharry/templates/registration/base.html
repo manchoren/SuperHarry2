@@ -1,6 +1,6 @@
 {% load static %}
 <!doctype html>
-<html lang="en">
+<html lang="{{ interface_language }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="{% static 'superharry/components.css' %}">
   <link rel="stylesheet" href="{% static 'superharry/auth.css' %}">
   <script src="{% static 'superharry/theme.js' %}"></script>
+  <script src="{% url 'javascript-catalog' %}"></script>
+  <script src="{% static 'superharry/interface-language.js' %}" defer></script>
 </head>
 <body class="sh auth-page">
   <main class="auth-main">{% block content %}{% endblock %}</main>

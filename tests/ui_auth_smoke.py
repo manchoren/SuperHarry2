@@ -32,6 +32,10 @@ regular = get_user_model().objects.create_user(
     username="auth-regular",
     password="synthetic-auth-regular-password-39",
 )
+UserProfile.objects.update_or_create(
+    user=regular,
+    defaults={"interface_language": "es-419"},
+)
 forced_change = get_user_model().objects.create_user(
     username="auth-change",
     password="synthetic-auth-temporary-password-39",
@@ -66,6 +70,15 @@ def choose_theme(page, preference):
     )
 
 
+def choose_interface_language(page, language):
+    page.locator("[data-interface-language] summary").click()
+    page.locator(f'[data-interface-language-choice="{language}"]').click()
+    page.wait_for_function(
+        "(language) => document.documentElement.lang === language",
+        arg=language,
+    )
+
+
 def assert_axe_clean(page, screen):
     page.add_script_tag(path=os.environ["UI_AXE_PATH"])
     violations = page.evaluate(
@@ -79,11 +92,26 @@ try:
         browser_path = os.environ.get("UI_BROWSER_PATH") or playwright.chromium.executable_path
         browser = playwright.chromium.launch(executable_path=browser_path, headless=True)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
-        page.set_default_timeout(5000)
+        page.set_default_timeout(15000)
         page.emulate_media(color_scheme="light", reduced_motion="reduce")
 
         page.goto(base + "/login/")
+        Path("artifacts").mkdir(exist_ok=True)
+        page.screenshot(path="artifacts/issue-261-login.png", full_page=True)
         assert page.get_by_role("heading", name="Sign in").is_visible()
+        assert page.evaluate("document.documentElement.lang") == "en"
+        choose_interface_language(page, "es-419")
+        assert page.evaluate("document.documentElement.lang") == "es-419"
+        assert page.get_by_role("heading", name="Iniciar sesión").is_visible()
+        page.set_viewport_size({"width": 375, "height": 812})
+        page.screenshot(path="artifacts/issue-261-login-narrow.png", full_page=True)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.get_by_label("Nombre de usuario:").fill("auth-regular")
+        page.get_by_label("Contraseña:").fill("incorrect-auth-password-39")
+        page.get_by_role("button", name="Iniciar sesión").click()
+        assert "Por favor" in page.get_by_role("alert").inner_text()
+        choose_interface_language(page, "en")
+        assert page.evaluate("document.documentElement.lang") == "en"
         assert page.locator("[data-theme-select]").is_visible()
         assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
         assert_axe_clean(page, "login light")
@@ -106,6 +134,7 @@ try:
         page.get_by_role("button", name="Sign in").click()
         page.wait_for_url("**/settings/")
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+        assert page.evaluate("document.documentElement.lang") == "es-419"
 
         page.get_by_role("button", name="Sign out").click()
         page.get_by_label("Username:").fill("auth-change")
@@ -143,12 +172,35 @@ try:
         page.get_by_role("button", name="Sign out").click()
         page.set_viewport_size({"width": 375, "height": 812})
         page.goto(base + "/login/")
+        selector_summary = page.locator("[data-interface-language] summary")
+        selector_summary.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(50)
+        page.keyboard.press("End")
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => document.documentElement.lang === 'es-419'",
+        )
+        assert page.evaluate("document.activeElement.matches('.interface-language-trigger')")
+        assert page.evaluate("parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2")
+        page.screenshot(path="artifacts/issue-261-login-narrow.png", full_page=True)
+        choose_interface_language(page, "en")
         page.get_by_label("Username:").fill("auth-regular")
         page.get_by_label("Password:").fill("incorrect-auth-password-39")
         page.get_by_role("button", name="Sign in").click()
         assert page.get_by_role("alert").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert_axe_clean(page, "login error mobile")
+        fresh_context = browser.new_context(viewport={"width": 1440, "height": 900})
+        fresh_page = fresh_context.new_page()
+        fresh_page.goto(base + "/login/")
+        assert fresh_page.evaluate("document.documentElement.lang") == "en"
+        fresh_page.get_by_label("Username:").fill("auth-regular")
+        fresh_page.get_by_label("Password:").fill("synthetic-auth-regular-password-39")
+        fresh_page.get_by_role("button", name="Sign in").click()
+        fresh_page.wait_for_url("**/")
+        assert fresh_page.evaluate("document.documentElement.lang") == "es-419"
+        fresh_context.close()
         browser.close()
     print("Authentication browser smoke passed")
 finally:

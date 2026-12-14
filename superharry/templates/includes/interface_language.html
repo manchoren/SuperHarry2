@@ -1,0 +1,14 @@
+{% load i18n static %}
+<details class="interface-language" data-interface-language>
+  <summary class="interface-language-trigger" aria-label="{% blocktrans %}Interface language: {{ interface_language_label }}{% endblocktrans %}" aria-haspopup="menu">
+    <span aria-hidden="true">{% if interface_language == "es-419" %}🇪🇸{% else %}🇺🇸{% endif %}</span>
+  </summary>
+  <div class="interface-language-panel" role="menu" aria-label="{% translate 'Interface language' %}">
+    <button type="button" role="menuitemradio" aria-checked="{% if interface_language == 'en' %}true{% else %}false{% endif %}" data-interface-language-choice="en">
+      <span aria-hidden="true">🇺🇸</span><span>{% translate 'English' %}</span>
+    </button>
+    <button type="button" role="menuitemradio" aria-checked="{% if interface_language == 'es-419' %}true{% else %}false{% endif %}" data-interface-language-choice="es-419">
+      <span aria-hidden="true">🇪🇸</span><span>{% translate 'Español (Latinoamérica)' %}</span>
+    </button>
+  </div>
+</details>

@@ -11,9 +11,11 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from PIL import Image, ImageOps, UnidentifiedImageError
+from django.utils.translation import gettext
 
 from .gateway import GatewayFailure, available_route_catalog
 from .models import ChatLimits, ModelFavorite, ModelVisibility, UserProfile
+from .languages import SUPPORTED_INTERFACE_LANGUAGES
 
 
 class ProfileForm(forms.ModelForm):
@@ -25,6 +27,13 @@ class ProfileForm(forms.ModelForm):
             "last_name": "Last name",
             "email": "Email",
         }
+
+
+class InterfaceLanguageForm(forms.Form):
+    interface_language = forms.ChoiceField(
+        choices=(("en", "English"), ("es-419", "Español (Latinoamérica)")),
+        label="Interface language",
+    )
 
 
 class WorkspaceQuotaForm(forms.ModelForm):
@@ -66,17 +75,56 @@ def settings(request):
         request.POST if request.method == "POST" and request.POST.get("action") == "profile" else None,
         instance=request.user,
     )
+    profile_language = (
+        UserProfile.objects.filter(user=request.user)
+        .values_list("interface_language", flat=True)
+        .first()
+        or "en"
+    )
+    interface_language_form = (
+        InterfaceLanguageForm(
+            request.POST,
+            initial={"interface_language": profile_language},
+        )
+        if request.method == "POST"
+        and request.POST.get("action") == "profile"
+        and "interface_language" in request.POST
+        else InterfaceLanguageForm(initial={"interface_language": profile_language})
+    )
     password_form = PasswordChangeForm(request.user, request.POST if request.method == "POST" and request.POST.get("action") == "password" else None)
     has_avatar = bool(UserProfile.objects.filter(user=request.user).exclude(avatar__isnull=True).exclude(avatar=b"").exists())
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "profile":
             active_settings_section = "profile"
-            if profile_form.is_valid():
+            language_submitted = "interface_language" in request.POST
+            language_valid = (
+                interface_language_form.is_valid() if language_submitted else True
+            )
+            if profile_form.is_valid() and language_valid:
                 with transaction.atomic():
                     profile_form.save()
+                    if language_submitted:
+                        UserProfile.objects.update_or_create(
+                            user=request.user,
+                            defaults={
+                                "interface_language": interface_language_form.cleaned_data[
+                                    "interface_language"
+                                ],
+                            },
+                        )
                 profile_notice = "Profile updated."
                 profile_form = ProfileForm(instance=request.user)
+                interface_language_form = InterfaceLanguageForm(
+                    {
+                        "interface_language": (
+                            UserProfile.objects.filter(user=request.user)
+                            .values_list("interface_language", flat=True)
+                            .first()
+                            or "en"
+                        ),
+                    }
+                )
         elif action == "password":
             active_settings_section = "profile"
             if password_form.is_valid():
@@ -152,6 +200,7 @@ def settings(request):
     return render(request, "account_settings.html", {
         "soul": guidance(),
         "profile_form": profile_form,
+        "interface_language_form": interface_language_form,
         "password_form": password_form,
         "profile_error": profile_error,
         "profile_notice": profile_notice,

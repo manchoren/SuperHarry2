@@ -98,6 +98,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY superharry/ superharry/
+COPY locale/ locale/
 COPY SOUL.md SOUL.md
 COPY scripts/ scripts/
 COPY tests/ tests/

@@ -18,6 +18,8 @@
 .auth-actions { margin: 0; }
 .auth-appearance { padding-top: .9rem; border-top: 1px solid var(--sh-line); }
 .auth-appearance .theme-control { color: var(--sh-text); }
+.auth-language { width: fit-content; }
+.auth-language .interface-language-panel { inset-inline-start: 0; inset-block-end: auto; inset-block-start: 3.15rem; }
 
 @media (max-width: 30rem) {
   .auth-page { padding: .65rem; }

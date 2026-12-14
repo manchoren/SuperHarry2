@@ -162,6 +162,16 @@
 .sh-notice-error { background: var(--sh-danger-bg); color: var(--sh-danger); }
 .sh-card { padding: 1rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
 
+.interface-language { position: relative; }
+.interface-language-trigger { display: inline-grid; width: 2.75rem; min-height: 2.75rem; place-items: center; border-radius: .7rem; cursor: pointer; list-style: none; }
+.interface-language-trigger::-webkit-details-marker { display: none; }
+.interface-language-trigger:is(:hover, :focus-visible) { background: var(--sh-selected); color: var(--sh-accent); }
+.interface-language-trigger:focus-visible,
+.interface-language-panel button:focus-visible { outline: 3px solid var(--sh-focus, #2563eb); outline-offset: 2px; }
+.interface-language-panel { position: absolute; z-index: 20; inset-inline-start: 3.15rem; bottom: 0; display: grid; min-width: 13rem; padding: .35rem; border: 1px solid var(--sh-line); border-radius: .7rem; background: var(--sh-surface); box-shadow: var(--sh-shadow); }
+.interface-language-panel button { display: flex; align-items: center; gap: .55rem; min-height: 2.5rem; width: 100%; padding: .45rem .55rem; border: 0; border-radius: .45rem; background: transparent; color: var(--sh-text); text-align: start; cursor: pointer; }
+.interface-language-panel button:is(:hover, [aria-checked="true"]) { background: var(--sh-selected); }
+
 .sh-screen {
   display: grid;
   grid-template-columns: 3.4rem minmax(0, 1fr);

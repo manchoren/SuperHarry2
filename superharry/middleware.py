@@ -5,6 +5,32 @@ from django.shortcuts import redirect
 from django.urls import reverse
 
 from .models import UserProfile
+from .languages import (
+    DEFAULT_INTERFACE_LANGUAGE,
+    INTERFACE_LANGUAGE_SESSION_KEY,
+    activate_interface_language,
+    profile_interface_language,
+    temporary_interface_language,
+)
+
+
+class InterfaceLanguageMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            language = profile_interface_language(request.user)
+        elif request.path_info == reverse("login"):
+            language = temporary_interface_language(request)
+            if request.method == "GET":
+                if INTERFACE_LANGUAGE_SESSION_KEY not in request.session:
+                    language = DEFAULT_INTERFACE_LANGUAGE
+                    request.session[INTERFACE_LANGUAGE_SESSION_KEY] = language
+        else:
+            language = temporary_interface_language(request)
+        request.interface_language = activate_interface_language(language)
+        return self.get_response(request)
 
 
 class RequiredPasswordChangeMiddleware:

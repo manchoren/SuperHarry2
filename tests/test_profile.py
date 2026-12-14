@@ -6,11 +6,68 @@ from django.test import Client, TestCase, override_settings
 from django.utils.html import escape
 from PIL import Image
 
+from superharry.models import UserProfile
+
 
 class ProfileTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="alex", password="old-password-123")
         self.client.force_login(self.user)
+
+    def test_interface_language_defaults_persists_and_is_scoped_to_signed_in_user(self):
+        self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.interface_language, "en")
+        self.assertContains(response, 'lang="en"', html=False)
+
+        other = get_user_model().objects.create_user(username="other-language", password="other-password")
+        UserProfile.objects.create(user=other, interface_language="es-419")
+
+        response = self.client.post("/interface-language/", {"language": "es-419"})
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        profile = UserProfile.objects.get(user=self.user)
+        self.assertEqual(profile.interface_language, "es-419")
+        other.refresh_from_db()
+        self.assertEqual(UserProfile.objects.get(user=other).interface_language, "es-419")
+
+        response = self.client.post("/interface-language/", {"language": "fr"})
+        self.assertEqual(response.status_code, 400)
+        self.user.refresh_from_db()
+        self.assertEqual(UserProfile.objects.get(user=self.user).interface_language, "es-419")
+
+    def test_interface_language_endpoint_does_not_write_another_account(self):
+        other = get_user_model().objects.create_user(username="other-account", password="other-password")
+        response = self.client.post("/interface-language/", {"language": "en", "user": str(other.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(UserProfile.objects.get(user=self.user).interface_language, "en")
+        self.assertFalse(UserProfile.objects.filter(user=other).exists())
+
+    def test_login_starts_english_temp_selection_and_profile_precedence(self):
+        browser = Client()
+        response = browser.get("/login/")
+        self.assertEqual(response.wsgi_request.interface_language, "en")
+        self.assertContains(response, 'lang="en"', html=False)
+
+        response = browser.post("/login/", {
+            "username": "alex",
+            "password": "wrong-password",
+            "interface_language": "es-419",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.interface_language, "es-419")
+        self.assertContains(response, 'lang="es-419"', html=False)
+        self.assertContains(response, "Por favor, ingresa un nombre de usuario y contrase\u00f1a correctos")
+
+        UserProfile.objects.create(user=self.user, interface_language="en")
+        response = browser.post("/login/", {
+            "username": "alex",
+            "password": "old-password-123",
+            "interface_language": "es-419",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.wsgi_request.interface_language, "en")
 
     def test_save_profile_updates_only_editable_fields_and_can_clear_them(self):
         response = self.client.post('/settings/', {

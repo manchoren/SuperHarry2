@@ -1,0 +1,21 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: SuperHarry2\n"
+"Language: es-419\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Interface language"
+msgstr "Idioma de la interfaz"
+
+msgid "English"
+msgstr "English"
+
+msgid "Español (Latinoamérica)"
+msgstr "Español (Latinoamérica)"
+
+msgid "Interface language: English"
+msgstr "Idioma de la interfaz: English"
+
+msgid "Interface language: Español (Latinoamérica)"
+msgstr "Idioma de la interfaz: Español (Latinoamérica)"
