@@ -5,6 +5,8 @@ import base64
 import json
 from uuid import uuid4
 
+from django.utils.translation import gettext as _
+
 from django.conf import settings
 from django.db import transaction
 from django.db.models import F, Q
@@ -161,7 +163,7 @@ def run_is_current(run, directory=None):
 
 def preparation_status(skill):
     if repository_path(SKILLS_DIRECTORY, skill.name).exists():
-        return "Name conflict"
+        return _("Name conflict")
     preparation = (
         SkillPreparation.objects.defer("payload").filter(skill=skill).first()
     )
@@ -169,54 +171,54 @@ def preparation_status(skill):
         preparation is None
         or preparation.fingerprint != definition_fingerprint(skill)
     ):
-        return "Preparation required"
+        return _("Preparation required")
     directory = spool()
     if directory is None:
-        return "Preparation unavailable"
+        return _("Preparation unavailable")
     outcome = preparation_outcome(preparation, directory)
     if outcome is None:
         if any(
             (directory / f"{preparation.job_id}.{suffix}").exists()
             for suffix in ("skill-input", "skill-running")
         ):
-            return "Preparation pending"
+            return _("Preparation pending")
         delivery = (
             SkillOutbox.objects.filter(job_id=preparation.job_id)
             .values_list("state", flat=True)
             .first()
         )
         if delivery == "pending":
-            return "Delivery pending"
+            return _("Delivery pending")
         if delivery == "publishing":
-            return (
+            return _(
                 "Delivery outcome uncertain or publication in progress; "
                 "operator investigation required"
             )
         outcome = preparation_outcome(preparation, directory)
         if outcome is None:
-            return "Preparation failed"
+            return _("Preparation failed")
     if outcome.get("status") == "complete":
         if outcome.get("wheel_cache") and not (
             directory / f"{preparation.job_id}.skill-wheels"
         ).is_file():
-            return "Prepared dependencies unavailable; prepare again"
-        return "Prepared"
+            return _("Prepared dependencies unavailable; prepare again")
+        return _("Prepared")
     if outcome.get("status") == "timeout":
-        return "Preparation timed out"
+        return _("Preparation timed out")
     if outcome.get("reason") == "account_deactivated":
-        return (
+        return _(
             "Preparation stopped while the account was inactive; "
             "prepare again after reactivation"
         )
     if outcome.get("reason") == "dependency_preparation_failed":
-        return "Dependency preparation failed; check the supplied wheels and versions"
+        return _("Dependency preparation failed; check the supplied wheels and versions")
     if outcome.get("reason") == "cleanup_unverified":
-        return "Worker cleanup requires recovery"
+        return _("Worker cleanup requires recovery")
     if outcome.get("reason") == "invalid_request":
-        return "Invalid skill files or dependency specifications"
+        return _("Invalid skill files or dependency specifications")
     if outcome.get("reason") == "file_preparation_failed":
-        return "Skill files could not be prepared"
-    return "Preparation failed"
+        return _("Skill files could not be prepared")
+    return _("Preparation failed")
 
 
 def request_preparation(

@@ -1,3 +1,4 @@
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: SuperHarry2\n"
@@ -50,8 +51,11 @@ msgstr "Correo electrónico"
 msgid "Accounts"
 msgstr "Cuentas"
 
-msgid "Find accounts you can manage. Passwords are never shown after they are set."
-msgstr "Encuentra cuentas que puedes administrar. Las contraseñas nunca se muestran después de configurarse."
+msgid ""
+"Find accounts you can manage. Passwords are never shown after they are set."
+msgstr ""
+"Encuentra cuentas que puedes administrar. Las contraseñas nunca se muestran "
+"después de configurarse."
 
 msgid "Main navigation"
 msgstr "Navegación principal"
@@ -290,8 +294,12 @@ msgstr "Contexto desconocido"
 msgid "Context capacity unknown"
 msgstr "Capacidad de contexto desconocida"
 
-msgid "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"
-msgstr "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s de capacidad"
+msgid ""
+"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+"capacity"
+msgstr ""
+"Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
+" de capacidad"
 
 msgid "Partial result"
 msgstr "Resultado parcial"
@@ -302,8 +310,12 @@ msgstr "Vista previa del archivo"
 msgid "Close preview"
 msgstr "Cerrar vista previa"
 
-msgid "Generated files with related names are grouped. Move a file to correct a group, or separate it into a new group."
-msgstr "Los archivos generados con nombres relacionados están agrupados. Mueve un archivo para corregir un grupo o sepáralo en un grupo nuevo."
+msgid ""
+"Generated files with related names are grouped. Move a file to correct a "
+"group, or separate it into a new group."
+msgstr ""
+"Los archivos generados con nombres relacionados están agrupados. Mueve un "
+"archivo para corregir un grupo o sepáralo en un grupo nuevo."
 
 msgid "File"
 msgstr "Archivo"
@@ -392,8 +404,12 @@ msgstr "Esto elimina la memoria de tu cuenta de forma permanente."
 msgid "No saved memories yet"
 msgstr "Aún no hay memorias guardadas"
 
-msgid "Add a memory when you are ready. You choose whether a conversation can use it."
-msgstr "Agrega una memoria cuando estés listo. Tú decides si una conversación puede usarla."
+msgid ""
+"Add a memory when you are ready. You choose whether a conversation can use "
+"it."
+msgstr ""
+"Agrega una memoria cuando estés listo. Tú decides si una conversación puede "
+"usarla."
 
 msgid "Review upcoming work and its latest result."
 msgstr "Consulta las próximas tareas y su último resultado."
@@ -537,10 +553,237 @@ msgid "Details"
 msgstr "Detalles"
 
 msgid "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)"
-msgstr "Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º %(run_id)s)"
+msgstr ""
+"Creada por la tarea programada n.º %(schedule_id)s (ejecución n.º "
+"%(run_id)s)"
 
 msgid "No scheduled tasks"
 msgstr "No hay tareas programadas"
 
-msgid "When a conversation has scheduled work, its next run and latest result will appear here."
-msgstr "Cuando una conversación tenga trabajo programado, su próxima ejecución y último resultado aparecerán aquí."
+msgid ""
+"When a conversation has scheduled work, its next run and latest result will "
+"appear here."
+msgstr ""
+"Cuando una conversación tenga trabajo programado, su próxima ejecución y "
+"último resultado aparecerán aquí."
+
+msgid "Browse available skills, their origin, and current preparation status."
+msgstr ""
+"Consulta las habilidades disponibles, su origen y su estado de preparación."
+
+msgid "Create a skill draft"
+msgstr "Crear borrador de habilidad"
+
+msgid "Purpose"
+msgstr "Propósito"
+
+msgid "Origin"
+msgstr "Origen"
+
+msgid "Read-only"
+msgstr "Solo lectura"
+
+msgid "Repository skill, read-only."
+msgstr "Habilidad del repositorio de solo lectura."
+
+msgid "Create a VM skill draft"
+msgstr "Crear un borrador de habilidad para la máquina virtual"
+
+msgid "Edit skill draft"
+msgstr "Editar borrador de habilidad"
+
+msgid "Skill execution is not yet available."
+msgstr "La ejecución de habilidades aún no está disponible."
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Instructions"
+msgstr "Instrucciones"
+
+msgid "Dependencies"
+msgstr "Dependencias"
+
+msgid "Save draft"
+msgstr "Guardar borrador"
+
+msgid "Repository"
+msgstr "Repositorio"
+
+msgid "VM"
+msgstr "Máquina virtual"
+
+msgid "VM skill"
+msgstr "Habilidad de la máquina virtual"
+
+msgid "Name conflict"
+msgstr "Conflicto de nombres"
+
+msgid "Preparation required"
+msgstr "Preparación requerida"
+
+msgid "Preparation unavailable"
+msgstr "Preparación no disponible"
+
+msgid "Preparation pending"
+msgstr "Preparación pendiente"
+
+msgid "Delivery pending"
+msgstr "Entrega pendiente"
+
+msgid "Preparation failed"
+msgstr "Preparación fallada"
+
+msgid "Prepared"
+msgstr "Preparada"
+
+msgid "Preparation timed out"
+msgstr "Se agotó el tiempo de preparación"
+
+msgid "No skills available."
+msgstr "No hay habilidades disponibles."
+
+msgid "Preparation job:"
+msgstr "Trabajo de preparación:"
+
+msgid "No files."
+msgstr "No hay archivos."
+
+msgid "None."
+msgstr "Ninguna."
+
+msgid "Prepare skill"
+msgstr "Preparar habilidad"
+
+msgid "Entrypoint file"
+msgstr "Archivo de entrada"
+
+msgid "Offline dependency wheels"
+msgstr "Archivos wheel de dependencias sin conexión"
+
+msgid "Prepare or retry"
+msgstr "Preparar o reintentar"
+
+msgid "Run skill"
+msgstr "Ejecutar habilidad"
+
+msgid "Input for this execution"
+msgstr "Entrada para esta ejecución"
+
+msgid "All skills"
+msgstr "Todas las habilidades"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "This name belongs to a repository skill."
+msgstr "Este nombre pertenece a una habilidad del repositorio."
+
+msgid "Enter a JSON array of dependency specifications."
+msgstr "Ingresa una matriz JSON de especificaciones de dependencias."
+
+msgid ""
+"Selected conversation files are listed in the SKILL_INPUT_MANIFEST "
+"environment variable as JSON objects with id, name, and sandbox path."
+msgstr ""
+"Los archivos seleccionados de la conversación aparecen en la variable de "
+"entorno SKILL_INPUT_MANIFEST como objetos JSON con id, name y sandbox path."
+
+msgid ""
+"JSON object mapping relative file names to text, e.g. {\"main.py\": "
+"\"print(1)\"}."
+msgstr ""
+"Objeto JSON que asigna nombres de archivos relativos a texto, por ejemplo "
+"{\"main.py\": \"print(1)\"}."
+
+msgid ""
+"JSON array of Python package names or exact versions, e.g. "
+"[\"reportlab==4.0.0\"]."
+msgstr ""
+"Matriz JSON de nombres de paquetes de Python o versiones exactas, por "
+"ejemplo [\"reportlab==4.0.0\"]."
+
+msgid ""
+"Convert one explicitly selected office file to PDF or PDF to DOCX in the "
+"isolated converter worker."
+msgstr ""
+"Convierte un archivo de oficina seleccionado explícitamente a PDF, o un PDF "
+"a DOCX, en el proceso aislado de conversión."
+
+msgid "Create a simple DOCX in the isolated sandbox."
+msgstr "Crea un documento DOCX sencillo en el entorno aislado."
+
+msgid "Create a simple text PDF in the isolated sandbox."
+msgstr "Crea un PDF de texto sencillo en el entorno aislado."
+
+msgid "Create a basic XLSX workbook in the isolated sandbox."
+msgstr "Crea un libro XLSX básico en el entorno aislado."
+
+msgid ""
+"Summarize an explicitly selected owned CSV file. Pass its chat input ID as "
+"the input."
+msgstr ""
+"Resume un archivo CSV de tu propiedad que hayas seleccionado explícitamente."
+" Usa su ID de entrada del chat como parámetro."
+
+msgid ""
+"Read paragraphs and tables from DOCX or create a simple Word document in the"
+" isolated sandbox."
+msgstr ""
+"Lee párrafos y tablas de un DOCX o crea un documento de Word sencillo en el "
+"entorno aislado."
+
+msgid ""
+"Inspect PNG or JPEG image dimensions, resize, crop, or convert between PNG "
+"and JPEG in the isolated sandbox."
+msgstr ""
+"Consulta las dimensiones de imágenes PNG o JPEG, cambia su tamaño, "
+"recórtalas o conviértelas entre ambos formatos en el entorno aislado."
+
+msgid ""
+"Read text from a PDF or create a simple text PDF in the isolated sandbox."
+msgstr ""
+"Lee el texto de un PDF o crea un PDF de texto sencillo en el entorno "
+"aislado."
+
+msgid ""
+"Research public web pages in a disposable browser and return page text with "
+"source URLs."
+msgstr ""
+"Investiga páginas web públicas en un navegador desechable y devuelve el "
+"texto de las páginas junto con las URL de las fuentes."
+
+msgid "Read paragraphs and tables from one DOCX in the isolated sandbox."
+msgstr "Lee los párrafos y las tablas de un DOCX en el entorno aislado."
+
+msgid "Read text from one PDF in the isolated sandbox."
+msgstr "Lee el texto de un PDF en el entorno aislado."
+
+msgid "Read one XLSX workbook in the isolated sandbox."
+msgstr "Lee un libro XLSX en el entorno aislado."
+
+msgid "Summarize pasted text in chat."
+msgstr "Resume el texto pegado en el chat."
+
+msgid ""
+"Read an XLSX spreadsheet or create a basic workbook in the isolated sandbox."
+msgstr ""
+"Lee una hoja de cálculo XLSX o crea un libro básico en el entorno aislado."
+
+msgid "Skill changes affecting your runs"
+msgstr "Cambios de habilidades que afectan tus ejecuciones"
+
+msgid "run"
+msgstr "ejecución"
+
+msgid "cancelled"
+msgstr "cancelada"
+
+msgid "deleted"
+msgstr "eliminada"
+
+msgid "updated"
+msgstr "actualizada"
+
+msgid "%(skill_name)s: run %(lifecycle)s"
+msgstr "%(skill_name)s: ejecución %(lifecycle)s"
