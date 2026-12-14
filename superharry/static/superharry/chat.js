@@ -131,7 +131,7 @@ if (modelPickerSearch && conversationModel) {
 compactContext?.addEventListener("click", async () => {
   const wasEnabled = !compactContext.disabled;
   compactContext.disabled = true;
-  statusMessage.textContent = "Compacting conversation context…";
+  statusMessage.textContent = gettext("Compacting conversation context…");
   try {
     const form = new FormData();
     form.set("csrfmiddlewaretoken", document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "");
@@ -451,7 +451,7 @@ function ensureAssistantActivity(output) {
   if (!activity) {
     activity = document.createElement("div");
     activity.className = "assistant-activity sh-assistant-activity";
-    activity.setAttribute("aria-label", "Assistant attempt activity");
+    activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
     article.insertBefore(activity, output);
   }
   return activity;
@@ -634,10 +634,10 @@ function renderLiveActivity(activity, rows) {
       use.setAttribute("href", "/static/superharry/vendor/fontawesome-icons.svg#brain");
       icon.append(use);
       const label = document.createElement("span");
-      label.textContent = "Reasoning";
+      label.textContent = gettext("Reasoning");
       const state = document.createElement("span");
       state.className = "sh-reasoning-duration";
-      state.textContent = row.duration_ms != null ? `${row.duration_ms} ms` : (row.state === "interrupted" ? "Interrupted" : "Running");
+      state.textContent = row.duration_ms != null ? `${row.duration_ms} ms` : (row.state === "interrupted" ? gettext("Interrupted") : gettext("Running"));
       summary.append(icon, label, state);
       const content = document.createElement("p");
       content.textContent = (row.segments || []).join("");
@@ -758,7 +758,7 @@ function markAttemptCancelled(article) {
   const marker = document.createElement("span");
   marker.className = "sh-attempt-cancelled";
   marker.setAttribute("role", "status");
-  marker.setAttribute("aria-label", "Cancelled");
+  marker.setAttribute("aria-label", gettext("Cancelled"));
   const icon = document.createElement("svg");
   icon.className = "sh-icon";
   icon.setAttribute("aria-hidden", "true");
@@ -766,7 +766,7 @@ function markAttemptCancelled(article) {
   use.setAttribute("href", "/static/superharry/components-icons.svg#icon-x");
   icon.append(use);
   const label = document.createElement("span");
-  label.textContent = "Cancelled";
+  label.textContent = gettext("Cancelled");
   marker.append(icon, label);
   article.querySelector(".message-header")?.append(marker);
 }
@@ -777,7 +777,7 @@ function restoreComposerSend() {
   if (!button) return;
   button.type = "submit";
   button.classList.remove("sh-cancel-attempt");
-  button.textContent = "Send";
+  button.textContent = gettext("Send");
   button.disabled = false;
   delete button.dataset.cancelUrl;
   if (composerCancellationPoll) window.clearInterval(composerCancellationPoll);
@@ -797,10 +797,10 @@ function startComposerCancellationPolling(button, cancelUrl) {
         if (data.status === "cancelled") {
           const articles = document.querySelectorAll("#messages article");
           markAttemptCancelled(articles[articles.length - 1]);
-          statusMessage.textContent = "Assistant attempt cancelled.";
+          statusMessage.textContent = gettext("Assistant attempt cancelled.");
           restoreComposerSend();
         } else if (data.status === "complete") {
-          statusMessage.textContent = "Assistant attempt complete.";
+          statusMessage.textContent = gettext("Assistant attempt complete.");
           restoreComposerSend();
         } else if (data.status === "failed") {
           restoreComposerSend();
@@ -815,7 +815,7 @@ function startComposerCancellationPolling(button, cancelUrl) {
 async function requestComposerCancel(button) {
   const cancelUrl = button.dataset.cancelUrl;
   if (!cancelUrl) return;
-  button.textContent = "Cancelling…";
+  button.textContent = gettext("Cancelling…");
   button.disabled = false;
   const token = composer.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
   try {
@@ -829,9 +829,9 @@ async function requestComposerCancel(button) {
       if (data.status === "cancelled") {
         const articles = document.querySelectorAll("#messages article");
         markAttemptCancelled(articles[articles.length - 1]);
-        statusMessage.textContent = "Assistant attempt cancelled.";
+        statusMessage.textContent = gettext("Assistant attempt cancelled.");
       } else {
-        statusMessage.textContent = "Assistant attempt complete.";
+        statusMessage.textContent = gettext("Assistant attempt complete.");
       }
       restoreComposerSend();
       return;
@@ -847,7 +847,7 @@ function switchComposerToCancel(button, submissionKey) {
   if (!button || !submissionKey) return;
   button.type = "button";
   button.classList.add("sh-cancel-attempt");
-  button.textContent = "Cancel";
+  button.textContent = gettext("Cancel");
   button.disabled = false;
   button.dataset.cancelUrl = `/chat/submissions/${submissionKey}/cancel/`;
   button.onclick = () => requestComposerCancel(button);
@@ -1086,7 +1086,7 @@ function markRejectedOptimisticMessage(message) {
   if (message.querySelector(".message-send-state")) return;
   const failed = document.createElement("small");
   failed.className = "message-send-state";
-  failed.textContent = "Send failed — text kept in the composer; edit and resend.";
+  failed.textContent = gettext("Send failed — text kept in the composer; edit and resend.");
   message.append(failed);
 }
 
@@ -1400,7 +1400,7 @@ function setupSkillArtifacts(container) {
           const button = document.createElement("button");
           button.type = "submit";
           button.className = "sh-button sh-button-secondary";
-          button.textContent = "Retry";
+          button.textContent = gettext("Retry");
           retryForm.append(button);
           notice.append(document.createTextNode(" "), retryForm);
         }
@@ -1457,11 +1457,11 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
     const status = document.querySelector("#source-upload-status");
     const input = form.querySelector("#source-upload");
     if (!input?.files.length) {
-      status.textContent = "Choose at least one file.";
+      status.textContent = gettext("Choose at least one file.");
       return;
     }
     const data = new FormData(form);
-    status.textContent = "Adding files…";
+    status.textContent = gettext("Adding files…");
     try {
       const response = await fetch(form.action, {
         method: "POST",

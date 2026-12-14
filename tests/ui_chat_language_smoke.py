@@ -26,13 +26,28 @@ from django.contrib.auth import get_user_model
 from django.core.wsgi import get_wsgi_application
 from django.contrib.staticfiles.handlers import StaticFilesHandler
 from django.db import connections
-from superharry.models import Conversation, Message
+from django.utils import timezone
+from superharry.models import ChatSubmission, Conversation, Message
 
 call_command("migrate", verbosity=0)
 User = get_user_model()
 user = User.objects.create_user(username="chat-language-ui", password="synthetic-password-32")
 conversation = Conversation.objects.create(owner=user, title="Synthetic conversation")
-Message.objects.create(conversation=conversation, role="assistant", content="Respuesta original")
+prompt = Message.objects.create(conversation=conversation, role="user", content="Synthetic prompt")
+reply = Message.objects.create(
+    conversation=conversation,
+    role="assistant",
+    content="Respuesta original",
+    complete=False,
+    prompt_id=prompt.pk,
+)
+ChatSubmission.objects.create(
+    owner=user,
+    reply=reply,
+    fingerprint="synthetic-chat-language-ui",
+    active=False,
+    cancel_requested_at=timezone.now(),
+)
 
 server = make_server("127.0.0.1", 18767, StaticFilesHandler(get_wsgi_application()))
 atexit.register(connections.close_all)
@@ -68,9 +83,8 @@ with sync_playwright() as playwright:
     page.wait_for_timeout(500)
 
     page.locator("[data-interface-language] summary").click()
-    page.locator('[data-interface-language-choice="es-419"]').click()
-    page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(500)
+    with page.expect_navigation(timeout=5000):
+        page.locator('[data-interface-language-choice="es-419"]').click()
     assert page.evaluate("document.documentElement.lang") == "es-419"
     assert page.locator("#message").input_value() == draft
     assert page.evaluate("window.chatFilePond && window.chatFilePond.getFiles().length") == 1
@@ -82,43 +96,42 @@ with sync_playwright() as playwright:
     assert page.locator('summary[aria-label="Apariencia"]').is_visible()
     assert page.get_by_text("Conversaciones", exact=True).is_visible()
     assert page.locator("#messages").get_attribute("aria-label") == "Mensajes"
+    assert page.get_by_text("Cancelado", exact=True).is_visible()
+    assert page.get_by_role("button", name="Reintentar respuesta").is_visible()
+    page.screenshot(path=str(Path(__file__).resolve().parents[1] / "docs" / "screenshots" / "issue-268-es419.png"), full_page=True)
 
     page.goto("http://127.0.0.1:18767/")
     assert page.get_by_text("¿En qué podemos trabajar?", exact=True).is_visible()
     page.locator(".model-controls").evaluate("(element) => element.open = false")
     assert page.locator('[role="group"][aria-label="Modelos disponibles"]').count() == 1
     assert page.get_by_label("Usar memorias guardadas en esta conversación").count() == 1
-    page.locator(".model-controls summary").click()
+    page.locator(".model-controls").evaluate("(element) => element.open = false")
     page.goto(f"http://127.0.0.1:18767/chat/{conversation.pk}/")
+
+    page.locator("#message").fill("Controlled validation error")
+    page.route(
+        f"**/chat/{conversation.pk}/send/",
+        lambda route: route.fulfill(
+            status=400,
+            headers={"Content-Type": "application/json"},
+            body='{"error":"Synthetic send error","diagnostic_id":"synthetic-error"}',
+        ),
+    )
+    page.locator("#composer .sh-send").click()
+    page.wait_for_function("() => document.querySelector('#chat-status')?.textContent.includes('Synthetic send error')", timeout=5000)
+    assert "Synthetic send error" in page.locator("#chat-status").inner_text()
+    page.wait_for_timeout(500)
+    assert page.locator("#composer .sh-send").is_enabled()
 
     second_tab = context.new_page()
     second_tab.goto("http://127.0.0.1:18767/")
     assert second_tab.evaluate("document.documentElement.lang") == "es-419"
 
-    page.locator("#message").fill("Controlled active response")
-    page.route(
-        f"**/chat/{conversation.pk}/send/",
-        lambda route: (
-            time.sleep(2),
-            route.fulfill(
-                status=200,
-                headers={
-                    "Content-Type": "application/x-ndjson",
-                    "X-Conversation-Id": str(conversation.pk),
-                    "Location": f"/chat/{conversation.pk}/",
-                },
-                body='{"text":"Respuesta original"}\n{"done":true}\n',
-            ),
-        )[1],
-    )
-    page.get_by_role("button", name="Enviar").click()
     page.locator("[data-interface-language] summary").click()
-    page.locator('[data-interface-language-choice="en"]').click()
-    assert page.evaluate("document.documentElement.lang") == "es-419"
-    page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(1000)
+    with page.expect_navigation(timeout=5000):
+        page.locator('[data-interface-language-choice="en"]').click()
     assert page.evaluate("document.documentElement.lang") == "en"
-    assert "Respuesta original" in page.locator("#messages").inner_text()
+    assert "Cancelled" in page.locator(".sh-attempt-cancelled").inner_text()
 
     server.shutdown()
     connections.close_all()

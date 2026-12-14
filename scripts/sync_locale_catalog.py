@@ -141,6 +141,12 @@ SERVER_IDS = {
     "Created by",
     "Details",
     "Created by scheduled task #%(schedule_id)s (run #%(run_id)s)",
+    "Cancelled",
+    "Assistant attempt activity",
+    "Reasoning",
+    "Interrupted",
+    "Running",
+    "Complete",
 }
 
 JAVASCRIPT_IDS = {
@@ -172,6 +178,23 @@ JAVASCRIPT_IDS = {
     "Seen %(count)s d ago",
     "Seen %(count)s h ago",
     "Seen %(count)s min ago",
+    "System",
+    "Light",
+    "Dark",
+    "Compacting conversation context…",
+    "Assistant attempt complete.",
+    "Assistant attempt activity",
+    "Reasoning",
+    "Interrupted",
+    "Running",
+    "Cancelled",
+    "Retry",
+    "Send",
+    "Cancel",
+    "Cancelling…",
+    "Send failed — text kept in the composer; edit and resend.",
+    "Choose at least one file.",
+    "Adding files…",
 }
 
 

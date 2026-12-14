@@ -43,14 +43,14 @@
         <strong class="sh-message-label">{% if message.role == "user" %}You{% else %}Assistant{% endif %}</strong>
         {% if message.role == "user" %}{% include 'includes/avatar.html' %}{% endif %}
         {% if message.cancelled_attempt %}
-          <span class="sh-attempt-cancelled" role="status" aria-label="Cancelled">
+          <span class="sh-attempt-cancelled" role="status" aria-label="{% translate 'Cancelled' %}">
             <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-x"></use></svg>
-            <span>Cancelled</span>
+            <span>{% translate "Cancelled" %}</span>
           </span>
         {% endif %}
       </header>
       {% if message.role == "assistant" and message.activity_groups %}
-        <div class="assistant-activity sh-assistant-activity" aria-label="Assistant attempt activity">
+        <div class="assistant-activity sh-assistant-activity" aria-label="{% translate 'Assistant attempt activity' %}">
           {% for group in message.activity_groups %}
             {% if group.kind == "tools" %}
               <details class="assistant-activity-group">
@@ -96,8 +96,8 @@
               <details class="sh-reasoning-disclosure"{% if group.state == "running" %} open{% endif %}>
                 <summary>
                   <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/vendor/fontawesome-icons.svg' %}#brain"></use></svg>
-                  <span>Reasoning</span>
-                  {% if group.duration_ms != None %}<span class="sh-reasoning-duration">{{ group.duration_ms }} ms</span>{% elif group.state == "interrupted" %}<span class="sh-reasoning-duration">Interrupted</span>{% else %}<span class="sh-reasoning-duration">{{ group.state|capfirst }}</span>{% endif %}
+                  <span>{% translate "Reasoning" %}</span>
+                  {% if group.duration_ms != None %}<span class="sh-reasoning-duration">{{ group.duration_ms }} ms</span>{% elif group.state == "interrupted" %}<span class="sh-reasoning-duration">{% translate "Interrupted" %}</span>{% else %}<span class="sh-reasoning-duration">{% if group.state == "running" %}{% translate "Running" %}{% elif group.state == "complete" %}{% translate "Complete" %}{% else %}{{ group.state|capfirst }}{% endif %}</span>{% endif %}
                 </summary>
                 <p>{% for segment in group.segments %}{{ segment }}{% endfor %}</p>
               </details>

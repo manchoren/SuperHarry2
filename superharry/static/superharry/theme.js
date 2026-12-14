@@ -1,4 +1,12 @@
 (() => {
+  const gettext = window.django && window.django.gettext
+    ? window.django.gettext
+    : (text) => text;
+  const themeLabel = {
+    system: gettext("System"),
+    light: gettext("Light"),
+    dark: gettext("Dark"),
+  };
   const key = "superharry-theme";
   let preference = "system";
   try {
@@ -11,9 +19,9 @@
     document.documentElement.dataset.theme = preference === "system" ? (media.matches ? "dark" : "light") : preference;
     document.querySelectorAll("[data-theme-select]").forEach((slider) => {
       slider.value = String(choices.indexOf(preference));
-      slider.setAttribute("aria-valuetext", preference[0].toUpperCase() + preference.slice(1));
+      slider.setAttribute("aria-valuetext", themeLabel[preference]);
     });
-    document.querySelectorAll("[data-theme-value]").forEach((label) => { label.textContent = preference[0].toUpperCase() + preference.slice(1); });
+    document.querySelectorAll("[data-theme-value]").forEach((label) => { label.textContent = themeLabel[preference]; });
   };
   apply();
   media.addEventListener("change", apply);

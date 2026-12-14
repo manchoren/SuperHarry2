@@ -1,3 +1,4 @@
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: SuperHarry2\n"
@@ -50,8 +51,12 @@ msgstr "La vista previa no está disponible para este archivo."
 msgid "Active model: %(route)s"
 msgstr "Modelo activo: %(route)s"
 
-msgid "Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"
-msgstr "Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s de capacidad"
+msgid ""
+"Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s "
+"capacity"
+msgstr ""
+"Contexto aproximado: %(used)s usados, %(reserved)s reservados y %(capacity)s"
+" de capacidad"
 
 msgid "Context capacity unknown"
 msgstr "Capacidad de contexto desconocida"
@@ -104,3 +109,56 @@ msgid "Seen %(count)s min ago"
 msgid_plural "Seen %(count)s min ago"
 msgstr[0] "Visto hace %(count)s minuto"
 msgstr[1] "Visto hace %(count)s minutos"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Compacting conversation context…"
+msgstr "Compactando el contexto de la conversación…"
+
+msgid "Assistant attempt complete."
+msgstr "Intento del asistente completo."
+
+msgid "Assistant attempt activity"
+msgstr "Actividad del intento del asistente"
+
+msgid "Reasoning"
+msgstr "Razonamiento"
+
+msgid "Interrupted"
+msgstr "Interrumpido"
+
+msgid "Running"
+msgstr "En ejecución"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Cancelling…"
+msgstr "Cancelando…"
+
+msgid "Send failed — text kept in the composer; edit and resend."
+msgstr ""
+"Error al enviar — el texto se conservó en el editor; edítalo y vuelve a "
+"enviarlo."
+
+msgid "Choose at least one file."
+msgstr "Elige al menos un archivo."
+
+msgid "Adding files…"
+msgstr "Agregando archivos…"
