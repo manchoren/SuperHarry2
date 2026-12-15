@@ -365,23 +365,19 @@ with sync_playwright() as p:
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("http://127.0.0.1:18765/")
     page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
-    active_model = page.locator(".composer-active-model")
-    model_name = page.locator(".composer-active-model-name")
-    model_name.evaluate("element => { element.textContent = 'test/very-long-provider-model-name-for-ellipsis-acceptance'; element.style.maxWidth = '6rem'; }")
-    assert page.evaluate("getComputedStyle(document.querySelector('.composer-active-model-name')).textOverflow") == "ellipsis"
-    assert page.evaluate("document.querySelector('.composer-active-model-name').scrollWidth > document.querySelector('.composer-active-model-name').clientWidth")
-    assert "test/free-model" in active_model.get_attribute("aria-label")
-    assert "test/free-model" in active_model.get_attribute("title")
-    composer_box = page.locator("#composer").bounding_box()
-    active_model_box = active_model.bounding_box()
-    assert composer_box and active_model_box
-    assert active_model_box["x"] > composer_box["x"] + composer_box["width"] / 2
-    assert active_model_box["x"] + active_model_box["width"] <= composer_box["x"] + composer_box["width"]
+    assert page.locator(".composer-active-model").count() == 0
+    assert page.locator("#selected-model-label").is_visible()
+    context_button = page.get_by_role("button", name="Compact context")
+    tooltip = page.locator(".context-tooltip")
+    assert tooltip.is_hidden()
+    context_button.hover()
+    assert tooltip.is_visible()
+    assert "/" in page.locator("#context-amount").inner_text()
+    page.mouse.move(0, 0)
+    context_button.focus()
+    assert tooltip.is_visible()
     page.set_viewport_size({"width": 375, "height": 812})
-    assert active_model.is_visible()
-    active_model_box = active_model.bounding_box()
-    assert active_model_box and active_model_box["x"] >= 0
-    assert active_model_box["x"] + active_model_box["width"] <= 375
+    assert context_button.is_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.set_viewport_size({"width": 1440, "height": 900})
     rail = page.locator(".icon-rail")
@@ -652,7 +648,14 @@ with sync_playwright() as p:
         }
     )
     page.get_by_role("button", name="Upload").click()
-    assert page.get_by_text("synthetic.csv").is_visible()
+    input_link = page.get_by_role("link", name=r"Input #").filter(has_text="synthetic.csv")
+    input_link.click()
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        facts = page.locator(".input-facts").bounding_box()
+        actions = page.locator(".input-detail-actions").bounding_box()
+        assert actions["y"] - facts["y"] - facts["height"] >= 12
+    page.get_by_role("link", name="Back").click()
     long_filename = "synthetic-" + ("reference-material-" * 3) + "mobile-layout-check.csv"
     page.locator("input[type=file]").set_input_files(
         {

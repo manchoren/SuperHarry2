@@ -15,7 +15,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Users can create, inspect, edit, and delete only their own memories.
 - New conversations default to memory use; the choice can be disabled before the first message and is immutable after the conversation starts.
 - Uploaded and generated files remain owner-scoped except for the documented administrator file-history exception. Downloads, individual deletion, period deletion, and audit visibility enforce server-side authorization.
-- Common image and video attachments preview in the browser; office files and other formats remain downloadable.
+- Common image and video attachments preview in the browser; office files and other formats remain downloadable. Exercise the Input detail and PDF preview spacing in desktop and narrow browser viewports according to the [UI contribution guide](ui-contribution.md).
 
 ## 3. Skills and isolated execution
 

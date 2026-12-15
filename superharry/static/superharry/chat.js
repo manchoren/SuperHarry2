@@ -18,8 +18,6 @@ const endActiveChatStream = () => {
 const skillMenuSearch = document.querySelector("#skill-menu-search");
 const conversationModel = document.querySelector(".model-choice-list");
 const selectedModelLabel = document.querySelector("#selected-model-label");
-const activeModel = document.querySelector(".composer-active-model");
-const activeModelName = document.querySelector(".composer-active-model-name");
 const reasoningControl = document.querySelector("#reasoning-effort");
 const reasoningLabel = document.querySelector("#reasoning-label");
 const compactContext = document.querySelector("#compact-context");
@@ -35,31 +33,31 @@ const reorderModelChoices = () => {
   modelPickerRows.forEach((row) => conversationModel.append(row));
 };
 
-function updateActiveModel(option) {
-  const route = option?.dataset.route || option?.value;
-  if (!route || !activeModel || !activeModelName) return;
-  activeModelName.textContent = route;
-  activeModel.setAttribute("aria-label", interpolate(gettext("Active model: %(route)s"), {route}));
-  activeModel.setAttribute("title", route);
+const contextPie = compactContext?.querySelector(".context-pie");
+const contextAmount = document.querySelector("#context-amount");
+let compactionEligible = compactContext?.getAttribute("aria-disabled") === "false";
+let compacting = false;
+
+function updateCompactionAvailability() {
+  compactContext.setAttribute("aria-disabled", String(!compactionEligible || compacting));
 }
 
 function updateContextControls(state) {
-  if (!contextCapacity) return;
+  if (!contextCapacity || !compactContext) return;
   const limit = Number(state?.context_limit);
   const estimate = Number(state?.context_estimate || 0);
   const reservation = Number(state?.response_reservation_tokens || 0);
-  const percent = state?.context_used_percent;
-  const label = contextCapacity.querySelector("span");
   if (limit > 0) {
-    contextCapacity.style.setProperty("--context-used", `${percent == null ? 0 : percent}%`);
-    contextCapacity.setAttribute("aria-label", interpolate(gettext("Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"), {used: estimate, reserved: reservation, capacity: limit}));
-    if (label) label.textContent = `~${estimate} / ${limit}`;
+    contextPie.style.setProperty("--context-used", `${state?.context_used_percent ?? 0}%`);
+    contextCapacity.textContent = interpolate(gettext("Approximate context: %(used)s used, %(reserved)s reserved, %(capacity)s capacity"), {used: estimate, reserved: reservation, capacity: limit});
+    contextAmount.textContent = `≈${estimate} / ${limit}`;
   } else {
-    contextCapacity.style.removeProperty("--context-used");
-    contextCapacity.setAttribute("aria-label", gettext("Context capacity unknown"));
-    if (label) label.textContent = gettext("Context unknown");
+    contextPie.style.removeProperty("--context-used");
+    contextCapacity.textContent = gettext("Context capacity unknown");
+    contextAmount.textContent = gettext("Context unknown");
   }
-  if (compactContext) compactContext.disabled = !state?.compact_eligible;
+  compactionEligible = Boolean(state?.compact_eligible);
+  updateCompactionAvailability();
 }
 
 async function refreshContextControls() {
@@ -153,12 +151,10 @@ compactContext?.addEventListener("click", async () => {
       history.append(notice);
     }
   } catch (error) {
-    if (!response) {
-      if (sendingMessage) composerSubmissionState = "rejected";
-      markRejectedOptimisticMessage(optimisticUser);
-    }
     statusMessage.textContent = error.message;
-    compactContext.disabled = !wasEnabled;
+  } finally {
+    compacting = false;
+    updateCompactionAvailability();
   }
 });
 
@@ -203,7 +199,6 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   if (!conversationModel.dataset.endpoint) {
     conversationModel.dataset.selection = selectedModel.value;
     if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || gettext("Model");
-    updateActiveModel(selectedModel);
     applyReasoningOptions(selectedModel);
     const row = selectedModel.closest(".model-choice");
     const limit = Number(row?.dataset.contextLimit || 0);
@@ -236,7 +231,6 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   const result = await response.json().catch(() => ({}));
   conversationModel.dataset.selection = selectedModel.value;
   if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || gettext("Model");
-  updateActiveModel(selectedModel);
   if (result.context) updateContextControls(result.context);
   if (reasoningControl) {
     selectedModel.dataset.efforts = (result.efforts || []).join(",");

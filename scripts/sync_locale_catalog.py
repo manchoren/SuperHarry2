@@ -34,6 +34,7 @@ SERVER_IDS = {
     "Message",
     "Ask SuperHarry",
     "Compact context",
+    "Compaction unavailable",
     "Attach files",
     "Skills",
     "Insert skill mention",

@@ -1780,3 +1780,6 @@ msgstr "generado"
 
 msgid "No group"
 msgstr "Sin grupo"
+
+msgid "Compaction unavailable"
+msgstr "Compactación no disponible"

@@ -993,8 +993,8 @@ def page(request, conversation_id=None):
         else:
             model_options.append({"id": conversation.preferred_model, "label": f"{conversation.preferred_model} (unavailable)", "disabled": True, "efforts": []})
     for option in model_options:
-        option["route"] = conversation_route_id(option["id"])
-        option["context_limit"] = context_token_limit(option["id"], option["route"], route_catalog, limits)
+        option_route = conversation_route_id(option["id"])
+        option["context_limit"] = context_token_limit(option["id"], option_route, route_catalog, limits)
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
     route_id = conversation_route_id(model_selection)
@@ -1013,7 +1013,6 @@ def page(request, conversation_id=None):
         "conversation_sources": conversation_sources,
         "result_files": result_files,
         "working_files": working_files,
-        "active_model": conversation_route_id(model_selection),
         "model_options": model_options,
         "model_favorites": favorites,
         "model_selection": model_selection,

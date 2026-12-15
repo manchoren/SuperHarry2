@@ -3724,7 +3724,7 @@ class ChatTests(TestCase):
 
         self.assertContains(page, 'id="context-capacity"')
         self.assertContains(page, 'id="compact-context"')
-        self.assertContains(page, 'disabled')
+        self.assertContains(page, 'aria-disabled="true"')
         self.assertContains(page, "8192")
 
     def test_automatic_compaction_reports_failure_when_no_messages_can_be_summarized(self):

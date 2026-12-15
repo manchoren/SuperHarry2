@@ -101,9 +101,9 @@ def main():
                 page.get_by_role("button", name="Sign in").click()
                 page.wait_for_url(base + "/")
 
-                capacity = page.locator("#context-capacity")
+                capacity = page.locator("#context-amount")
                 compact = page.locator("#compact-context")
-                assert capacity.is_visible()
+                assert capacity.is_hidden()
                 assert "8192" in capacity.inner_text()
                 assert compact.is_visible()
                 assert compact.is_disabled()
@@ -117,7 +117,7 @@ def main():
                 page.locator("#composer").evaluate("(form) => form.requestSubmit()")
                 page.wait_for_timeout(3000)
                 page.wait_for_function("() => window.location.pathname.startsWith('/chat/')", timeout=10000)
-                capacity.wait_for(state="visible")
+                compact.wait_for(state="visible")
                 assert "4096" in capacity.inner_text()
                 assert compact.is_disabled()
 
@@ -125,7 +125,7 @@ def main():
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.locator('input[name="model"][value="test/alternate"]').check()
                 page.wait_for_function(
-                    "() => document.querySelector('#context-capacity').textContent.includes('8192')",
+                    "() => document.querySelector('#context-amount').textContent.includes('8192')",
                     timeout=10000,
                 )
                 assert "8192" in capacity.inner_text()
@@ -144,7 +144,8 @@ def main():
                 page.screenshot(path="docs/issue-214-context-controls-dark.png", full_page=True)
 
                 before = page.locator("#messages").inner_text()
-                compact.evaluate("(button) => button.click()")
+                compact.focus()
+                page.keyboard.press("Enter")
                 page.wait_for_timeout(1000)
                 after = page.locator("#messages").inner_text()
                 assert "Create enough context" in before
