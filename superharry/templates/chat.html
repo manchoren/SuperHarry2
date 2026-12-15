@@ -244,6 +244,7 @@
   <p id="source-upload-status" class="sh-notice" role="status" aria-live="polite"></p>
   <section aria-label="{% translate 'Conversation attachments' %}" aria-labelledby="files-sources-heading">
     <h3 id="files-sources-heading">{% translate "Sources" %}</h3>
+    <ul id="files-pending-list" class="conversation-file-list" data-status-label="{% translate 'Pending' %}" hidden></ul>
     <ul id="files-sources-list" class="conversation-file-list">
       {% for entry in conversation_sources %}{% with file=entry.file %}
       <li data-source-id="{{ file.pk }}">
@@ -281,7 +282,13 @@
   </section>
 </aside>
 <aside id="file-preview" class="file-preview" aria-label="{% translate 'File preview' %}" hidden>
-  <header><h2 id="preview-name">{% translate "File preview" %}</h2><button class="sh-button sh-button-secondary" type="button" id="preview-close">{% translate "Close preview" %}</button></header>
+  <header>
+    <h2 id="preview-name">{% translate "File preview" %}</h2>
+    <div class="sh-actions">
+      <button class="sh-button sh-button-secondary" type="button" id="preview-files" aria-controls="conversation-files-panel">{% translate "Files" %}</button>
+      <button class="sh-button sh-button-secondary" type="button" id="preview-close">{% translate "Close preview" %}</button>
+    </div>
+  </header>
   <p id="preview-status" role="status"></p>
   <img id="preview-image" alt="" hidden>
   <canvas id="preview-pdf" aria-label="{% translate 'PDF page preview' %}" hidden></canvas>

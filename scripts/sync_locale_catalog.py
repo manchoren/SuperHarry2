@@ -190,6 +190,7 @@ SERVER_IDS = {
     "Back",
     "Breadcrumb",
     "Execution details",
+    "Pending",
     "Pending user request",
     "Created by",
     "Details",

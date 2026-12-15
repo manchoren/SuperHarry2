@@ -183,8 +183,11 @@ def context_state(conversation, model_selection, route_id, route_catalog, limits
     context_limit = context_token_limit(model_selection, route_id, route_catalog, limits)
     context_rows = list(conversation.messages.filter(complete=True).order_by("pk")) if conversation else []
     context_estimate = estimate_tokens(context_messages(conversation, context_rows)) if conversation else 0
+    occupied_tokens = context_estimate
+    if context_estimate:
+        occupied_tokens += limits.response_reservation_tokens
     context_used = (
-        min(100, int((context_estimate + limits.response_reservation_tokens) * 100 / context_limit))
+        min(100, int(occupied_tokens * 100 / context_limit))
         if context_limit else None
     )
     return {

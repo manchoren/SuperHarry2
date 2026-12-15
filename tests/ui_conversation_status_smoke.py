@@ -4,10 +4,11 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
     os.environ.update(DJANGO_SETTINGS_MODULE="superharry.settings", DJANGO_SECRET_KEY="synthetic-test", DJANGO_DATABASE_PATH=str(Path(directory) / "db.sqlite3"))
@@ -25,6 +26,14 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
     user = get_user_model().objects.create_user(username="status-user", password="synthetic-password-32")
     target = Conversation.objects.create(owner=user, title="Target chat")
     reply = Message.objects.create(conversation=target, role="assistant", complete=False, in_progress=True)
+    older_chats = [
+        Conversation.objects.create(
+            owner=user,
+            title=f"Opened {days} days ago",
+            last_opened_at=timezone.now() - timedelta(days=days, hours=1),
+        )
+        for days in (1, 2)
+    ]
     server = make_server("127.0.0.1", 0, StaticFilesHandler(get_wsgi_application()))
 
     def serve():
@@ -70,6 +79,12 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
             else:
                 raise AssertionError("Visible conversation was not marked seen")
             assert "Seen" in label.inner_text()
+            page.locator("[data-interface-language] summary").click()
+            page.locator('[data-interface-language-choice="es-419"]').click()
+            page.wait_for_function("document.documentElement.lang === 'es-419'")
+            for chat, expected in zip(older_chats, ("Visto hace 1 día", "Visto hace 2 días")):
+                seen_label = page.locator(f'[data-conversation-id="{chat.pk}"]')
+                expect(seen_label).to_have_text(f"✓ {expected}")
             browser.close()
         print("Conversation status browser smoke passed")
     finally:

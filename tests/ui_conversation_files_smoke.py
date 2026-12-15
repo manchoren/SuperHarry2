@@ -95,7 +95,14 @@ atexit.register(workspace_directory.cleanup)
 from django.db import connections
 atexit.register(connections.close_all)
 atexit.register(temporary_directory.cleanup)
-thread = threading.Thread(target=server.serve_forever, daemon=True)
+def serve():
+    try:
+        server.serve_forever()
+    finally:
+        connections.close_all()
+
+
+thread = threading.Thread(target=serve, daemon=True)
 thread.start()
 
 from playwright.sync_api import sync_playwright
@@ -121,6 +128,7 @@ with sync_playwright() as playwright:
     assert panel.get_by_role("heading", name="Working").is_visible()
 
     source_preview = panel.get_by_role("button", name="Preview").first
+    page.locator(".chat-attachment-panel .filepond--browser").wait_for(state="attached")
     source_preview.focus()
     source_preview.click()
     assert page.locator("#file-preview").is_visible()
@@ -132,12 +140,39 @@ with sync_playwright() as playwright:
         working_download.click()
     assert download_info.value.suggested_filename == "report.pdf"
 
+    local_pdf = {
+        "name": "composer.pdf",
+        "mimeType": "application/pdf",
+        "buffer": page.pdf(),
+    }
+    page.locator('summary[aria-label="Attach files"]').click()
+    page.locator(".chat-attachment-panel .filepond--browser").set_input_files(local_pdf)
+    page.locator("#preview-pdf").wait_for(state="visible")
+    page.get_by_role("button", name="Files", exact=True).click()
+    assert page.locator("#file-preview").is_hidden()
+    assert panel.is_visible()
+
+    pending_file = panel.get_by_role("listitem").filter(has_text="composer.pdf")
+    assert pending_file.get_by_text("Pending", exact=True).is_visible()
+    assert pending_file.evaluate("row => getComputedStyle(row).borderTopStyle") == "dashed"
+    assert pending_file.get_by_role("link", name="Download").count() == 0
+    page.get_by_role("button", name="Files", exact=True).click()
+    page.locator('summary[aria-label="Attach files"]').click()
+    page.locator(".chat-attachment-panel").get_by_role("button", name="Remove").click()
+    page.get_by_role("button", name="Files", exact=True).click()
+    pending_file.wait_for(state="detached")
+
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
     assert not panel.is_visible()
-    page.get_by_role("button", name="Files").click()
+    page.get_by_role("button", name="Files", exact=True).click()
     assert panel.is_visible()
-    page.get_by_role("button", name="Close").click()
+    panel.get_by_role("button", name="Preview").first.click()
+    preview = page.locator("#file-preview")
+    preview.get_by_role("button", name="Files", exact=True).click()
+    assert preview.is_hidden()
+    assert panel.is_visible()
+    panel.get_by_role("button", name="Close", exact=True).click()
     assert page.get_by_role("button", name="Files").evaluate("(element) => element === document.activeElement")
 
     page.goto("http://127.0.0.1:18766/")
@@ -172,7 +207,7 @@ with sync_playwright() as playwright:
         files=[{"name": "rejected.txt", "mimeType": "text/plain", "buffer": b"rejected"}]
     )
     page.get_by_role("button", name="Add files", exact=True).click()
-    assert "upload was rejected" in page.locator("#source-upload-status").inner_text().lower()
+    page.locator("#source-upload-status").get_by_text("The upload was rejected.").wait_for()
     assert page.locator(".conversation-nav .conversation-row").count() == before_reject
 
     screenshot_dir = os.environ.get("UI_CONVERSATION_FILES_SCREENSHOT_DIR")
@@ -184,5 +219,7 @@ with sync_playwright() as playwright:
         )
 
     server.shutdown()
+    thread.join()
+    server.server_close()
     connections.close_all()
     browser.close()

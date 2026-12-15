@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-issue-213-") as directory:
             page.get_by_role("button", name="Sign in").click()
             page.wait_for_url(base + "/")
 
-            page.locator('input[type="file"]').set_input_files({
+            page.locator(".chat-attachment-panel .filepond--browser").set_input_files({
                 "name": "report.pdf",
                 "mimeType": "application/pdf",
                 "buffer": b"%PDF synthetic",
@@ -78,27 +78,32 @@ with tempfile.TemporaryDirectory(prefix="superharry-issue-213-") as directory:
             page.wait_for_function(
                 "window.chatFilePond && window.chatFilePond.getFiles().length === 1"
             )
+            page.locator("#file-preview").wait_for(state="visible")
+            page.get_by_role("button", name="Files", exact=True).click()
+            pending = page.locator("#files-pending-list").get_by_text("report.pdf", exact=True)
+            pending.wait_for()
             page.locator("#message").fill("Read this PDF")
             page.get_by_role("button", name="Send").click()
             page.wait_for_function(
                 "window.chatFilePond && window.chatFilePond.getFiles().length === 0"
             )
-            page.locator(".chat-attachments .chat-attachment-details strong").filter(
+            page.locator("#files-sources-list [data-source-id] strong").filter(
                 has_text="report.pdf"
             ).wait_for()
-            assert page.locator(".chat-attachments").get_by_text(
+            assert page.locator("#files-sources-list").get_by_text(
                 "report.pdf", exact=True
             ).count() == 1
+            pending.wait_for(state="detached")
 
             page.locator("#message").fill("Text only")
             page.get_by_role("button", name="Send").click()
             page.wait_for_timeout(500)
-            assert page.locator(".chat-attachments .chat-attachment").count() == 1
+            assert page.locator("#files-sources-list [data-source-id]").count() == 1
             text_only_submission_id = page.locator(
                 '#composer input[name="submission_id"]'
             ).get_attribute("value")
 
-            page.locator('input[type="file"]').set_input_files({
+            page.locator(".chat-attachment-panel .filepond--browser").set_input_files({
                 "name": "report.pdf",
                 "mimeType": "application/pdf",
                 "buffer": b"%PDF synthetic",
@@ -116,7 +121,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-issue-213-") as directory:
                 "window.chatFilePond && window.chatFilePond.getFiles().length === 0"
             )
             page.goto(base + "/chat/1/")
-            page.locator(".chat-attachments").wait_for()
+            page.locator("#files-sources-list").wait_for()
             browser.close()
 
             print("Issue 213 attachment composer smoke passed")

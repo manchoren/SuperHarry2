@@ -282,7 +282,11 @@ pre { overflow-x: auto; }
 .chat-page .composer-options .sh-disclosure > summary:is(:hover, :focus-visible) { background: var(--sh-selected); }
 .chat-page #chat-status:empty { display: none; }
 .chat-page .file-preview { position: fixed; z-index: 12; top: 0; right: 0; width: var(--chat-file-panel-width); height: 100vh; overflow: auto; padding: 1rem; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
-.chat-page .file-preview[hidden] { display: none; }
+.chat-page .file-preview[hidden], .chat-page #preview-files { display: none; }
+@media (max-width: 50rem) {
+  .chat-page #preview-files { display: inline-flex; }
+  .chat-page .file-preview header { flex-wrap: wrap; }
+}
 .chat-page .file-preview > :is(#preview-image, #preview-pdf, #preview-pages, #preview-download):not([hidden]) { margin-block-start: .85rem; }
 .chat-page .file-preview #preview-status:empty { display: none; }
 .chat-page .file-preview #preview-download:not([hidden]) { display: block; width: fit-content; }
@@ -345,6 +349,11 @@ pre { overflow-x: auto; }
 .conversation-file-list li strong { min-width: 0; overflow-wrap: anywhere; }
 .conversation-file-list li small { color: var(--muted); }
 .conversation-file-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+#files-pending-list { margin-block-end: .55rem; }
+#files-pending-list li { border-style: dashed; }
+#files-pending-list[hidden],
+#files-pending-list:not([hidden]) + #files-sources-list > .sh-empty { display: none; }
+#files-pending-list small { color: var(--muted); }
 .conversation-files-panel .chat-attachment-image,
 .conversation-files-panel .chat-attachment-video { display: block; max-width: 100%; max-height: 12rem; }
 .chat-attachments { margin: 1.5rem 0; min-width: 0; }

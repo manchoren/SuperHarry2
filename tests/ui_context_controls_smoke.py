@@ -108,6 +108,15 @@ def main():
                 assert compact.is_visible()
                 assert compact.is_disabled()
 
+                posted_urls = []
+                page.on("request", lambda request: posted_urls.append(request.url) if request.method == "POST" else None)
+                compact.click(force=True)
+                assert page.locator("#chat-status").text_content() == ""
+                assert posted_urls == []
+                assert compact.locator(".context-pie").evaluate(
+                    "pie => getComputedStyle(pie).getPropertyValue('--context-used').trim()"
+                ) == "0%"
+
                 page.locator("details.model-controls summary").click()
                 page.locator('input[name="model"][value="free"]').check()
                 assert "4096" in capacity.inner_text()

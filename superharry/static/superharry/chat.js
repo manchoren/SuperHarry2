@@ -6,7 +6,7 @@ const ngettext = window.django && window.django.ngettext
   ? window.django.ngettext
   : (singular, plural, count) => count === 1 ? singular : plural;
 const interpolate = window.django && window.django.interpolate
-  ? window.django.interpolate
+  ? (text, values) => window.django.interpolate(text, values, true)
   : (text, values) => text.replace(/%\(\w+\)s/g, (match) => values[match.slice(2, -2)]);
 const input = document.querySelector("#message");
 const statusMessage = document.querySelector("#chat-status");
@@ -127,13 +127,15 @@ if (modelPickerSearch && conversationModel) {
 }
 
 compactContext?.addEventListener("click", async () => {
-  const wasEnabled = !compactContext.disabled;
-  compactContext.disabled = true;
+  const endpoint = compactContext.dataset.endpoint;
+  if (!endpoint || !compactionEligible || compacting) return;
+  compacting = true;
+  updateCompactionAvailability();
   statusMessage.textContent = gettext("Compacting conversation context…");
   try {
     const form = new FormData();
     form.set("csrfmiddlewaretoken", document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value || "");
-    const response = await fetch(compactContext.dataset.endpoint, {method: "POST", body: form});
+    const response = await fetch(endpoint, {method: "POST", body: form});
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || gettext("The conversation could not be compacted."));
     statusMessage.textContent = result.message;
@@ -903,7 +905,10 @@ function clearComposerAfterPersistence(form) {
     window.chatFilePond.removeFiles();
   }
   const attachment = form.querySelector("#attachment");
-  if (attachment) attachment.value = "";
+  if (attachment instanceof HTMLInputElement) {
+    attachment.value = "";
+    attachment.dispatchEvent(new Event("change"));
+  }
   composerClearedSignature = composerSignature(form);
 }
 
@@ -914,11 +919,14 @@ async function refreshConversationAttachments(location) {
     if (!response.ok) return;
     const html = await response.text();
     const documentFragment = new DOMParser().parseFromString(html, "text/html");
-    const replacement = documentFragment.querySelector(".chat-attachments");
-    if (!replacement) return;
-    const current = document.querySelector(".chat-attachments");
-    if (current) current.replaceWith(replacement);
-    else document.querySelector("#messages")?.insertAdjacentElement("afterend", replacement);
+    const savedSources = documentFragment.querySelectorAll("#files-sources-list [data-source-id]");
+    const current = document.querySelector("#files-sources-list");
+    if (!current || !savedSources.length) return;
+    current.querySelector(".sh-empty")?.remove();
+    const currentIds = new Set(Array.from(current.querySelectorAll("[data-source-id]"), (row) => row.dataset.sourceId));
+    const newSources = Array.from(savedSources).filter((row) => !currentIds.has(row.dataset.sourceId));
+    current.prepend(...newSources);
+    current.dispatchEvent(new CustomEvent("chat-sources-added", {detail: newSources}));
   } catch {
     // The saved attachment remains available in Django history.
   }
@@ -1268,23 +1276,15 @@ if (conversationNav) {
     const seconds = Math.max(0, (Date.now() - Date.parse(timestamp)) / 1000);
     if (seconds < 60) return gettext("Seen just now");
     const units = [
-      [31536000, "y"],
-      [604800, "wk"],
-      [86400, "d"],
-      [3600, "h"],
-      [60, "min"],
+      [31536000, "Seen %(count)s y ago"],
+      [604800, "Seen %(count)s wk ago"],
+      [86400, "Seen %(count)s d ago"],
+      [3600, "Seen %(count)s h ago"],
+      [60, "Seen %(count)s min ago"],
     ];
-    const [size, unit] = units.find(([length]) => seconds >= length);
+    const [size, template] = units.find(([length]) => seconds >= length);
     const count = Math.floor(seconds / size);
-    const templates = {
-      y: [gettext("Seen %(count)s y ago"), gettext("Seen %(count)s y ago")],
-      wk: [gettext("Seen %(count)s wk ago"), gettext("Seen %(count)s wk ago")],
-      d: [gettext("Seen %(count)s d ago"), gettext("Seen %(count)s d ago")],
-      h: [gettext("Seen %(count)s h ago"), gettext("Seen %(count)s h ago")],
-      min: [gettext("Seen %(count)s min ago"), gettext("Seen %(count)s min ago")],
-    };
-    const template = ngettext(templates[unit][0], templates[unit][1], count);
-    return interpolate(template, {count});
+    return interpolate(ngettext(template, template, count), {count});
   };
   async function updateConversationStates() {
     if (busy) return;
@@ -1448,7 +1448,18 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
     }
   }
 
-  toggle.addEventListener("click", () => setPanel(panel.hidden));
+  const preview = document.querySelector("#file-preview");
+
+  function openFilesFromPreview() {
+    preview.dispatchEvent(new Event("chat-preview-dismiss"));
+    setPanel(true);
+  }
+
+  toggle.addEventListener("click", () => {
+    if (preview && !preview.hidden) openFilesFromPreview();
+    else setPanel(panel.hidden);
+  });
+  document.querySelector("#preview-files")?.addEventListener("click", openFilesFromPreview);
   close?.addEventListener("click", () => {
     setPanel(false);
     panelOpener?.focus();

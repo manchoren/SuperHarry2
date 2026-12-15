@@ -17,8 +17,23 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase
 from superharry.soul import guidance
+
+
+class ContextUsageTests(SimpleTestCase):
+    def test_new_chat_has_zero_context_usage_even_with_a_response_reservation(self):
+        from superharry.compaction import context_state
+        from superharry.models import ChatLimits
+
+        route = "test/model"
+        state = context_state(
+            None, route, route, {route: {"context_length": 8192}},
+            ChatLimits(response_reservation_tokens=2048),
+        )
+
+        self.assertEqual(state["context_used_percent"], 0)
+        self.assertEqual(state["response_reservation_tokens"], 2048)
 
 
 class ChatTests(TestCase):
@@ -3726,6 +3741,7 @@ class ChatTests(TestCase):
         self.assertContains(page, 'id="compact-context"')
         self.assertContains(page, 'aria-disabled="true"')
         self.assertContains(page, "8192")
+        self.assertContains(page, 'style="--context-used: 0%"')
 
     def test_automatic_compaction_reports_failure_when_no_messages_can_be_summarized(self):
         from superharry.models import ChatLimits, ChatSubmission, Conversation, Message

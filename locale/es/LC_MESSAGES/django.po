@@ -1634,3 +1634,6 @@ msgstr "Sin grupo"
 
 msgid "Compaction unavailable"
 msgstr "Compactación no disponible"
+
+msgid "Pending"
+msgstr "En espera"
