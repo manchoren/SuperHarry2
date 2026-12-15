@@ -159,9 +159,6 @@ msgstr "Compactar contexto"
 msgid "Attach files"
 msgstr "Adjuntar archivos"
 
-msgid "Skills"
-msgstr "Habilidades"
-
 msgid "Insert skill mention"
 msgstr "Insertar mención de habilidad"
 
@@ -512,9 +509,6 @@ msgstr "Archivos de entrada de la conversación"
 
 msgid "Use active model"
 msgstr "Usar el modelo activo"
-
-msgid "unavailable"
-msgstr "no disponible"
 
 msgid "Save model"
 msgstr "Guardar modelo"
