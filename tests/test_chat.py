@@ -37,6 +37,31 @@ class ContextUsageTests(SimpleTestCase):
 
 
 class ChatTests(TestCase):
+    def test_new_chat_keeps_send_when_another_conversation_can_be_cancelled(self):
+        from superharry.models import ChatSubmission, Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Cancellable")
+        reply = conversation.messages.create(
+            role=Message.Role.ASSISTANT, content="Partial", complete=False, in_progress=True,
+        )
+        submission = ChatSubmission.objects.create(
+            owner=self.user, reply=reply, fingerprint="cancellable",
+        )
+
+        active_chat = self.client.get(f"/chat/{conversation.pk}/")
+        self.assertContains(
+            active_chat,
+            f'<button class="sh-button sh-button-primary sh-send sh-cancel-attempt" '
+            f'type="button" data-cancel-url="/chat/submissions/{submission.key}/cancel/">Cancel</button>',
+            html=True,
+        )
+        self.assertContains(
+            self.client.get("/"),
+            '<button class="sh-button sh-button-primary sh-send" type="submit">Send</button>',
+            html=True,
+            msg_prefix="A separate active conversation should leave the new composer ready to send",
+        )
+
     def test_owner_can_request_and_repeat_chat_attempt_cancellation(self):
         from superharry.models import ChatSubmission, Conversation, Message
 

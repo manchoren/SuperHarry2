@@ -999,12 +999,11 @@ def page(request, conversation_id=None):
     reasoning_options = selected_option.get("efforts", [])
     route_id = conversation_route_id(model_selection)
     context = context_state(conversation, model_selection, route_id, route_catalog, limits)
-    active_submission = ChatSubmission.objects.filter(owner=request.user, active=True).select_related("reply").first()
-    active_submission_for_conversation = (
-        active_submission
-        if conversation is None or (active_submission and active_submission.reply and active_submission.reply.conversation_id == conversation.pk)
-        else None
-    )
+    active_submission_for_conversation = None
+    if conversation is not None:
+        active_submission_for_conversation = ChatSubmission.objects.filter(
+            owner=request.user, active=True, reply__conversation=conversation,
+        ).first()
     return render(request, "chat.html", {
         "conversations": conversations,
         "conversation": conversation,

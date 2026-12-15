@@ -20,12 +20,13 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
     from django.core.wsgi import get_wsgi_application
     from django.db import connections
     from django.utils import timezone
-    from superharry.models import Conversation, Message
+    from superharry.models import ChatSubmission, Conversation, Message
 
     call_command("migrate", verbosity=0)
     user = get_user_model().objects.create_user(username="status-user", password="synthetic-password-32")
     target = Conversation.objects.create(owner=user, title="Target chat")
     reply = Message.objects.create(conversation=target, role="assistant", complete=False, in_progress=True)
+    submission = ChatSubmission.objects.create(owner=user, reply=reply, fingerprint="active-target")
     older_chats = [
         Conversation.objects.create(
             owner=user,
@@ -57,11 +58,18 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=os.environ["UI_BROWSER_PATH"], headless=True)
-            page = browser.new_page()
+            context = browser.new_context()
+            page = context.new_page()
             page.goto(f"http://127.0.0.1:{server.server_port}/login/")
             page.get_by_label("Username:").fill("status-user")
             page.get_by_label("Password:").fill("synthetic-password-32")
             page.get_by_role("button", name="Sign in").click()
+            expect(page.locator("#composer").get_by_role("button", name="Send", exact=True)).to_be_visible()
+            active_chat = context.new_page()
+            active_chat.goto(f"http://127.0.0.1:{server.server_port}/chat/{target.pk}/")
+            expect(active_chat.locator("#composer").get_by_role("button", name="Cancel", exact=True)).to_be_visible()
+            active_chat.close()
+            database(lambda: ChatSubmission.objects.filter(pk=submission.pk).update(active=False))
             label = page.locator(f'[data-conversation-id="{target.pk}"]')
             page.get_by_text("Thinking…").wait_for()
             database(lambda: Message.objects.filter(pk=reply.pk).update(complete=True, in_progress=False, completed_at=timezone.now()))
