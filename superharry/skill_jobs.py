@@ -136,6 +136,27 @@ def dispatch_one(job_id):
                     job.delete()
                     return False
             if job.execution_id is not None and owner_job.skill_name == "playwright":
+                from .models import TelegramChatLink, TelegramReplyDelivery
+                telegram_delivery = (
+                    TelegramReplyDelivery.objects.filter(
+                        chat_submission__reply=owner_job.reply
+                    ).first()
+                    if owner_job.reply_id
+                    else None
+                )
+                if telegram_delivery is not None:
+                    telegram_link = TelegramChatLink.objects.filter(
+                        account_id=owner_job.owner_id,
+                        revoked_at__isnull=True,
+                    ).first()
+                    if telegram_link is None:
+                        telegram_delivery.state = "blocked"
+                        telegram_delivery.delivery_outcome = "link_unavailable"
+                        telegram_delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+                        job.delete()
+                        consent_path(directory, job_id).unlink(missing_ok=True)
+                        publish(directory / f"{job_id}.skill-result", b'{"status":"failed","reason":"telegram_link_unavailable"}', replace=False)
+                        return False
                 payload = job.payload
                 search_task = isinstance(payload, dict) and payload.get("search_task") is True
                 base_keys = {"runtime", "search_task", "_browser_owner_id", "_browser_consent_token",
