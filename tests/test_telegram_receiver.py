@@ -39,6 +39,13 @@ class TelegramReceiverTests(TestCase):
                     with active_receiver_lock(path):
                         pass
 
+    def test_atomic_lock_releases_a_crashed_receiver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "receiver.lock"
+            path.write_text("99999999", encoding="ascii")
+            with active_receiver_lock(path):
+                self.assertTrue(path.exists())
+
     def test_polling_preflight_rejects_active_webhook(self):
         from scripts.telegram_receiver import preflight_receiver
 
@@ -57,8 +64,27 @@ class TelegramReceiverTests(TestCase):
 
         os.environ["TELEGRAM_WEBHOOK_URL"] = "https://example.invalid/telegram/webhook"
         os.environ.pop("TELEGRAM_WEBHOOK_SECRET", None)
+        os.environ.pop("TELEGRAM_WEBHOOK_SECRET_FILE", None)
         with self.assertRaises(ReceiverApiError):
             configure_webhook(FakeApi())
+
+    def test_webhook_mode_reads_private_secret_file(self):
+        from scripts.telegram_receiver import configure_webhook
+
+        class RecordingApi(FakeApi):
+            def set_webhook(self, url, secret):
+                self.url = url
+                self.secret = secret
+
+        with tempfile.TemporaryDirectory() as directory:
+            secret_path = Path(directory) / "webhook_secret"
+            secret_path.write_text("private-secret\n", encoding="utf-8")
+            os.environ["TELEGRAM_WEBHOOK_URL"] = "https://telegram.example.com/telegram/webhook/"
+            os.environ["TELEGRAM_WEBHOOK_SECRET_FILE"] = str(secret_path)
+            os.environ.pop("TELEGRAM_WEBHOOK_SECRET", None)
+            api = RecordingApi()
+            configure_webhook(api)
+            self.assertEqual(api.secret, "private-secret")
 
 
 class TelegramDeploymentTests(TestCase):
@@ -70,4 +96,14 @@ class TelegramDeploymentTests(TestCase):
         self.assertIn("telegram_bot_token", compose)
         self.assertIn("scripts.telegram_receiver", compose)
         self.assertIn("TELEGRAM_RECEIVER_MODE", compose)
+
+    def test_compose_supports_public_https_and_private_webhook_secret_file(self):
+        root = Path(__file__).resolve().parent.parent
+        compose = (root / "compose.yaml").read_text(encoding="utf-8")
+        env = (root / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("DJANGO_ALLOWED_HOSTS", compose)
+        self.assertIn("TELEGRAM_WEBHOOK_URL", compose)
+        self.assertIn("TELEGRAM_WEBHOOK_SECRET_FILE", compose)
+        self.assertIn("telegram_webhook_secret", compose)
+        self.assertIn("TELEGRAM_WEBHOOK_SECRET_PATH=", env)
 

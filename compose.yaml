@@ -44,6 +44,7 @@ services:
       - "127.0.0.1:${SUPERHARRY_PORT:-8000}:8000"
     environment:
       DJANGO_DATABASE_PATH: /data/db.sqlite3
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
       DJANGO_AVATAR_MAX_BYTES: ${DJANGO_AVATAR_MAX_BYTES:-2097152}
       DJANGO_CHAT_ATTACHMENT_MAX_BYTES: ${DJANGO_CHAT_ATTACHMENT_MAX_BYTES:-10485760}
       DJANGO_CHAT_ATTACHMENT_MAX_COUNT: ${DJANGO_CHAT_ATTACHMENT_MAX_COUNT:-5}
@@ -53,7 +54,7 @@ services:
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_LINK_CHALLENGE_TTL_SECONDS: ${TELEGRAM_LINK_CHALLENGE_TTL_SECONDS:-600}
-      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_WEBHOOK_SECRET_FILE: /run/secrets/telegram_webhook_secret
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
       RECOVERY_PASSWORD_FILE: /run/secrets/recovery_password
       WORKSPACE_WORKER_URL: http://workspace-worker:8081
@@ -65,6 +66,7 @@ services:
       - recovery_password
       - workspace_worker_token
       - telegram_bot_token
+      - telegram_webhook_secret
     depends_on:
       - workspace-worker
   telegram-receiver:
@@ -80,13 +82,14 @@ services:
       TELEGRAM_RECEIVER_LOCK_FILE: /data/telegram_receiver.lock
       TELEGRAM_RECEIVER_OFFSET_FILE: /data/telegram_receiver.offset
       TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
-      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_WEBHOOK_SECRET_FILE: /run/secrets/telegram_webhook_secret
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
     volumes:
       - django_data:/data
     secrets:
       - django_secret_key
       - telegram_bot_token
+      - telegram_webhook_secret
     depends_on:
       django:
         condition: service_started
@@ -103,3 +106,5 @@ secrets:
     file: ${WORKSPACE_WORKER_TOKEN_PATH:-.secrets/workspace_worker_token}
   telegram_bot_token:
     file: ${TELEGRAM_BOT_TOKEN_PATH:-.secrets/telegram_bot_token}
+  telegram_webhook_secret:
+    file: ${TELEGRAM_WEBHOOK_SECRET_PATH:-.secrets/telegram_webhook_secret}

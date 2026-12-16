@@ -117,7 +117,34 @@ def active_receiver_lock(lock_path):
     try:
         descriptor = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
-        raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
+        stale = False
+        try:
+            pid = int(path.read_text(encoding="ascii").strip())
+            if os.name == "nt":
+                stale = pid != os.getpid()
+            elif Path("/proc").exists():
+                stale = not Path("/proc", str(pid)).exists()
+            else:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    stale = True
+                except PermissionError:
+                    stale = False
+                except OSError:
+                    stale = True
+        except (FileNotFoundError, ValueError, UnicodeDecodeError, OSError):
+            stale = True
+        if not stale:
+            raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            descriptor = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as exc:
+            raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
     try:
         os.write(descriptor, str(os.getpid()).encode("ascii"))
         os.close(descriptor)
@@ -169,6 +196,12 @@ class DeploymentTelegramTransport:
 def configure_webhook(api):
     url = os.environ.get("TELEGRAM_WEBHOOK_URL", "").strip()
     secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    secret_file = os.environ.get("TELEGRAM_WEBHOOK_SECRET_FILE")
+    if secret_file:
+        try:
+            secret = Path(secret_file).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError) as exc:
+            raise ReceiverApiError("Telegram webhook secret file is missing or unreadable") from exc
     if not url:
         raise ReceiverApiError("TELEGRAM_WEBHOOK_URL is required in webhook mode")
     if not secret:
