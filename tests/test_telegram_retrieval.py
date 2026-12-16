@@ -1,0 +1,724 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+from unittest.mock import patch
+from django.utils import timezone
+
+from superharry.models import (
+    ArtifactGroup,
+    ChatInput,
+    Conversation,
+    Message,
+    SkillArtifact,
+    SkillRun,
+    TelegramChatLink,
+    TelegramFileRetrievalRequest,
+    TelegramInboundUpdate,
+)
+
+
+class SimulatedTelegramTransport:
+    def __init__(self, confirmed=True, document_result=None):
+        self.confirmed = confirmed
+        self.document_result = document_result
+        self.messages = []
+        self.documents = []
+
+    def send_message(self, chat_id, text, reply_markup=None):
+        self.messages.append({
+            "chat_id": chat_id,
+            "text": text,
+            "reply_markup": reply_markup,
+        })
+        return {"confirmed": True}
+
+    def send_document(self, chat_id, name, payload):
+        self.documents.append({
+            "chat_id": chat_id,
+            "name": name,
+            "payload": bytes(payload),
+        })
+        if self.document_result is not None:
+            return self.document_result
+        if self.confirmed:
+            return {
+                "confirmed": True,
+                "status": "confirmed",
+                "document": {"name": name, "chat_id": chat_id},
+            }
+        return {"confirmed": False, "status": "uncertain"}
+
+
+class TelegramRetrievalTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user(
+            username="retrieval-owner",
+            password="synthetic-password",
+        )
+        self.other = get_user_model().objects.create_user(
+            username="retrieval-other",
+            password="synthetic-password",
+        )
+        self.link = TelegramChatLink.objects.create(
+            account=self.owner,
+            telegram_user_id=987654,
+            private_chat_id=123456,
+        )
+        self.conversation = Conversation.objects.create(
+            owner=self.owner,
+            title="Quarterly report",
+        )
+        self.prompt = Message.objects.create(
+            conversation=self.conversation,
+            role=Message.Role.USER,
+            content="Convert the PDF",
+        )
+        self.reply = Message.objects.create(
+            conversation=self.conversation,
+            prompt=self.prompt,
+            role=Message.Role.ASSISTANT,
+            content="Converted",
+        )
+        self.pdf = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=self.conversation,
+            message=self.prompt,
+            name="quarterly-report.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-original",
+        )
+        self.run = SkillRun.objects.create(
+            owner=self.owner,
+            skill_name="convert",
+            repository_skill=True,
+            reply=self.reply,
+            execution_payload={
+                "runtime": "office-converter",
+                "operation": "run",
+            },
+            selected_input_ids=[self.pdf.pk],
+        )
+        self.group = ArtifactGroup.objects.create(
+            owner=self.owner,
+            conversation=self.conversation,
+            name="Converted documents",
+        )
+        self.docx = SkillArtifact.objects.create(
+            run=self.run,
+            group=self.group,
+            name="quarterly-report.docx",
+            payload=b"DOCX-artifact",
+        )
+
+    def update(self, text, update_id=1, chat_id=123456, user_id=987654):
+        return self.client.post(
+            reverse("telegram-update"),
+            data={
+                "update_id": update_id,
+                "message": {
+                    "chat": {"id": chat_id, "type": "private"},
+                    "from": {"id": user_id},
+                    "text": text,
+                },
+            },
+            content_type="application/json",
+        )
+
+    def test_unique_pdf_match_requires_public_proceed_callback_before_confirmation(self):
+        import superharry.telegram as telegram_module
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        initial = handle_telegram_update({
+            "update_id": 10,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=10)
+        self.assertEqual(initial["state"], "review_hold")
+        self.assertEqual(request.account, self.owner)
+        self.assertEqual(request.selected_kind, "input")
+        self.assertEqual(request.selected_id, self.pdf.pk)
+        self.assertEqual(request.state, "review_hold")
+        self.assertEqual(len(transport.documents), 0)
+        markup = transport.messages[-1]["reply_markup"]
+        actions = {button["text"] for row in markup["inline_keyboard"] for button in row}
+        self.assertEqual(actions, {"Proceed", "Hold", "Cancel"})
+        self.assertIn(request.proposed_name, transport.messages[-1]["text"])
+        self.assertIn(request.matching_evidence["source"], transport.messages[-1]["text"])
+
+        proceeded = handle_telegram_update({
+            "update_id": 11,
+            "callback_query": {
+                "id": "public-proceed-11",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(proceeded["dispatched"])
+        self.assertEqual(request.state, "delivered")
+        self.assertIsNotNone(request.delivered_at)
+
+        again = handle_telegram_update({
+            "update_id": 11,
+            "callback_query": {
+                "id": "public-proceed-11",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertFalse(again["dispatched"])
+        self.assertEqual(len(transport.documents), 1)
+
+    def test_duplicate_update_and_callback_create_no_repeat_delivery(self):
+        from superharry.telegram import handle_telegram_update
+        from superharry.models import TelegramFileRetrievalRequest
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        payload = {
+            "update_id": 21,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }
+        first = handle_telegram_update(payload, transport=transport)
+        second = handle_telegram_update(payload, transport=transport)
+
+        self.assertTrue(first["created"])
+        self.assertFalse(second["created"])
+        self.assertEqual(first["state"], "review_hold")
+        self.assertEqual(TelegramFileRetrievalRequest.objects.count(), 1)
+        self.assertEqual(len(transport.documents), 0)
+
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=21)
+        callback_payload = {
+            "callback_query": {
+                "id": "duplicate-proceed",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }
+        proceeded = handle_telegram_update(callback_payload, transport=transport)
+        callback_duplicate = dict(callback_payload)
+        callback_duplicate["callback_query"] = dict(callback_payload["callback_query"])
+        callback_duplicate["callback_query"]["data"] = f"retrieval:{request.pk}:proceed"
+        duplicated = handle_telegram_update(callback_duplicate, transport=transport)
+        self.assertTrue(proceeded["dispatched"])
+        self.assertFalse(duplicated["dispatched"])
+        self.assertEqual(len(transport.documents), 1)
+
+    def test_ambiguous_matches_require_explicit_selection(self):
+        other_pdf = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(
+                owner=self.owner,
+                title="Other report",
+            ),
+            name="quarterly-report-final.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-other",
+        )
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 30,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send quarterly report",
+            },
+        }, transport=transport)
+
+        self.assertEqual(result["state"], "review_hold")
+        self.assertTrue(any("Quarterly report" in match["conversation"] for match in result["matches"]))
+        self.assertEqual(len(transport.documents), 0)
+        self.assertTrue(other_pdf.pk)
+        markup = transport.messages[-1]["reply_markup"]
+        self.assertTrue(
+            any(
+                button["text"] == "Cancel"
+                and button["callback_data"].startswith("retrieval:")
+                for row in markup["inline_keyboard"]
+                for button in row
+            )
+        )
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=30)
+        held = handle_telegram_update({
+            "update_id": 31,
+            "callback_query": {
+                "id": "public-hold",
+                "data": f"retrieval:{request.pk}:hold",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(held["state"], "held")
+        self.assertEqual(request.state, "held")
+        self.assertEqual(request.delivery_outcome, "held")
+        self.assertIn("held", transport.messages[-1]["text"].casefold())
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_docx_only_match_requires_explicit_callback_selection(self):
+        from superharry.telegram import handle_telegram_update
+        from superharry.models import TelegramFileRetrievalRequest
+
+        self.pdf.payload = b""
+        self.pdf.save(update_fields=["payload"])
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 40,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send quarterly report DOCX",
+            },
+        }, transport=transport)
+
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=40)
+        self.assertEqual(result["state"], "review_hold")
+        self.assertEqual(request.selected_kind, "")
+        self.assertEqual(len(transport.documents), 0)
+
+        callback = {
+            "update_id": 41,
+            "callback_query": {
+                "id": "callback-1",
+                "data": f"retrieval:{request.pk}:select:artifact:{self.docx.pk}",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }
+        selected = handle_telegram_update(callback, transport=transport)
+        self.assertEqual(selected["state"], "review_hold")
+        proceed = {
+            "update_id": 42,
+            "callback_query": {
+                "id": "callback-2",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }
+        proceeded = handle_telegram_update(proceed, transport=transport)
+        proceeded_again = handle_telegram_update(proceed, transport=transport)
+        self.assertTrue(proceeded["dispatched"])
+        self.assertFalse(proceeded_again["dispatched"])
+        self.assertEqual(len(transport.documents), 1)
+
+    def test_original_pdf_request_offers_account_docx_alternative_when_pdf_is_unavailable(self):
+        from superharry.telegram import handle_telegram_update
+
+        self.pdf.payload = b""
+        self.pdf.save(update_fields=["payload"])
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 43,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=43)
+        self.assertEqual(result["state"], "review_hold")
+        self.assertEqual(request.matches[0]["kind"], "artifact")
+        self.assertEqual(request.matches[0]["id"], self.docx.pk)
+        self.assertEqual(request.proposed_file["evidence"]["source"], "conversion_artifact")
+        self.assertIn("DOCX", transport.messages[-1]["text"])
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_document_confirmation_requires_explicit_document_acknowledgment(self):
+        from superharry.telegram import telegram_delivery
+
+        request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=44,
+            original_intent="Send original PDF",
+            state="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+
+        for document_result in (
+            {"ok": True},
+            {"success": True},
+            {"confirmed": True, "status": "success"},
+            {"confirmed": False, "document": {"message_id": 1}},
+            {},
+        ):
+            transport = SimulatedTelegramTransport(document_result=document_result)
+            result = telegram_delivery(request.pk, transport=transport)
+            request.refresh_from_db()
+            self.assertFalse(result["confirmed"])
+            self.assertIsNone(request.delivered_at)
+            self.assertEqual(request.delivery_outcome, "uncertain")
+
+        transport = SimulatedTelegramTransport(document_result={
+            "confirmed": True,
+            "status": "confirmed",
+            "document": {"message_id": 123, "file_name": "quarterly-report.pdf"},
+        })
+        confirmed = telegram_delivery(request.pk, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(confirmed["confirmed"])
+        self.assertEqual(request.state, "delivered")
+        self.assertEqual(request.delivery_outcome, "confirmed")
+        self.assertIsNotNone(request.delivered_at)
+
+        request.delivered_at = None
+        request.state = "dispatching"
+        request.delivery_outcome = "dispatching"
+        request.save(update_fields=["delivered_at", "state", "delivery_outcome"])
+        transport = SimulatedTelegramTransport(document_result={
+            "ok": True,
+            "result": {"document": {"message_id": 124, "file_name": "quarterly-report.pdf"}},
+        })
+        confirmed = telegram_delivery(request.pk, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(confirmed["confirmed"])
+        self.assertEqual(request.delivery_outcome, "confirmed")
+
+    def test_uncertain_delivery_is_recorded_without_confirming_delivery(self):
+        from superharry.telegram import handle_telegram_update
+        from superharry.models import TelegramFileRetrievalRequest
+
+        transport = SimulatedTelegramTransport(confirmed=False)
+        result = handle_telegram_update({
+            "update_id": 45,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send original PDF",
+            },
+        }, transport=transport)
+
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=45)
+        self.assertEqual(result["state"], "review_hold")
+        proceeded = handle_telegram_update({
+            "update_id": 451,
+            "callback_query": {
+                "id": "uncertain-proceed",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        result = proceeded
+        request.refresh_from_db()
+        self.assertEqual(result["state"], "uncertain")
+        self.assertEqual(request.state, "uncertain")
+        self.assertEqual(request.delivery_outcome, "uncertain")
+        self.assertIsNone(request.delivered_at)
+        resend_buttons = [
+            button
+            for row in transport.messages[-1]["reply_markup"]["inline_keyboard"]
+            for button in row
+        ]
+        self.assertTrue(any(button["text"] == "Resend" for button in resend_buttons))
+        self.assertIn("uncertain", transport.messages[-1]["text"].casefold())
+
+        resend_data = f"retrieval:{request.pk}:resend"
+        first_resend = handle_telegram_update({
+            "update_id": 452,
+            "callback_query": {
+                "id": "uncertain-resend",
+                "data": resend_data,
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        duplicate_resend = handle_telegram_update({
+            "update_id": 453,
+            "callback_query": {
+                "id": "uncertain-resend",
+                "data": resend_data,
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(first_resend["dispatched"])
+        self.assertFalse(duplicate_resend["dispatched"])
+        self.assertEqual(request.retry_count, 2)
+
+        request.retry_count = 3
+        request.save(update_fields=["retry_count"])
+        exhausted_resend = handle_telegram_update({
+            "update_id": 454,
+            "callback_query": {
+                "id": "bounded-resend",
+                "data": resend_data,
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertFalse(exhausted_resend["dispatched"])
+        self.assertEqual(request.retry_count, 3)
+
+    def test_bounded_recovery_rechecks_and_exhausts_uncertain_dispatch(self):
+        from superharry.telegram import (
+            recover_telegram_retrieval_dispatch,
+            recover_telegram_retrieval_requests,
+        )
+
+        request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=47,
+            original_intent="Send original PDF",
+            state="dispatching",
+            delivery_outcome="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+        transport = SimulatedTelegramTransport(document_result={"ok": True})
+
+        first = recover_telegram_retrieval_dispatch(request.pk, account=self.owner, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(first["outcome"], "uncertain")
+        self.assertEqual(request.delivery_outcome, "uncertain")
+        self.assertEqual(request.retry_count, 1)
+
+        request.retry_count = 3
+        request.save(update_fields=["retry_count"])
+        exhausted = recover_telegram_retrieval_dispatch(request.pk, account=self.owner, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(exhausted["outcome"], "exhausted")
+        self.assertEqual(request.state, "uncertain")
+        self.assertEqual(request.delivery_outcome, "exhausted")
+        request.state = "delivered"
+        request.save(update_fields=["state"])
+
+        bounded_request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=49,
+            original_intent="Send original PDF",
+            state="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+        bounded_request.cancelled_at = timezone.now()
+        bounded_request.save(update_fields=["cancelled_at"])
+        bounded = recover_telegram_retrieval_requests(limit=1, transport=transport)
+        bounded_request.refresh_from_db()
+        self.assertEqual(bounded["processed"], 1)
+        self.assertEqual(bounded_request.state, "cancelled")
+
+    def test_cross_account_link_identity_cannot_retrieve_another_account_file(self):
+        from superharry.telegram import handle_telegram_update
+
+        TelegramChatLink.objects.create(
+            account=self.other,
+            telegram_user_id=777777,
+            private_chat_id=123456,
+        )
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 46,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 888888},
+                "text": "Send original PDF",
+            },
+        }, transport=transport)
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_revocation_cancellation_and_unavailability_block_delivery(self):
+        from superharry.telegram import handle_telegram_update
+        from superharry.models import TelegramFileRetrievalRequest
+
+        transport = SimulatedTelegramTransport()
+        self.link.revoked_at = timezone.now()
+        self.link.save(update_fields=["revoked_at"])
+        result = handle_telegram_update({
+            "update_id": 50,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send original PDF",
+            },
+        }, transport=transport)
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(len(transport.documents), 0)
+
+        self.link.revoked_at = None
+        self.link.save(update_fields=["revoked_at"])
+        duplicate_conversation = Conversation.objects.create(owner=self.owner, title="Quarterly report duplicate")
+        duplicate_pdf = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=duplicate_conversation,
+            name="quarterly-report-duplicate.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-duplicate",
+        )
+        self.run.selected_input_ids = [self.pdf.pk, duplicate_pdf.pk]
+        self.run.save(update_fields=["selected_input_ids"])
+        result = handle_telegram_update({
+            "update_id": 51,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send original PDF",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=51)
+        request.cancelled_at = timezone.now()
+        request.state = "cancelled"
+        request.save(update_fields=["cancelled_at", "state"])
+        blocked = handle_telegram_update({
+            "update_id": 52,
+            "callback_query": {
+                "id": "cancel-1",
+                "data": f"retrieval:{request.pk}:cancel",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertEqual(blocked["state"], "cancelled")
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_canonical_model_names_and_no_aliases_are_exposed(self):
+        import superharry.models as models
+
+        self.assertTrue(hasattr(models, "TelegramFileRetrievalRequest"))
+        self.assertTrue(hasattr(models, "TelegramInboundUpdate"))
+        self.assertFalse(hasattr(models, "TelegramRetrievalRequest"))
+        self.assertFalse(hasattr(models, "TelegramRetrievalUpdate"))
+
+    def test_search_excludes_arbitrary_owned_pdf_and_convert_artifact(self):
+        from superharry.telegram import handle_telegram_update
+
+        arbitrary = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(owner=self.owner, title="Unrelated"),
+            name="unrelated.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-unrelated",
+        )
+        result = handle_telegram_update({
+            "update_id": 60,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send unrelated PDF",
+            },
+        }, transport=SimulatedTelegramTransport())
+        self.assertEqual(result["state"], "no_match")
+        self.assertFalse(any(match["id"] == arbitrary.pk for match in result["matches"]))
+
+    def test_ambiguous_selection_requires_explicit_proceed_and_persists_evidence(self):
+        from superharry.telegram import handle_telegram_update
+
+        Conversation.objects.create(owner=self.owner, title="Other report")
+        second = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(owner=self.owner, title="Second quarterly"),
+            name="quarterly-report-final.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-other",
+        )
+        self.run.selected_input_ids = [self.pdf.pk, second.pk]
+        self.run.save(update_fields=["selected_input_ids"])
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 61,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send quarterly report",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=61)
+        self.assertEqual(result["state"], "review_hold")
+
+        selected_match = request.matches[0]
+        selected = handle_telegram_update({
+            "update_id": 62,
+            "callback_query": {
+                "id": "review-62",
+                "data": f"retrieval:{request.pk}:select:{selected_match['kind']}:{selected_match['id']}",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(selected["state"], "review_hold")
+        self.assertEqual(request.state, "review_hold")
+        self.assertEqual(request.selected_id, selected_match["id"])
+        self.assertIsInstance(request.review_hold, dict)
+        self.assertEqual(request.review_hold["original_intent"], "Send quarterly report")
+        self.assertIn("matching_evidence", request.review_hold)
+        self.assertEqual(len(transport.documents), 0)
+
+        duplicate = handle_telegram_update({
+            "update_id": 63,
+            "callback_query": {
+                "id": "review-62",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertFalse(duplicate["dispatched"])
+
+    def test_review_hold_proceed_rechecks_stale_cancellation_and_revocation(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        second = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(owner=self.owner, title="Second quarterly"),
+            name="quarterly-report-final.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-other",
+        )
+        self.run.selected_input_ids = [self.pdf.pk, second.pk]
+        self.run.save(update_fields=["selected_input_ids"])
+        initial = handle_telegram_update({
+            "update_id": 70,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send quarterly report",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=70)
+
+        selected_match = request.matches[0]
+        handle_telegram_update({
+            "update_id": 71,
+            "callback_query": {
+                "id": "review-71",
+                "data": f"retrieval:{request.pk}:select:{selected_match['kind']}:{selected_match['id']}",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+
+        request.cancelled_at = timezone.now()
+        request.state = "cancelled"
+        request.save(update_fields=["cancelled_at", "state", "updated_at"])
+        cancelled = handle_telegram_update({
+            "update_id": 72,
+            "callback_query": {
+                "id": "review-72",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.assertFalse(cancelled["dispatched"])
+        self.assertEqual(len(transport.documents), 0)

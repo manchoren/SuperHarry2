@@ -56,6 +56,48 @@ class TelegramChatLink(models.Model):
     revoked_at = models.DateTimeField(null=True, blank=True)
 
 
+class TelegramFileRetrievalRequest(models.Model):
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="telegram_file_retrieval_requests",
+    )
+    inbound_update_id = models.BigIntegerField(unique=True)
+    original_intent = models.TextField()
+    state = models.CharField(max_length=32, default="pending")
+    matches = models.JSONField(default=list)
+    matching_evidence = models.JSONField(default=dict)
+    proposed_file = models.JSONField(default=dict)
+    review_hold = models.JSONField(default=dict)
+    selected_kind = models.CharField(max_length=16, blank=True, default="")
+    selected_id = models.BigIntegerField(null=True, blank=True)
+    conversation_id = models.BigIntegerField(null=True, blank=True)
+    proposed_name = models.CharField(max_length=255, blank=True, default="")
+    acknowledgement_sent_at = models.DateTimeField(null=True, blank=True)
+    dispatch_started_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    delivery_outcome = models.CharField(max_length=32, blank=True, default="")
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class TelegramInboundUpdate(models.Model):
+    update_id = models.BigIntegerField(unique=True)
+    request = models.ForeignKey(
+        TelegramFileRetrievalRequest,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="inbound_updates",
+    )
+    update_type = models.CharField(max_length=32)
+    payload = models.JSONField(default=dict)
+    processed_at = models.DateTimeField(default=timezone.now)
+
+
+
 class ModelVisibility(models.Model):
     model_id = models.CharField(max_length=255, unique=True)
     enabled = models.BooleanField(default=True)
