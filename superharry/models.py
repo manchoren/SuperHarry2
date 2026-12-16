@@ -66,6 +66,9 @@ class TelegramFileRetrievalRequest(models.Model):
     original_intent = models.TextField()
     state = models.CharField(max_length=32, default="pending")
     matches = models.JSONField(default=list)
+    matching_evidence = models.JSONField(default=dict)
+    proposed_file = models.JSONField(default=dict)
+    review_hold = models.JSONField(default=dict)
     selected_kind = models.CharField(max_length=16, blank=True, default="")
     selected_id = models.BigIntegerField(null=True, blank=True)
     conversation_id = models.BigIntegerField(null=True, blank=True)
@@ -78,26 +81,6 @@ class TelegramFileRetrievalRequest(models.Model):
     retry_count = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
-
-    @property
-    def request_state(self):
-        return self.state
-
-    @property
-    def intent(self):
-        return self.original_intent
-
-    @property
-    def update_id(self):
-        return self.inbound_update_id
-
-    @property
-    def delivery_confirmed_at(self):
-        return self.delivered_at
-
-    @property
-    def cancel_requested_at(self):
-        return self.cancelled_at
 
 
 class TelegramInboundUpdate(models.Model):
@@ -113,9 +96,6 @@ class TelegramInboundUpdate(models.Model):
     payload = models.JSONField(default=dict)
     processed_at = models.DateTimeField(default=timezone.now)
 
-
-TelegramRetrievalRequest = TelegramFileRetrievalRequest
-TelegramRetrievalUpdate = TelegramInboundUpdate
 
 
 class ModelVisibility(models.Model):

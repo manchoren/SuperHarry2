@@ -1,3 +1,4 @@
+import hashlib
 import json
 import secrets
 from pathlib import Path
@@ -60,13 +61,14 @@ def revoke_telegram_link(account):
 
 
 def _update_identity(update):
-    value = update.get("update_id")
-    if isinstance(value, int):
-        return value
     callback = update.get("callback_query") or {}
     callback_id = callback.get("id")
     if callback_id:
-        return abs(hash(str(callback_id))) % (2**63 - 1)
+        digest = hashlib.sha256(str(callback_id).encode("utf-8")).digest()
+        return int.from_bytes(digest[:8], "big") % (2**63 - 1)
+    value = update.get("update_id")
+    if isinstance(value, int):
+        return value
     message = update.get("message") or update.get("edited_message") or {}
     if message.get("message_id") is not None:
         return int(message["message_id"])
@@ -99,6 +101,21 @@ def _conversation_id(item, kind):
 
 def _match_from_item(item, kind):
     date = item.created_at if kind == "input" else item.updated_at
+    evidence = {
+        "source": "conversion_history" if kind == "input" else "conversion_artifact",
+        "owner_id": item.owner_id if kind == "input" else item.run.owner_id,
+        "name": item.name,
+        "media_type": item.media_type if kind == "input" else getattr(item, "media_type", "") or "",
+        "conversation": _conversation_name(item, kind),
+        "time": date.isoformat() if date else None,
+    }
+    if kind == "input":
+        evidence["input_file"] = True
+        evidence["conversion_artifact"] = False
+    else:
+        evidence["input_file"] = False
+        evidence["conversion_artifact"] = True
+        evidence["conversion_run_id"] = item.run_id
     return {
         "kind": kind,
         "id": item.pk,
@@ -106,6 +123,7 @@ def _match_from_item(item, kind):
         "time": date.isoformat() if date else None,
         "conversation": _conversation_name(item, kind),
         "conversation_id": _conversation_id(item, kind),
+        "evidence": evidence,
     }
 
 
@@ -115,17 +133,21 @@ def search_retrieval_matches(account, intent):
     wants_docx = "docx" in text or "word" in text
 
     pdfs = []
-    conversion_runs = SkillRun.objects.filter(owner=account, skill_name="convert").only(
-        "id", "selected_input_ids"
+    conversion_runs = list(
+        SkillRun.objects.filter(owner=account, skill_name="convert").only(
+            "id", "selected_input_ids"
+        )
     )
     conversion_input_ids = set()
+    conversion_run_by_input = {}
     for run in conversion_runs:
-        conversion_input_ids.update(int(value) for value in (run.selected_input_ids or []) if isinstance(value, int))
+        for value in run.selected_input_ids or []:
+            if isinstance(value, int):
+                conversion_input_ids.add(value)
+                conversion_run_by_input[value] = run.pk
     pdf_query = ChatInput.objects.filter(owner=account).select_related(
         "message__conversation", "conversation"
-    ).defer("payload")
-    if wants_pdf or wants_docx:
-        pdf_query = pdf_query.filter(pk__in=conversion_input_ids)
+    ).defer("payload").filter(pk__in=conversion_input_ids)
     for item in pdf_query:
         if Path(item.name).suffix.casefold() != ".pdf":
             continue
@@ -134,11 +156,12 @@ def search_retrieval_matches(account, intent):
         pdfs.append(item)
 
     docx = []
-    artifact_query = SkillArtifact.objects.filter(run__owner=account).select_related(
+    artifact_query = SkillArtifact.objects.filter(
+        run__owner=account,
+        run__skill_name="convert",
+    ).select_related(
         "run__reply__conversation"
     ).defer("payload")
-    if wants_docx:
-        artifact_query = artifact_query.filter(run__skill_name="convert")
     for item in artifact_query:
         if Path(item.name).suffix.casefold() == ".docx" and bytes(item.payload or b"") != b"":
             docx.append(item)
@@ -158,7 +181,6 @@ def search_retrieval_matches(account, intent):
         and token.strip(".,!?") not in {
             "send", "give", "show", "retrieve", "original", "converted",
             "conversion", "file", "document", "pdf", "docx", "word",
-            "quarterly",
         }
     ]
     if searchable_terms:
@@ -173,6 +195,8 @@ def search_retrieval_matches(account, intent):
                 filtered.append((match, item))
         if filtered:
             candidates = filtered
+        else:
+            candidates = []
 
     candidates.sort(
         key=lambda pair: (
@@ -254,14 +278,38 @@ def _confirmed(result):
     return False
 
 
+def _clear_retrieval_match(match, intent, match_count):
+    if match_count != 1:
+        return False
+    evidence = match.get("evidence") or {}
+    if match["kind"] == "input":
+        if not evidence.get("source") == "conversion_history":
+            return False
+    elif match["kind"] == "artifact":
+        if not evidence.get("source") == "conversion_artifact":
+            return False
+    text = (intent or "").casefold()
+    wants_pdf = "pdf" in text or "original" in text
+    wants_docx = "docx" in text or "word" in text
+    if wants_pdf and match["kind"] != "input":
+        return False
+    if wants_docx and match["kind"] != "artifact":
+        return False
+    return True
+
+
 def telegram_delivery(request_id, transport=None):
     retrieval = TelegramFileRetrievalRequest.objects.select_for_update().get(pk=request_id)
-    if retrieval.state in {"delivered", "cancelled", "blocked"}:
+    if retrieval.cancelled_at is not None or retrieval.state in {"delivered", "cancelled", "blocked", "held", "review_hold", "awaiting_selection"}:
         return {"dispatched": False, "state": retrieval.state}
     if not retrieval.selected_kind or retrieval.selected_id is None:
         return {"dispatched": False, "state": retrieval.state or "awaiting_selection"}
 
-    link = active_telegram_link(retrieval.account)
+    link = (
+        TelegramChatLink.objects.select_for_update()
+        .filter(account=retrieval.account, revoked_at__isnull=True)
+        .first()
+    )
     if link is None:
         retrieval.state = "blocked"
         retrieval.delivery_outcome = "link_unavailable"
@@ -287,6 +335,26 @@ def telegram_delivery(request_id, transport=None):
     if item is None or not payload:
         retrieval.state = "blocked"
         retrieval.delivery_outcome = "file_unavailable"
+        retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+        return {"dispatched": False, "state": "blocked"}
+
+    retrieval.refresh_from_db(fields=["cancelled_at", "state"])
+    if retrieval.cancelled_at is not None or retrieval.state in {"cancelled", "delivered", "held", "review_hold", "awaiting_selection"}:
+        if retrieval.state not in {"cancelled", "delivered"}:
+            retrieval.state = "cancelled"
+            retrieval.cancelled_at = retrieval.cancelled_at or timezone.now()
+            retrieval.delivery_outcome = "cancelled"
+            retrieval.save(update_fields=["cancelled_at", "state", "delivery_outcome", "updated_at"])
+        return {"dispatched": False, "state": retrieval.state}
+
+    link = (
+        TelegramChatLink.objects.select_for_update()
+        .filter(account=retrieval.account, revoked_at__isnull=True)
+        .first()
+    )
+    if link is None:
+        retrieval.state = "blocked"
+        retrieval.delivery_outcome = "link_revoked"
         retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
         return {"dispatched": False, "state": "blocked"}
 
@@ -395,16 +463,35 @@ def handle_telegram_update(update, transport=None):
             inbound.update_type = "blocked"
             inbound.save(update_fields=["update_type"])
             if link is not None:
+                if callback:
+                    parts = _callback_parts(callback.get("data"))
+                    if parts:
+                        try:
+                            request_id = int(parts[1])
+                        except (ValueError, IndexError):
+                            request_id = None
+                        if request_id is not None:
+                            retrieval = TelegramFileRetrievalRequest.objects.select_for_update().filter(
+                                pk=request_id,
+                                account=link.account,
+                            ).first()
+                            if retrieval is not None:
+                                retrieval.state = "blocked"
+                                retrieval.delivery_outcome = "link_revoked"
+                                retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+                                inbound.request = retrieval
+                                inbound.save(update_fields=["request"])
                 intent = (message.get("text") or "").strip()
-                retrieval = TelegramFileRetrievalRequest.objects.create(
-                    account=link.account,
-                    inbound_update_id=update_id,
-                    original_intent=intent,
-                    state="blocked",
-                    delivery_outcome="link_revoked",
-                )
-                inbound.request = retrieval
-                inbound.save(update_fields=["request"])
+                if not callback:
+                    retrieval = TelegramFileRetrievalRequest.objects.create(
+                        account=link.account,
+                        inbound_update_id=update_id,
+                        original_intent=intent,
+                        state="blocked",
+                        delivery_outcome="link_revoked",
+                    )
+                    inbound.request = retrieval
+                    inbound.save(update_fields=["request"])
             return {"created": False, "state": "blocked", "dispatched": False}
 
         account = link.account
@@ -449,6 +536,32 @@ def handle_telegram_update(update, transport=None):
                     "matches": retrieval.matches,
                 }
 
+            if action == "hold" and retrieval.state == "review_hold":
+                retrieval.state = "held"
+                retrieval.delivery_outcome = "held"
+                retrieval.review_hold["resolution"] = "held"
+                retrieval.save(update_fields=["state", "delivery_outcome", "review_hold", "updated_at"])
+                _acknowledge(retrieval, transport, "Retrieval held. No document was dispatched.")
+                return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
+
+            if action == "proceed":
+                if retrieval.cancelled_at is not None or retrieval.state in {"cancelled", "delivered", "held", "blocked"}:
+                    return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
+                if retrieval.state != "review_hold" or not retrieval.selected_id:
+                    return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
+                retrieval.review_hold["resolution"] = "proceed"
+                retrieval.state = "dispatching"
+                retrieval.save(update_fields=["review_hold", "state", "updated_at"])
+                result = telegram_delivery(retrieval.pk, transport=transport)
+                return {
+                    "created": False,
+                    "state": result["state"],
+                    "request_id": retrieval.pk,
+                    "dispatched": result["dispatched"],
+                    "matches": retrieval.matches,
+                    "review_hold": retrieval.review_hold,
+                }
+
             if action == "select" and len(parts) >= 5:
                 kind = parts[3]
                 try:
@@ -467,15 +580,45 @@ def handle_telegram_update(update, transport=None):
                 retrieval.selected_id = selected_id
                 retrieval.conversation_id = selected_match.get("conversation_id")
                 retrieval.proposed_name = selected_match["name"]
-                retrieval.state = "dispatching"
-                retrieval.save(update_fields=["selected_kind", "selected_id", "conversation_id", "proposed_name", "state", "updated_at"])
-                result = telegram_delivery(retrieval.pk, transport=transport)
+                retrieval.proposed_file = selected_match
+                retrieval.matching_evidence = selected_match.get("evidence") or {}
+                retrieval.review_hold = {
+                    "original_intent": retrieval.original_intent,
+                    "proposed_file": selected_match,
+                    "matching_evidence": selected_match.get("evidence") or {},
+                    "resolution": "pending",
+                }
+                retrieval.state = "review_hold"
+                retrieval.save(update_fields=[
+                    "selected_kind", "selected_id", "conversation_id", "proposed_name",
+                    "proposed_file", "matching_evidence", "review_hold", "state", "updated_at",
+                ])
+                buttons = {
+                    "inline_keyboard": [[
+                        {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
+                        {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
+                        {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
+                    ]]
+                }
+                evidence = selected_match.get("evidence") or {}
+                _acknowledge(
+                    retrieval,
+                    transport,
+                    (
+                        f"Review before delivery: {selected_match['name']} — "
+                        f"{selected_match['conversation'] or 'unknown conversation'} — "
+                        f"{selected_match['time'] or 'unknown time'} "
+                        f"(source: {evidence.get('source') or 'conversion metadata'})."
+                    ),
+                    buttons,
+                )
                 return {
                     "created": False,
-                    "state": result["state"],
+                    "state": retrieval.state,
                     "request_id": retrieval.pk,
-                    "dispatched": result["dispatched"],
+                    "dispatched": False,
                     "matches": retrieval.matches,
+                    "review_hold": retrieval.review_hold,
                 }
 
             return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
@@ -503,8 +646,15 @@ def handle_telegram_update(update, transport=None):
             return {"created": True, "state": "no_match", "request_id": retrieval.pk, "matches": [], "dispatched": False}
 
         if len(matches) > 1:
-            retrieval.state = "awaiting_selection"
-            retrieval.save(update_fields=["matches", "state", "updated_at"])
+            retrieval.matching_evidence = [match.get("evidence") or {} for match in matches]
+            retrieval.review_hold = {
+                "original_intent": retrieval.original_intent,
+                "proposed_file": None,
+                "matching_evidence": retrieval.matching_evidence,
+                "resolution": "pending",
+            }
+            retrieval.state = "review_hold"
+            retrieval.save(update_fields=["matches", "matching_evidence", "review_hold", "state", "updated_at"])
             buttons = {
                 "inline_keyboard": [
                     [{
@@ -521,13 +671,21 @@ def handle_telegram_update(update, transport=None):
                 for index, match in enumerate(matches)
             )
             _acknowledge(retrieval, transport, "\n".join(lines), buttons)
-            return {"created": True, "state": "awaiting_selection", "request_id": retrieval.pk, "matches": matches, "dispatched": False}
+            return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
 
         match = matches[0]
         if match["kind"] == "artifact":
-            retrieval.state = "awaiting_selection"
             retrieval.matches = matches
-            retrieval.save(update_fields=["matches", "state", "updated_at"])
+            retrieval.matching_evidence = match.get("evidence") or {}
+            retrieval.proposed_file = match
+            retrieval.review_hold = {
+                "original_intent": retrieval.original_intent,
+                "proposed_file": match,
+                "matching_evidence": match.get("evidence") or {},
+                "resolution": "pending",
+            }
+            retrieval.state = "review_hold"
+            retrieval.save(update_fields=["matches", "matching_evidence", "proposed_file", "review_hold", "state", "updated_at"])
             buttons = {
                 "inline_keyboard": [[
                     {
@@ -546,14 +704,66 @@ def handle_telegram_update(update, transport=None):
                 f"Only the DOCX is available: {match['name']} from {match['conversation'] or 'an unknown conversation'} at {match['time'] or 'unknown time'}. Choose it explicitly.",
                 buttons,
             )
-            return {"created": True, "state": "awaiting_selection", "request_id": retrieval.pk, "matches": matches, "dispatched": False}
+            return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
+
+        if not _clear_retrieval_match(match, text, len(matches)):
+            retrieval.matches = matches
+            retrieval.selected_kind = match["kind"]
+            retrieval.selected_id = match["id"]
+            retrieval.conversation_id = match.get("conversation_id")
+            retrieval.proposed_name = match["name"]
+            retrieval.matching_evidence = match.get("evidence") or {}
+            retrieval.proposed_file = match
+            retrieval.review_hold = {
+                "original_intent": retrieval.original_intent,
+                "proposed_file": match,
+                "matching_evidence": match.get("evidence") or {},
+                "resolution": "pending",
+            }
+            retrieval.state = "review_hold"
+            retrieval.save(update_fields=[
+                "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
+                "matching_evidence", "proposed_file", "review_hold", "state", "updated_at",
+            ])
+            buttons = {
+                "inline_keyboard": [[
+                    {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
+                    {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
+                    {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
+                ]]
+            }
+            evidence = match.get("evidence") or {}
+            _acknowledge(
+                retrieval,
+                transport,
+                (
+                    f"Review before delivery: {match['name']} — "
+                    f"{match['conversation'] or 'unknown conversation'} — "
+                    f"{match['time'] or 'unknown time'} "
+                    f"(source: {evidence.get('source') or 'conversion metadata'})."
+                ),
+                buttons,
+            )
+            return {
+                "created": True,
+                "state": "review_hold",
+                "request_id": retrieval.pk,
+                "matches": matches,
+                "dispatched": False,
+                "review_hold": retrieval.review_hold,
+            }
 
         retrieval.selected_kind = match["kind"]
         retrieval.selected_id = match["id"]
         retrieval.conversation_id = match.get("conversation_id")
         retrieval.proposed_name = match["name"]
+        retrieval.matching_evidence = match.get("evidence") or {}
+        retrieval.proposed_file = match
         retrieval.state = "dispatching"
-        retrieval.save(update_fields=["matches", "selected_kind", "selected_id", "conversation_id", "proposed_name", "state", "updated_at"])
+        retrieval.save(update_fields=[
+            "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
+            "matching_evidence", "proposed_file", "state", "updated_at",
+        ])
         _acknowledge(retrieval, transport, "Retrieval request saved. Preparing the selected document.")
         result = telegram_delivery(retrieval.pk, transport=transport)
         return {

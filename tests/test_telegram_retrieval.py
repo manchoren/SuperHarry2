@@ -12,6 +12,8 @@ from superharry.models import (
     SkillArtifact,
     SkillRun,
     TelegramChatLink,
+    TelegramFileRetrievalRequest,
+    TelegramInboundUpdate,
 )
 
 
@@ -180,7 +182,7 @@ class TelegramRetrievalTests(TestCase):
             },
         }, transport=transport)
 
-        self.assertEqual(result["state"], "awaiting_selection")
+        self.assertEqual(result["state"], "review_hold")
         self.assertTrue(any("Quarterly report" in match["conversation"] for match in result["matches"]))
         self.assertEqual(len(transport.documents), 0)
         self.assertTrue(other_pdf.pk)
@@ -202,7 +204,7 @@ class TelegramRetrievalTests(TestCase):
         }, transport=transport)
 
         request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=40)
-        self.assertEqual(result["state"], "awaiting_selection")
+        self.assertEqual(result["state"], "review_hold")
         self.assertEqual(request.selected_kind, "")
         self.assertEqual(len(transport.documents), 0)
 
@@ -216,9 +218,20 @@ class TelegramRetrievalTests(TestCase):
             },
         }
         selected = handle_telegram_update(callback, transport=transport)
-        selected_again = handle_telegram_update(callback, transport=transport)
-        self.assertTrue(selected["dispatched"])
-        self.assertFalse(selected_again["dispatched"])
+        self.assertEqual(selected["state"], "review_hold")
+        proceed = {
+            "update_id": 42,
+            "callback_query": {
+                "id": "callback-2",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }
+        proceeded = handle_telegram_update(proceed, transport=transport)
+        proceeded_again = handle_telegram_update(proceed, transport=transport)
+        self.assertTrue(proceeded["dispatched"])
+        self.assertFalse(proceeded_again["dispatched"])
         self.assertEqual(len(transport.documents), 1)
 
     def test_uncertain_delivery_is_recorded_without_confirming_delivery(self):
@@ -308,4 +321,138 @@ class TelegramRetrievalTests(TestCase):
             },
         }, transport=transport)
         self.assertEqual(blocked["state"], "cancelled")
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_canonical_model_names_and_no_aliases_are_exposed(self):
+        import superharry.models as models
+
+        self.assertTrue(hasattr(models, "TelegramFileRetrievalRequest"))
+        self.assertTrue(hasattr(models, "TelegramInboundUpdate"))
+        self.assertFalse(hasattr(models, "TelegramRetrievalRequest"))
+        self.assertFalse(hasattr(models, "TelegramRetrievalUpdate"))
+
+    def test_search_excludes_arbitrary_owned_pdf_and_convert_artifact(self):
+        from superharry.telegram import handle_telegram_update
+
+        arbitrary = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(owner=self.owner, title="Unrelated"),
+            name="unrelated.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-unrelated",
+        )
+        result = handle_telegram_update({
+            "update_id": 60,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send unrelated PDF",
+            },
+        }, transport=SimulatedTelegramTransport())
+        self.assertEqual(result["state"], "no_match")
+        self.assertFalse(any(match["id"] == arbitrary.pk for match in result["matches"]))
+
+    def test_ambiguous_selection_requires_explicit_proceed_and_persists_evidence(self):
+        from superharry.telegram import handle_telegram_update
+
+        Conversation.objects.create(owner=self.owner, title="Other report")
+        second = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(owner=self.owner, title="Second quarterly"),
+            name="quarterly-report-final.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-other",
+        )
+        self.run.selected_input_ids = [self.pdf.pk, second.pk]
+        self.run.save(update_fields=["selected_input_ids"])
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 61,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send quarterly report",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=61)
+        self.assertEqual(result["state"], "review_hold")
+
+        selected_match = request.matches[0]
+        selected = handle_telegram_update({
+            "update_id": 62,
+            "callback_query": {
+                "id": "review-62",
+                "data": f"retrieval:{request.pk}:select:{selected_match['kind']}:{selected_match['id']}",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(selected["state"], "review_hold")
+        self.assertEqual(request.state, "review_hold")
+        self.assertEqual(request.selected_id, selected_match["id"])
+        self.assertIsInstance(request.review_hold, dict)
+        self.assertEqual(request.review_hold["original_intent"], "Send quarterly report")
+        self.assertIn("matching_evidence", request.review_hold)
+        self.assertEqual(len(transport.documents), 0)
+
+        duplicate = handle_telegram_update({
+            "update_id": 63,
+            "callback_query": {
+                "id": "review-62",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertFalse(duplicate["dispatched"])
+
+    def test_review_hold_proceed_rechecks_stale_cancellation_and_revocation(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        second = ChatInput.objects.create(
+            owner=self.owner,
+            conversation=Conversation.objects.create(owner=self.owner, title="Second quarterly"),
+            name="quarterly-report-final.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-other",
+        )
+        self.run.selected_input_ids = [self.pdf.pk, second.pk]
+        self.run.save(update_fields=["selected_input_ids"])
+        initial = handle_telegram_update({
+            "update_id": 70,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send quarterly report",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=70)
+
+        selected_match = request.matches[0]
+        handle_telegram_update({
+            "update_id": 71,
+            "callback_query": {
+                "id": "review-71",
+                "data": f"retrieval:{request.pk}:select:{selected_match['kind']}:{selected_match['id']}",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+
+        request.cancelled_at = timezone.now()
+        request.state = "cancelled"
+        request.save(update_fields=["cancelled_at", "state", "updated_at"])
+        cancelled = handle_telegram_update({
+            "update_id": 72,
+            "callback_query": {
+                "id": "review-72",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.assertFalse(cancelled["dispatched"])
         self.assertEqual(len(transport.documents), 0)
