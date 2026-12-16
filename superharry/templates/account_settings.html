@@ -71,6 +71,28 @@
     {% if telegram_notice %}<p class="sh-status settings-feedback" role="status">{{ telegram_notice }}</p>{% endif %}
     {% if telegram_link %}
       <p class="sh-status" role="status">{% translate "A private Telegram chat is linked to this account." %}</p>
+      <div class="telegram-conversations">
+        <h3>{% translate "Telegram conversations" %}</h3>
+        {% for conversation in telegram_conversations %}
+          <div class="telegram-conversation">
+            <strong>{{ conversation.title }}</strong>
+            {% if conversation.pk == telegram_active_conversation_id %}<span class="sh-status">{% translate "Active" %}</span>{% endif %}
+            <form method="post" action="{% url 'account-settings' %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="telegram-conversation-switch">
+              <input type="hidden" name="conversation_id" value="{{ conversation.pk }}">
+              <button class="sh-button sh-button-secondary" type="submit">{% translate "Open" %}</button>
+            </form>
+          </div>
+        {% empty %}
+          <p class="sh-muted">{% translate "No Telegram conversations yet." %}</p>
+        {% endfor %}
+        <form method="post" action="{% url 'account-settings' %}" class="sh-actions">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="telegram-conversation-create">
+          <button class="sh-button sh-button-primary" type="submit">{% translate "Create conversation" %}</button>
+        </form>
+      </div>
       <form method="post" action="{% url 'telegram-link-revoke' %}" class="sh-actions">
         {% csrf_token %}
         <button class="sh-button sh-button-danger" type="submit">{% translate "Revoke Telegram chat" %}</button>

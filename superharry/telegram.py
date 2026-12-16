@@ -2,17 +2,21 @@ import hashlib
 import json
 import secrets
 from pathlib import Path
+from uuid import UUID
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import models, transaction
-from django.http import JsonResponse
+from django.http import HttpRequest, JsonResponse, QueryDict
+from django.utils.datastructures import MultiValueDict
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .models import (
     ChatInput,
+    ChatSubmission,
+    Conversation,
     SkillArtifact,
     SkillRun,
     TelegramChatLink,
@@ -230,10 +234,18 @@ def _send_message(transport, chat_id, text, reply_markup=None):
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
     try:
-        if hasattr(resolved, "send_message"):
-            return resolved.send_message(chat_id, text, reply_markup)
-        if callable(resolved):
-            return resolved(chat_id=chat_id, text=text, reply_markup=reply_markup)
+        chunks = [text[index:index + 4096] for index in range(0, max(len(text), 1), 4096)]
+        result = {"confirmed": True, "status": "confirmed"}
+        for chunk in chunks:
+            if hasattr(resolved, "send_message"):
+                result = resolved.send_message(chat_id, chunk, reply_markup)
+            elif callable(resolved):
+                result = resolved(chat_id=chat_id, text=chunk, reply_markup=reply_markup)
+            else:
+                return {"confirmed": False, "status": "uncertain"}
+            if isinstance(result, dict) and not result.get("confirmed"):
+                break
+        return result
     except Exception:
         return {"confirmed": False, "status": "uncertain"}
     return {"confirmed": False, "status": "uncertain"}
@@ -583,6 +595,93 @@ def _callback_parts(data):
     return None
 
 
+def _is_retrieval_intent(text):
+    normalized = (text or "").casefold()
+    has_file_type = any(
+        term in normalized
+        for term in (
+            "pdf", "docx", "word", "document", "file", "report",
+            "original", "converted", "spreadsheet", "xlsx",
+        )
+    )
+    has_action = any(
+        term in normalized
+        for term in (
+            "send ", "give ", "show ", "retrieve ", "download ",
+            "deliver ", "use ",
+        )
+    )
+    return has_file_type and has_action
+
+
+def _submit_regular_chat(account, link, text, update_id, transport):
+    from .chat import send
+    from .models import ChatSubmission, Conversation
+
+    conversation = link.active_conversation
+    if conversation is not None and conversation.owner_id != account.pk:
+        conversation = None
+        link.active_conversation = None
+        link.save(update_fields=("active_conversation",))
+
+    submission_key = UUID(int=(update_id & ((1 << 128) - 1)))
+    request = HttpRequest()
+    request.method = "POST"
+    request.user = account
+    request.POST = QueryDict(mutable=True)
+    request.POST["message"] = text
+    request.POST["submission_id"] = str(submission_key)
+    request.FILES = MultiValueDict()
+    request.META["Idempotency-Key"] = str(submission_key)
+    request.META["HTTP_IDEMPOTENCY_KEY"] = str(submission_key)
+
+    try:
+        response = send(request, conversation.pk if conversation is not None else None)
+        if getattr(response, "streaming", False):
+            for chunk in response.streaming_content:
+                if isinstance(chunk, bytes):
+                    chunk.decode("utf-8", errors="replace")
+    except Exception:
+        _send_message(transport, link.private_chat_id, "The chat response could not be completed.")
+        return {"created": False, "state": "blocked", "dispatched": False}
+
+    submission = (
+        ChatSubmission.objects.select_related("reply", "reply__conversation")
+        .filter(owner=account, key=submission_key)
+        .first()
+    )
+    if submission is None:
+        error = "The chat request could not be admitted."
+        if getattr(response, "status_code", 200) == 403:
+            error = "This account cannot submit chat messages."
+        elif getattr(response, "status_code", 200) == 429:
+            error = "The account chat quota has been reached."
+        elif getattr(response, "status_code", 200) == 409:
+            error = "A chat response is already active."
+        _send_message(transport, link.private_chat_id, error)
+        return {"created": False, "state": "blocked", "dispatched": False}
+
+    target = submission.reply.conversation
+    target.last_opened_at = timezone.now()
+    target.save(update_fields=("last_opened_at",))
+    if link.active_conversation_id != target.pk:
+        link.active_conversation = target
+        link.save(update_fields=("active_conversation",))
+
+    submission.reply.refresh_from_db()
+    reply_text = (submission.reply.content or "").strip()
+    if not reply_text:
+        reply_text = "The chat response is still being processed."
+    _send_message(transport, link.private_chat_id, reply_text)
+    return {
+        "created": True,
+        "state": "delivered" if submission.reply.complete else "pending",
+        "submission_id": str(submission.key),
+        "conversation_id": target.pk,
+        "dispatched": True,
+    }
+
+
 def handle_telegram_update(update, transport=None):
     update_id = _update_identity(update)
     callback = update.get("callback_query") or {}
@@ -618,6 +717,14 @@ def handle_telegram_update(update, transport=None):
                     "state": existing_request.state,
                     "request_id": existing_request.pk,
                     "matches": existing_request.matches,
+                    "dispatched": False,
+                }
+            if inbound.chat_submission_id is not None:
+                return {
+                    "created": False,
+                    "state": "delivered" if inbound.chat_submission.reply.complete else "pending",
+                    "submission_id": str(inbound.chat_submission.key),
+                    "conversation_id": inbound.chat_submission.reply.conversation_id,
                     "dispatched": False,
                 }
             return {"created": False, "state": "blocked", "dispatched": False}
@@ -830,6 +937,24 @@ def handle_telegram_update(update, transport=None):
         if not text or text.startswith("/start"):
             return {"created": False, "state": "blocked", "dispatched": False}
 
+        if text.casefold() == "/reset":
+            previous = link.active_conversation
+            model = previous.preferred_model if previous is not None else "auto"
+            memory_enabled = previous.memory_enabled if previous is not None else True
+            target = Conversation.objects.create(
+                owner=account,
+                title="Telegram conversation",
+                memory_enabled=memory_enabled,
+                preferred_model=model,
+                reasoning_effort=previous.reasoning_effort if previous is not None else "none",
+            )
+            link.active_conversation = target
+            link.save(update_fields=("active_conversation",))
+            _send_message(transport, link.private_chat_id, "New Telegram conversation created.")
+            inbound.update_type = "chat"
+            inbound.save(update_fields=("update_type",))
+            return {"created": True, "state": "reset", "conversation_id": target.pk, "dispatched": True}
+
         held = (
             TelegramFileRetrievalRequest.objects.select_for_update()
             .filter(account=account, state__in={"held", "review_hold"})
@@ -865,6 +990,20 @@ def handle_telegram_update(update, transport=None):
                 "dispatched": False,
                 "review_hold": held.review_hold,
             }
+
+        if not _is_retrieval_intent(text):
+            inbound.update_type = "chat"
+            inbound.save(update_fields=("update_type",))
+            result = _submit_regular_chat(account, link, text, update_id, transport)
+            if result.get("submission_id"):
+                submission = ChatSubmission.objects.select_related("reply").filter(
+                    owner=account,
+                    key=result["submission_id"],
+                ).first()
+                if submission is not None:
+                    inbound.chat_submission = submission
+                    inbound.save(update_fields=("chat_submission",))
+            return result
 
         retrieval = TelegramFileRetrievalRequest.objects.create(
             account=account,
