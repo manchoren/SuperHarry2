@@ -229,10 +229,13 @@ def _send_message(transport, chat_id, text, reply_markup=None):
     resolved = _resolve_transport(transport)
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
-    if hasattr(resolved, "send_message"):
-        return resolved.send_message(chat_id, text, reply_markup)
-    if callable(resolved):
-        return resolved(chat_id=chat_id, text=text, reply_markup=reply_markup)
+    try:
+        if hasattr(resolved, "send_message"):
+            return resolved.send_message(chat_id, text, reply_markup)
+        if callable(resolved):
+            return resolved(chat_id=chat_id, text=text, reply_markup=reply_markup)
+    except Exception:
+        return {"confirmed": False, "status": "uncertain"}
     return {"confirmed": False, "status": "uncertain"}
 
 
@@ -240,12 +243,15 @@ def _send_document(transport, chat_id, name, payload):
     resolved = _resolve_transport(transport)
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
-    if hasattr(resolved, "send_document"):
-        return resolved.send_document(chat_id, name, payload)
-    if hasattr(resolved, "sendDocument"):
-        return resolved.sendDocument(chat_id, name, payload)
-    if callable(resolved):
-        return resolved(chat_id=chat_id, name=name, payload=payload)
+    try:
+        if hasattr(resolved, "send_document"):
+            return resolved.send_document(chat_id, name, payload)
+        if hasattr(resolved, "sendDocument"):
+            return resolved.sendDocument(chat_id, name, payload)
+        if callable(resolved):
+            return resolved(chat_id=chat_id, name=name, payload=payload)
+    except Exception:
+        return {"confirmed": False, "status": "uncertain"}
     return {"confirmed": False, "status": "uncertain"}
 
 
@@ -291,6 +297,67 @@ def _clear_retrieval_match(match, intent, match_count):
     if wants_docx and match["kind"] != "artifact":
         return False
     return True
+
+
+def _review_proceed_hold_cancel_keyboard(request_id):
+    return {
+        "inline_keyboard": [[
+            {"text": "Proceed", "callback_data": f"retrieval:{request_id}:proceed"},
+            {"text": "Hold", "callback_data": f"retrieval:{request_id}:hold"},
+            {"text": "Cancel", "callback_data": f"retrieval:{request_id}:cancel"},
+        ]]
+    }
+
+
+def _clear_review_selection(retrieval):
+    retrieval.selected_kind = ""
+    retrieval.selected_id = None
+    retrieval.conversation_id = None
+    retrieval.proposed_name = ""
+    retrieval.proposed_file = {}
+    retrieval.matching_evidence = {}
+
+
+def _apply_clarified_retrieval(retrieval, account, clarified_intent):
+    matches = search_retrieval_matches(account, clarified_intent)
+    retrieval.original_intent = clarified_intent
+    retrieval.matches = matches
+
+    if len(matches) == 1:
+        match = matches[0]
+        if _clear_retrieval_match(match, clarified_intent, 1):
+            retrieval.selected_kind = match["kind"]
+            retrieval.selected_id = match["id"]
+            retrieval.conversation_id = match.get("conversation_id")
+            retrieval.proposed_name = match["name"]
+            retrieval.proposed_file = match
+            retrieval.matching_evidence = match.get("evidence") or {}
+        else:
+            _clear_review_selection(retrieval)
+            retrieval.matching_evidence = match.get("evidence") or {}
+            retrieval.proposed_file = match
+    else:
+        _clear_review_selection(retrieval)
+        if matches:
+            retrieval.matching_evidence = [
+                match.get("evidence") or {} for match in matches
+            ]
+
+    retrieval.review_hold = {
+        "original_intent": clarified_intent,
+        "proposed_file": retrieval.proposed_file,
+        "matching_evidence": retrieval.matching_evidence,
+        "resolution": "clarification",
+    }
+    retrieval.state = "review_hold"
+    retrieval.delivery_outcome = "review_hold"
+    retrieval.save(update_fields=[
+        "original_intent", "matches", "selected_kind", "selected_id",
+        "conversation_id", "proposed_name", "proposed_file",
+        "matching_evidence", "review_hold", "state", "delivery_outcome",
+        "updated_at",
+    ])
+    return matches
 
 
 def telegram_delivery(request_id, transport=None):
@@ -417,6 +484,11 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
             retrieval.state = "uncertain"
             retrieval.delivery_outcome = "exhausted"
             retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+            _acknowledge(
+                retrieval,
+                transport,
+                "Retry limit reached. No more sends will be attempted.",
+            )
             return {"dispatched": False, "outcome": "exhausted", "state": "uncertain"}
 
         if retrieval.state == "uncertain":
@@ -443,6 +515,11 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
         retrieval.state = "uncertain"
         retrieval.delivery_outcome = "exhausted"
         retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+        _acknowledge(
+            retrieval,
+            transport,
+            "Retry limit reached. No more sends will be attempted.",
+        )
         return {"dispatched": True, "outcome": "exhausted", "state": "uncertain"}
 
     return {
@@ -643,7 +720,13 @@ def handle_telegram_update(update, transport=None):
                 retrieval.delivery_outcome = "held"
                 retrieval.review_hold["resolution"] = "held"
                 retrieval.save(update_fields=["state", "delivery_outcome", "review_hold", "updated_at"])
-                _acknowledge(retrieval, transport, "Retrieval held. No document was dispatched.")
+                buttons = _review_proceed_hold_cancel_keyboard(retrieval.pk)
+                _acknowledge(
+                    retrieval,
+                    transport,
+                    "Retrieval held. Send a clarification, then review before delivery.",
+                    buttons,
+                )
                 return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
 
             if action == "proceed":
@@ -651,6 +734,30 @@ def handle_telegram_update(update, transport=None):
                     return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
                 if retrieval.state != "review_hold" or not retrieval.selected_id:
                     return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
+                resolved_matches = search_retrieval_matches(retrieval.account, retrieval.original_intent)
+                if not any(
+                    match["kind"] == retrieval.selected_kind
+                    and match["id"] == retrieval.selected_id
+                    for match in resolved_matches
+                ):
+                    retrieval.state = "review_hold"
+                    retrieval.delivery_outcome = "review_hold"
+                    retrieval.review_hold["resolution"] = "stale_selection"
+                    retrieval.matches = resolved_matches
+                    _clear_review_selection(retrieval)
+                    retrieval.save(update_fields=[
+                        "state", "delivery_outcome", "review_hold", "matches",
+                        "selected_kind", "selected_id", "conversation_id",
+                        "proposed_name", "proposed_file", "matching_evidence",
+                        "updated_at",
+                    ])
+                    _acknowledge(
+                        retrieval,
+                        transport,
+                        "The proposed file is stale or no longer matches the clarified intent. Review is required.",
+                        _review_proceed_hold_cancel_keyboard(retrieval.pk),
+                    )
+                    return {"created": False, "state": "review_hold", "request_id": retrieval.pk, "dispatched": False}
                 retrieval.review_hold["resolution"] = "proceed"
                 retrieval.state = "dispatching"
                 retrieval.save(update_fields=["review_hold", "state", "updated_at"])
@@ -695,13 +802,7 @@ def handle_telegram_update(update, transport=None):
                     "selected_kind", "selected_id", "conversation_id", "proposed_name",
                     "proposed_file", "matching_evidence", "review_hold", "state", "updated_at",
                 ])
-                buttons = {
-                    "inline_keyboard": [[
-                        {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
-                        {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
-                        {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
-                    ]]
-                }
+                buttons = _review_proceed_hold_cancel_keyboard(retrieval.pk)
                 evidence = selected_match.get("evidence") or {}
                 _acknowledge(
                     retrieval,
@@ -728,6 +829,42 @@ def handle_telegram_update(update, transport=None):
         text = (message.get("text") or "").strip()
         if not text or text.startswith("/start"):
             return {"created": False, "state": "blocked", "dispatched": False}
+
+        held = (
+            TelegramFileRetrievalRequest.objects.select_for_update()
+            .filter(account=account, state__in={"held", "review_hold"})
+            .order_by("-created_at", "-pk")
+            .first()
+        )
+        if held is not None:
+            matches = _apply_clarified_retrieval(held, account, text)
+            buttons = _review_proceed_hold_cancel_keyboard(held.pk)
+            proposed = held.proposed_file or {}
+            evidence = held.matching_evidence or {}
+            if len(matches) == 1:
+                resolution_name = held.proposed_name or proposed.get("name") or "selected file"
+            elif not matches:
+                resolution_name = "no matching file"
+            else:
+                resolution_name = "multiple matching files"
+            _acknowledge(
+                held,
+                transport,
+                (
+                    f"Clarification received. Review before delivery: "
+                    f"{resolution_name} "
+                    f"(source: {evidence.get('source') or 'conversion metadata'})."
+                ),
+                buttons,
+            )
+            return {
+                "created": False,
+                "state": "review_hold",
+                "request_id": held.pk,
+                "matches": held.matches,
+                "dispatched": False,
+                "review_hold": held.review_hold,
+            }
 
         retrieval = TelegramFileRetrievalRequest.objects.create(
             account=account,
@@ -826,13 +963,7 @@ def handle_telegram_update(update, transport=None):
             "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
             "matching_evidence", "proposed_file", "review_hold", "state", "updated_at",
         ])
-        buttons = {
-            "inline_keyboard": [[
-                {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
-                {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
-                {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
-            ]]
-        }
+        buttons = _review_proceed_hold_cancel_keyboard(retrieval.pk)
         evidence = match.get("evidence") or {}
         _acknowledge(
             retrieval,
