@@ -2,6 +2,8 @@
 
 Published as [issue #282](https://github.com/manchoren/SuperHarry2/issues/282).
 
+This specification describes the file retrieval release. The approved [Telegram conversations specification](telegram-conversations-design.md) changes how new messages will be routed and preserves existing retrieval records and pending-request controls.
+
 ## Problem statement
 
 A user who converted a file in SuperHarry2 should be able to ask for the original from Telegram. The user needs a clear outcome even if the process restarts, the request is ambiguous, or Telegram does not confirm delivery.

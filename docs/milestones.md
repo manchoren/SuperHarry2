@@ -44,6 +44,11 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Pending acceptance. Link a private chat to a dedicated test account and retrieve the original PDF of a web conversion through the registered SuperHarry bot in Docker.
 - Exercise cross-account isolation, ambiguity, cancellation, restart recovery, review holds, and uncertain delivery through simulated Telegram transport. Record live bot acceptance separately. See the [Telegram file retrieval specification](telegram-file-retrieval-spec.md).
 
+## 6. Telegram conversations
+
+- Pending implementation and acceptance. Run Telegram messages through the regular SuperHarry2 conversation pipeline. Verify conversation and model controls, `/reset`, account policy, duplicate updates, recovery, and delivery.
+- Record live bot evidence for conversation context, reset, file delivery, and a tool approval through the web app. See the [Telegram conversations specification](telegram-conversations-design.md).
+
 ## Current evidence
 
 Controlled development coverage is checked in as executable tests and Docker/browser smoke suites. The active operator commands and environment boundaries are in the [runbook](vm-runbook.md).

@@ -98,6 +98,8 @@ The repository-managed Playwright skill is a narrow browsing exception: the owne
 
 The approved first Telegram delivery links a private bot chat to a SuperHarry2 account and searches that account's existing files and conversion history. The application persists requests, checks access before delivery, and records the Telegram outcome. A review point before dispatch can hold delivery for clarification. See the [Telegram file retrieval specification](telegram-file-retrieval-spec.md).
 
+The approved [Telegram conversations specification](telegram-conversations-design.md) extends that link to the regular conversation pipeline. SuperHarry2 owns the model route, conversation history, and account policy. Telegram Settings manages the active conversation, and deployment manages one receiver per bot. Existing links and pending retrieval workflows carry forward. Implementation and live acceptance are pending.
+
 ## Debian package findings
 
 Keep CVEs in Debian repository packages visible in scan reports and non-blocking by default. Explicitly review findings that could break sandbox isolation or expose credentials before release. Check the installed package version against the [Debian Security Tracker](https://security-tracker.debian.org/tracker/).
