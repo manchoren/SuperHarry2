@@ -87,11 +87,15 @@ class TelegramLinkTests(TestCase):
         payload = self.generate_challenge().json()
         linked = self.telegram_update("/start " + payload["token"])
         self.assertEqual(linked.status_code, 200)
+        pending_payload = self.generate_challenge().json()
+        pending_challenge = TelegramLinkChallenge.objects.get(token=pending_payload["token"])
 
         revoked = self.client.post(reverse("telegram-link-revoke"))
         self.assertEqual(revoked.status_code, 200)
         challenge = TelegramLinkChallenge.objects.get(token=payload["token"])
         self.assertTrue(challenge.revoked)
+        pending_challenge.refresh_from_db()
+        self.assertTrue(pending_challenge.revoked)
         link = TelegramChatLink.objects.get(account=self.user)
         self.assertIsNotNone(link.revoked_at)
 
@@ -101,6 +105,8 @@ class TelegramLinkTests(TestCase):
 
         reused = self.telegram_update("/start " + payload["token"])
         self.assertIn(reused.status_code, (409, 410, 400))
+        pending_reused = self.telegram_update("/start " + pending_payload["token"])
+        self.assertIn(pending_reused.status_code, (409, 410, 400))
 
     def test_settings_controls_use_shared_buttons_and_link_requires_login(self):
         response = self.client.get(reverse("account-settings"))

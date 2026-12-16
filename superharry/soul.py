@@ -11,13 +11,12 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from PIL import Image, ImageOps, UnidentifiedImageError
-from django.utils import timezone
 from django.utils.translation import gettext, gettext_lazy, ngettext
 
 from .gateway import GatewayFailure, available_route_catalog
-from .models import ChatLimits, ModelFavorite, ModelVisibility, TelegramChatLink, TelegramLinkChallenge, UserProfile
+from .models import ChatLimits, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile
 from .languages import SUPPORTED_INTERFACE_LANGUAGES
-from .telegram import active_telegram_link, create_telegram_challenge
+from .telegram import active_telegram_link, create_telegram_challenge, revoke_telegram_link
 
 
 class ProfileForm(forms.ModelForm):
@@ -164,10 +163,7 @@ def settings(request):
             telegram_notice = gettext("Telegram linking challenge created.")
         elif action == "telegram-revoke":
             active_settings_section = "telegram"
-            now = timezone.now()
-            with transaction.atomic():
-                TelegramChatLink.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
-                TelegramLinkChallenge.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
+            revoke_telegram_link(request.user)
             telegram_link = None
             telegram_notice = gettext("Telegram chat revoked.")
         else:

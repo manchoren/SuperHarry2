@@ -33,6 +33,19 @@ def create_telegram_challenge(account):
     return challenge
 
 
+def revoke_telegram_link(account):
+    now = timezone.now()
+    with transaction.atomic():
+        TelegramChatLink.objects.filter(
+            account=account,
+            revoked_at__isnull=True,
+        ).update(revoked_at=now)
+        TelegramLinkChallenge.objects.filter(
+            account=account,
+            revoked_at__isnull=True,
+        ).update(revoked_at=now)
+
+
 @login_required
 @require_POST
 def link_challenge(request):
@@ -58,10 +71,7 @@ def link_challenge(request):
 @login_required
 @require_POST
 def revoke_link(request):
-    now = timezone.now()
-    with transaction.atomic():
-        TelegramChatLink.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
-        TelegramLinkChallenge.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
+    revoke_telegram_link(request.user)
     request.session["active_settings_section"] = "telegram"
     if "text/html" in request.headers.get("Accept", ""):
         return redirect("account-settings")
