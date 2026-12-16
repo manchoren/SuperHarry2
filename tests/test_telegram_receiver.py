@@ -52,6 +52,14 @@ class TelegramReceiverTests(TestCase):
         self.assertTrue(result["long_polling_allowed"])
         self.assertEqual(result["bot"]["username"], "SuperHarryBot")
 
+    def test_webhook_mode_requires_private_validation_secret(self):
+        from scripts.telegram_receiver import ReceiverApiError, configure_webhook
+
+        os.environ["TELEGRAM_WEBHOOK_URL"] = "https://example.invalid/telegram/webhook"
+        os.environ.pop("TELEGRAM_WEBHOOK_SECRET", None)
+        with self.assertRaises(ReceiverApiError):
+            configure_webhook(FakeApi())
+
 
 class TelegramDeploymentTests(TestCase):
     def test_compose_manages_a_restartable_private_receiver_service(self):

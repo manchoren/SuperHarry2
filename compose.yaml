@@ -76,7 +76,7 @@ services:
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
-      TELEGRAM_RECEIVER_MODE: ${TELEGRAM_RECEIVER_MODE:-polling}
+      TELEGRAM_RECEIVER_MODE: ${TELEGRAM_RECEIVER_MODE:-disabled}
       TELEGRAM_RECEIVER_LOCK_FILE: /data/telegram_receiver.lock
       TELEGRAM_RECEIVER_OFFSET_FILE: /data/telegram_receiver.offset
       TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
