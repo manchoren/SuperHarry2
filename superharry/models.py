@@ -1,9 +1,18 @@
 import uuid
+import secrets
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+
+def telegram_challenge_expiration():
+    return timezone.now() + timezone.timedelta(minutes=10)
+
+
+def telegram_challenge_token():
+    return secrets.token_urlsafe(32)
 
 
 class UserProfile(models.Model):
@@ -18,6 +27,33 @@ class UserProfile(models.Model):
         choices=(("en", "English"), ("es-419", "Español (Latinoamérica)")),
         default="en",
     )
+
+
+class TelegramLinkChallenge(models.Model):
+    account = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_link_challenges")
+    token = models.CharField(max_length=64, unique=True, default=telegram_challenge_token)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(default=telegram_challenge_expiration)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    telegram_user_id = models.BigIntegerField(null=True, blank=True)
+    private_chat_id = models.BigIntegerField(null=True, blank=True)
+
+    @property
+    def used(self):
+        return self.consumed_at is not None
+
+    @property
+    def revoked(self):
+        return self.revoked_at is not None
+
+
+class TelegramChatLink(models.Model):
+    account = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_chat_link")
+    telegram_user_id = models.BigIntegerField()
+    private_chat_id = models.BigIntegerField()
+    linked_at = models.DateTimeField(default=timezone.now)
+    revoked_at = models.DateTimeField(null=True, blank=True)
 
 
 class ModelVisibility(models.Model):
