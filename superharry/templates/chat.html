@@ -189,10 +189,23 @@
     </details>
     <details class="composer-popover sh-disclosure">
       <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> {% translate "Skills" %}</summary>
-      <div class="composer-panel sh-popover"><label for="skill-menu-search">{% translate "Insert skill mention" %}</label>
-        <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="{% translate 'Search skills' %}">
-        <datalist id="available-skills">{% for item in available_skills %}<option value="{{ item.name }}" label="{{ item.purpose }}">{% endfor %}</datalist>
-        <small>Select a skill to insert its editable <code>/name</code> mention.</small>
+      <div class="composer-panel sh-popover chat-skills-panel">
+        <input type="hidden" name="auto_tool_discovery" value="off">
+        <div class="chat-skills-options">
+          <label class="sh-check">
+            <input id="auto-tool-discovery" type="checkbox" name="auto_tool_discovery" value="on"{% if auto_tool_discovery %} checked{% endif %}>
+            <span>{% translate "Discover tools automatically" %}</span>
+          </label>
+          <button type="button" id="close-chat-skills" class="sh-button sh-button-quiet" aria-label="{% translate 'Close' %}" title="{% translate 'Close' %}">
+            <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-x"></use></svg>
+          </button>
+        </div>
+        <div class="sh-field chat-skills-search">
+          <label for="skill-menu-search">{% translate "Insert skill mention" %}</label>
+          <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="{% translate 'Search skills' %}" aria-describedby="skill-menu-help">
+          <datalist id="available-skills">{% for item in available_skills %}<option value="{{ item.name }}" label="{{ item.purpose }}">{% endfor %}</datalist>
+          <small id="skill-menu-help">Select a skill to insert its editable <code>/name</code> mention.</small>
+        </div>
       </div>
     </details>
     <details class="composer-popover model-controls sh-disclosure">

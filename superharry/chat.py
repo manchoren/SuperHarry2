@@ -848,6 +848,7 @@ def page(request, conversation_id=None):
         else None
     )
     history = ()
+    auto_tool_discovery = True
     chat_attachments = []
     conversation_sources = []
     result_files = []
@@ -860,6 +861,8 @@ def page(request, conversation_id=None):
         ).order_by("turn_order", "pk")
         from .skill_lifecycle import execution_outcome, execution_uncertain
         for message in history:
+            if message.role == Message.Role.USER:
+                auto_tool_discovery = message.auto_tool_discovery
             message.activity_groups = saved_activity_groups(message.activity)
             message.cancelled_attempt = (
                 message.role == Message.Role.ASSISTANT
@@ -1025,6 +1028,7 @@ def page(request, conversation_id=None):
         "response_reservation_tokens": limits.response_reservation_tokens,
         "conversation_events": conversation.events.exclude(content="Auto model is unknown").order_by("created_at", "pk") if conversation else (),
         "available_skills": available_skills,
+        "auto_tool_discovery": auto_tool_discovery,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
         "active_submission_key": active_submission_for_conversation.key if active_submission_for_conversation else None,
@@ -1563,6 +1567,7 @@ def send(request, conversation_id=None):
                 pass
         attachment_data.append((attachment.name[:255], payload, media))
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
+    auto_tool_discovery = request.POST.get("auto_tool_discovery", "on") != "off"
     def create_reply():
         if conversation is None:
             UserProfile.objects.update_or_create(user=request.user, defaults={"preferred_model": model_selection})
@@ -1579,6 +1584,7 @@ def send(request, conversation_id=None):
             content=text,
             selected_skill=selected_name,
             selected_skills=mention_names,
+            auto_tool_discovery=auto_tool_discovery,
         )
         for name, payload, media in attachment_data:
             ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
@@ -1600,6 +1606,8 @@ def send(request, conversation_id=None):
     if memory_enabled:
         identity += (True,)
     identity += ("reasoning", reasoning_effort)
+    if not auto_tool_discovery:
+        identity += ("auto_tool_discovery", False)
     return start_submission(request, identity, create_reply, text, selected_skill, skill_mentions, route_id, reasoning_effort)
 
 

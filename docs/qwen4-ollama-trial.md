@@ -59,3 +59,10 @@ installed launcher at sign-in or during deployment if the server is offline,
 and retries failed runs.
 The model is an explicit selection and Auto continues to use its Ollama
 fallback.
+
+Interactive Qwen 4 chat requests start with a compact tool discovery definition.
+The model can request additional tool definitions in later rounds, and an
+explicit skill selection exposes skill invocation on the first request. Tool
+execution keeps the existing authorization and argument checks. Provisioning
+sets a minimum 240-second timeout on the Qwen 4 OmniRoute connection to allow
+for CPU prompt processing.

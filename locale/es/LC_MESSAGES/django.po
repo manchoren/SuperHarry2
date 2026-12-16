@@ -1637,3 +1637,6 @@ msgstr "Compactación no disponible"
 
 msgid "Pending"
 msgstr "En espera"
+
+msgid "Discover tools automatically"
+msgstr "Buscar herramientas automáticamente"

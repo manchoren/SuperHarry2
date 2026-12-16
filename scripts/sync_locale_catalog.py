@@ -38,6 +38,7 @@ SERVER_IDS = {
     "Attach files",
     "Skills",
     "Insert skill mention",
+    "Discover tools automatically",
     "Search skills",
     "Model",
     "Search models",

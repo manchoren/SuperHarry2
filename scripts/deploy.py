@@ -130,7 +130,30 @@ def fingerprint():
     return result
 
 
+def check_docker_engine(env):
+    try:
+        result = subprocess.run(
+            ["docker", "version", "--format", "{{.Server.Version}}"],
+            cwd=ROOT, env=env, capture_output=True, text=True, errors="replace",
+        )
+    except FileNotFoundError:
+        raise RuntimeError("Docker CLI was not found. Install Docker and make sure it is on PATH.") from None
+
+    if result.returncode == 0:
+        return
+
+    detail = result.stderr.strip() or result.stdout.strip() or f"Docker exited with status {result.returncode}."
+    if "dockerdesktoplinuxengine" in detail.lower():
+        raise RuntimeError(
+            "Docker Desktop's Linux engine is unavailable. Open Docker Desktop and wait for the engine to start. "
+            "Run `docker version` and confirm it shows a Server section, then rerun `python scripts/deploy.py`."
+            f"\nDocker reported: {detail}"
+        )
+    raise RuntimeError(f"Could not reach the Docker engine. Check that Docker is running and retry.\nDocker reported: {detail}")
+
+
 def deploy(env):
+    check_docker_engine(env)
     if __package__:
         from .provision import provision_llama_cpp
     else:

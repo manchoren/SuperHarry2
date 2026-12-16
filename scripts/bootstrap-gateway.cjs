@@ -78,6 +78,15 @@ async function registerLocalModels({name, prefix, baseUrl}, models, {cookie, inf
       connection = created.data.connection;
     }
     if (!connection?.id) throw new Error("OmniRoute did not return the local provider connection.");
+    if (model.timeoutMs && !(connection.providerSpecificData?.timeoutMs >= model.timeoutMs)) {
+      const updated = await request(`/api/providers/${encodeURIComponent(connection.id)}`, {
+        method: "PUT", cookie, payload: {providerSpecificData: {timeoutMs: model.timeoutMs}},
+      });
+      if (updated.data.connection?.providerSpecificData?.timeoutMs !== model.timeoutMs) {
+        throw new Error("OmniRoute did not apply the local provider timeout.");
+      }
+    }
+
 
     const customModels = await request(`/api/provider-models?provider=${encodeURIComponent(node.id)}`, { token: management });
     const knownModels = Array.isArray(customModels.data.models) ? customModels.data.models : [];
@@ -126,6 +135,7 @@ async function bootstrap(input) {
       baseUrl: "http://host.docker.internal:18084/v1",
     }, [{
       name: input.llamaCppModel, available: true, contextWindow: input.llamaCppContextWindow,
+      timeoutMs: input.llamaCppModel.startsWith("qwen4:") ? 240000 : undefined,
     }], {cookie, inference: input.inference, management: input.management});
     return {localRoute: routes[input.llamaCppModel] || ""};
   }

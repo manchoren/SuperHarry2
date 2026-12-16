@@ -90,6 +90,11 @@ function closeComposerPopovers(except = null) {
     if (popover !== except) popover.open = false;
   });
 }
+document.querySelector("#close-chat-skills")?.addEventListener("click", (event) => {
+  const popover = event.currentTarget.closest("details");
+  popover.open = false;
+  popover.querySelector("summary").focus({preventScroll: true});
+});
 composerPopovers.forEach((popover) => {
   popover.addEventListener("toggle", () => {
     if (popover.open) closeComposerPopovers(popover);
@@ -962,9 +967,11 @@ composer?.querySelector("#message")?.addEventListener("input", () => {
   composerSubmissionState = "changed";
   freshSubmissionId(composer);
 });
-composer?.querySelector("#attachment")?.addEventListener("change", () => {
-  composerSubmissionState = "changed";
-  freshSubmissionId(composer);
+composer?.querySelectorAll("#attachment, #auto-tool-discovery").forEach((field) => {
+  field.addEventListener("change", () => {
+    composerSubmissionState = "changed";
+    freshSubmissionId(composer);
+  });
 });
 
 function ensureConversationSidebarRow(item) {

@@ -6,6 +6,7 @@ import re
 import threading
 import time
 from contextlib import closing, nullcontext
+from copy import deepcopy
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
@@ -66,6 +67,37 @@ from .chat_audit import ERROR_MAPPINGS, attach_diagnostic_to_attempt, update_pro
 from .skill_lifecycle import preparation_status
 from .soul import guidance
 from .text_skills import text_skill
+
+
+def tool_discovery_definition(tools):
+    names = [tool["function"]["name"] for tool in tools]
+    return {
+        "type": "function",
+        "function": {
+            "name": "request_tools",
+            "description": (
+                "Load tools needed to act on the user's request, including files, skills, "
+                "scheduling and workspace tasks. For regular conversation, answer directly."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"names": {"type": "array", "items": {"type": "string", "enum": names}}},
+                "required": ["names"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def requested_tool_definitions(arguments, available_tools, active_tools):
+    try:
+        names = json.loads(arguments)["names"]
+    except (ValueError, TypeError, KeyError):
+        return []
+    if not isinstance(names, list) or not all(isinstance(name, str) and name in available_tools for name in names):
+        return []
+    active_names = {tool["function"]["name"] for tool in active_tools}
+    return [available_tools[name] for name in dict.fromkeys(names) if name not in active_names]
 
 
 def resolve_document_skill_name(name, input_text):
@@ -629,10 +661,34 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             if estimate_tokens(context) + limits.response_reservation_tokens > capacity:
                 raise GatewayFailure("The request is still too large after context compaction; the original history is intact.")
         kwargs = {"route_id": route_id, "reasoning_effort": reasoning_effort, "on_submit": submission.mark_submitted}
-        if not scheduled and skill is None:
-            kwargs["tools"] = [current_schedule_tool(), EXECUTE_WORKSPACE_COMMAND_TOOL, DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
-        if scheduled and skill is None:
-            kwargs["tools"] = [USER_INPUT_TOOL, current_schedule_tool(), EXECUTE_WORKSPACE_COMMAND_TOOL, DISCOVER_SKILLS_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL, CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL]
+        auto_tool_discovery = scheduled or reply.prompt.auto_tool_discovery
+        explicit_skill_names = {
+            item["name"] for item in skill_mentions or () if item["available"]
+        }
+        if selected_skill:
+            explicit_skill_names.add(selected_skill["name"])
+        if skill is None:
+            if auto_tool_discovery:
+                kwargs["tools"] = [
+                    current_schedule_tool(), EXECUTE_WORKSPACE_COMMAND_TOOL, DISCOVER_SKILLS_TOOL,
+                    SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL,
+                    CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL,
+                ]
+                if scheduled:
+                    kwargs["tools"].insert(0, USER_INPUT_TOOL)
+            elif explicit_skill_names:
+                invocation = deepcopy(INVOKE_SKILL_TOOL)
+                invocation["function"]["parameters"]["properties"]["name"]["enum"] = sorted(explicit_skill_names)
+                kwargs["tools"] = [invocation]
+        explicit_skill_keys = {name.casefold() for name in explicit_skill_names}
+        available_tools = {}
+        if auto_tool_discovery and route_id.startswith("superharry-llama/qwen4:") and kwargs.get("tools"):
+            tools = kwargs["tools"]
+            available_tools = {tool["function"]["name"]: tool for tool in tools}
+            initial_tools = [tool_discovery_definition(tools)]
+            if selected_skill or skill_mentions:
+                initial_tools.append(INVOKE_SKILL_TOOL)
+            kwargs["tools"] = initial_tools
         guidance_sent = False
         tool_rounds = 0
         reasoning_started = None
@@ -655,6 +711,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 cancelled = True
                 break
             followup = None
+            loaded_tools = False
             cancellation_token = _STREAM_CANCELLATION_CHECK.set(cancellation_check)
             try:
                 upstream = stream_reply(context, **kwargs)
@@ -723,6 +780,23 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                     needs_user_input = False
                     if isinstance(text, dict) and "tool_call" in text:
                         call = text["tool_call"]
+                        if available_tools and call.get("name") == "request_tools" and kwargs.get("tools"):
+                            definitions = requested_tool_definitions(
+                                call.get("arguments"), available_tools, kwargs["tools"],
+                            )
+                            if definitions:
+                                kwargs["tools"] = [*kwargs["tools"], *definitions]
+                                call_id = call.get("id") or f"request-tools-{len(kwargs['tools'])}"
+                                context.extend([
+                                    {"role": "assistant", "content": None, "tool_calls": [{
+                                        "id": call_id, "type": "function", "function": {
+                                            "name": "request_tools", "arguments": call["arguments"],
+                                        },
+                                    }]},
+                                    {"role": "tool", "tool_call_id": call_id, "content": "Tools loaded."},
+                                ])
+                                loaded_tools = True
+                                break
                         tool_label = _activity_tool_label(call.get("name") or "")
                         if reasoning_started is not None:
                             duration_ms = max(0, int((time.monotonic() - reasoning_started) * 1000))
@@ -750,7 +824,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                             raise ToolBudgetExhausted(
                                 "The bounded tool-call budget was exhausted. Submit a new Chat message to retry."
                             )
-                        if call.get("name") not in allowed:
+                        if call.get("name") == "request_tools" or call.get("name") not in allowed:
                             text = "The requested tool is unavailable for this task."
                         elif call.get("name") in ("create_skill", "update_skill", "prepare_skill") and max_response_characters - len(reply.content) < 220:
                             text = "The response limit is too small to report this skill action."
@@ -972,6 +1046,18 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     raise ValueError
                                 if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", args["name"]):
                                     raise ValueError
+                                resolved_skill_name = resolve_document_skill_name(args["name"], args["input"])
+                                if not auto_tool_discovery and (
+                                    args["name"].casefold() not in explicit_skill_keys
+                                    or resolved_skill_name.casefold() not in explicit_skill_keys
+                                ):
+                                    raise SkillInvocationRejection({
+                                        "status": "rejected",
+                                        "error_code": "skill_not_selected",
+                                        "retryable": False,
+                                        "message": "The user did not explicitly select this skill.",
+                                        "guidance": "Use only the skill names selected by the user.",
+                                    })
                                 skill_invocation_key = json.dumps(args, sort_keys=True, ensure_ascii=False)
                                 if skill_invocation_key in skill_invocations:
                                     raise SkillInvocationRejection({
@@ -991,7 +1077,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                         "message": "The bounded same-turn skill recovery retry budget was exhausted.",
                                         "guidance": "Submit a new Chat message to try the request again.",
                                     })
-                                args["name"] = resolve_document_skill_name(args["name"], args["input"])
+                                args["name"] = resolved_skill_name
                                 validate_action_document_skill(args["name"], args["input"])
                                 if "action_request" in args and args["name"] != "playwright":
                                     raise ValueError("Website action requests are only available to Playwright.")
@@ -1565,6 +1651,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 cancelled = True
             if cancelled:
                 break
+            if loaded_tools:
+                continue
             if followup is None:
                 break
             tool_rounds += 1
