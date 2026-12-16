@@ -74,6 +74,11 @@ zero deliveries, or mismatches return `blocked` or `failed`; they never return
 `live_polling_complete`. Live evidence must be written separately and must
 include the bot username and matching result, without any private token.
 
+The live receiver fails closed for missing or unreadable token files. During
+preflight, `getMe` is required and, when `TELEGRAM_BOT_USERNAME` is configured,
+its returned username must match exactly. A wrong bot or missing `getMe`
+username blocks startup. Error and report output contain no private bot token.
+
 ## Live acceptance status
 
 Live bot credentials and a dedicated test account/private chat were not

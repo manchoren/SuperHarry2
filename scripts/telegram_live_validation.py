@@ -96,8 +96,20 @@ class TelegramBotApi:
         return {"confirmed": True, "status": "confirmed", "document": document, "ok": True, "result": result["result"]}
 
 
-def preflight_receiver(api):
-    me = api.get_me()["result"]
+def preflight_receiver(api, expected_username=None):
+    me = (api.get_me().get("result") or {})
+    returned_username = me.get("username")
+    if expected_username is None:
+        expected_username = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip()
+    if expected_username:
+        if not returned_username:
+            raise TelegramApiError(
+                "Telegram getMe returned a bot with a missing username"
+            )
+        if returned_username != expected_username:
+            raise TelegramApiError(
+                "Telegram getMe returned the wrong bot; expected the configured username"
+            )
     webhook = api.get_webhook_info()["result"]
     webhook_url = webhook.get("url") or ""
     if webhook_url:
@@ -170,11 +182,17 @@ class LiveTelegramTransport:
 
 
 def read_private_token(path=None):
-    if path:
-        return Path(path).read_text(encoding="utf-8").strip()
-    env_path = os.environ.get("TELEGRAM_BOT_TOKEN_FILE")
-    if env_path:
-        return Path(env_path).read_text(encoding="utf-8").strip()
+    token_path = path
+    if not token_path:
+        token_path = os.environ.get("TELEGRAM_BOT_TOKEN_FILE")
+    if token_path:
+        try:
+            token = Path(token_path).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError) as exc:
+            raise TelegramApiError(
+                "Telegram bot token file is missing or unreadable"
+            ) from exc
+        return token
     return os.environ.get("TELEGRAM_BOT_TOKEN", "")
 
 
