@@ -3,8 +3,9 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import models, transaction
 from django.http import JsonResponse
+from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -36,6 +37,7 @@ def create_telegram_challenge(account):
 @require_POST
 def link_challenge(request):
     challenge = create_telegram_challenge(request.user)
+    request.session["active_settings_section"] = "telegram"
     bot_username = getattr(settings, "TELEGRAM_BOT_USERNAME", "")
     deep_link = (
         f"https://t.me/{bot_username}?start={challenge.token}"
@@ -49,7 +51,6 @@ def link_challenge(request):
     }
     if "text/html" in request.headers.get("Accept", ""):
         request.session["telegram_challenge_token"] = challenge.token
-        from django.shortcuts import redirect
         return redirect("account-settings")
     return JsonResponse(payload)
 
@@ -61,8 +62,8 @@ def revoke_link(request):
     with transaction.atomic():
         TelegramChatLink.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
         TelegramLinkChallenge.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
+    request.session["active_settings_section"] = "telegram"
     if "text/html" in request.headers.get("Accept", ""):
-        from django.shortcuts import redirect
         return redirect("account-settings")
     return JsonResponse({"revoked": True})
 
@@ -120,8 +121,9 @@ def telegram_update(request):
 
         conflict = TelegramChatLink.objects.filter(
             revoked_at__isnull=True,
-            telegram_user_id=telegram_user_id,
-            private_chat_id=chat_id,
+        ).filter(
+            models.Q(telegram_user_id=telegram_user_id)
+            | models.Q(private_chat_id=chat_id)
         ).exclude(account=challenge.account).exists()
         if conflict:
             return JsonResponse({"error": "Telegram chat belongs to another account"}, status=409)

@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from superharry.models import TelegramLinkChallenge
+from superharry.models import TelegramChatLink, TelegramLinkChallenge
 
 
 class TelegramLinkTests(TestCase):
@@ -92,6 +92,8 @@ class TelegramLinkTests(TestCase):
         self.assertEqual(revoked.status_code, 200)
         challenge = TelegramLinkChallenge.objects.get(token=payload["token"])
         self.assertTrue(challenge.revoked)
+        link = TelegramChatLink.objects.get(account=self.user)
+        self.assertIsNotNone(link.revoked_at)
 
         from superharry.telegram import active_telegram_link
 
@@ -112,6 +114,27 @@ class TelegramLinkTests(TestCase):
         self.assertEqual(challenge.status_code, 302)
         revoke = anonymous.post(reverse("telegram-link-revoke"))
         self.assertEqual(revoke.status_code, 302)
+
+    def test_create_and_revoke_actions_keep_telegram_tab_active(self):
+        created = self.client.post(
+            reverse("account-settings"),
+            {"action": "telegram-link"},
+        )
+        self.assertContains(
+            created,
+            'id="telegram-tab" href="#telegram" role="tab" aria-controls="telegram" aria-selected="true"',
+            status_code=200,
+        )
+
+        revoked = self.client.post(
+            reverse("account-settings"),
+            {"action": "telegram-revoke"},
+        )
+        self.assertContains(
+            revoked,
+            'id="telegram-tab" href="#telegram" role="tab" aria-controls="telegram" aria-selected="true"',
+            status_code=200,
+        )
 
     def test_cross_owner_cannot_claim_an_already_linked_identity(self):
         payload = self.generate_challenge().json()
@@ -136,3 +159,30 @@ class TelegramLinkTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(conflict.status_code, 409)
+
+    def test_cross_owner_cannot_claim_either_linked_component(self):
+        payload = self.generate_challenge().json()
+        self.assertEqual(self.telegram_update("/start " + payload["token"]).status_code, 200)
+
+        other = get_user_model().objects.create_user(
+            username="other-component-user",
+            password="other-synthetic-password",
+        )
+        other_client = self.client_class()
+        other_client.force_login(other)
+
+        same_user_new_chat = other_client.post(reverse("telegram-link-challenge")).json()
+        same_user_conflict = self.telegram_update(
+            "/start " + same_user_new_chat["token"],
+            chat_id=222222,
+            user_id=987654,
+        )
+        self.assertEqual(same_user_conflict.status_code, 409)
+
+        same_chat_new_user = other_client.post(reverse("telegram-link-challenge")).json()
+        same_chat_conflict = self.telegram_update(
+            "/start " + same_chat_new_user["token"],
+            chat_id=123456,
+            user_id=888888,
+        )
+        self.assertEqual(same_chat_conflict.status_code, 409)

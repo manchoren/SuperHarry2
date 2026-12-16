@@ -72,7 +72,8 @@ def settings(request):
     profile_error = ""
     profile_notice = ""
     password_notice = ""
-    active_settings_section = "profile"
+    active_settings_section = request.session.pop("active_settings_section", "profile")
+    telegram_notice = ""
     profile_form = ProfileForm(
         request.POST if request.method == "POST" and request.POST.get("action") == "profile" else None,
         instance=request.user,
@@ -158,9 +159,11 @@ def settings(request):
                 except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
                     profile_error = gettext("Choose a valid PNG or JPEG image.")
         elif action == "telegram-link":
+            active_settings_section = "telegram"
             telegram_challenge = create_telegram_challenge(request.user)
             telegram_notice = gettext("Telegram linking challenge created.")
         elif action == "telegram-revoke":
+            active_settings_section = "telegram"
             now = timezone.now()
             with transaction.atomic():
                 TelegramChatLink.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
@@ -180,21 +183,6 @@ def settings(request):
             consumed_at__isnull=True,
             revoked_at__isnull=True,
         ).first()
-    telegram_notice = ""
-    if request.method == "POST" and request.POST.get("action") == "telegram-link":
-        telegram_challenge = create_telegram_challenge(request.user)
-        telegram_notice = gettext("Telegram linking challenge created.")
-    elif request.method == "POST" and request.POST.get("action") == "telegram-revoke":
-        from django.utils import timezone
-        from .models import TelegramLinkChallenge
-
-        now = timezone.now()
-        with transaction.atomic():
-            from .models import TelegramChatLink
-            TelegramChatLink.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
-            TelegramLinkChallenge.objects.filter(account=request.user, revoked_at__isnull=True).update(revoked_at=now)
-        telegram_link = None
-        telegram_notice = gettext("Telegram chat revoked.")
     workspace_quota_form = WorkspaceQuotaForm(
         instance=ChatLimits.objects.get(pk=1),
     )
