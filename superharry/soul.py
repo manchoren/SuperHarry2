@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model, update_session_auth_hash
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
@@ -193,12 +194,7 @@ def settings(request):
                     model = (
                         telegram_link.active_conversation.preferred_model
                         if telegram_link.active_conversation_id
-                        else (
-                            UserProfile.objects.filter(user=request.user)
-                            .values_list("preferred_model", flat=True)
-                            .first()
-                            or "auto"
-                        )
+                        else telegram_link.saved_model
                     )
                 try:
                     route_catalog = available_route_catalog()
@@ -216,12 +212,17 @@ def settings(request):
                         telegram_managed=True,
                     )
                     telegram_link.active_conversation = conversation
-                    telegram_link.save(update_fields=("active_conversation",))
+                    telegram_link.saved_model = model
+                    telegram_link.saved_memory_enabled = conversation.memory_enabled
+                    telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
                     telegram_notice = gettext("Telegram conversation created.")
             else:
                 conversation = Conversation.objects.filter(
                     owner=request.user,
                     pk=request.POST.get("conversation_id"),
+                ).filter(
+                    Q(telegram_managed=True)
+                    | Q(pk=telegram_link.active_conversation_id)
                 ).first()
                 if conversation is None:
                     telegram_notice = gettext("Conversation not found.")
@@ -229,14 +230,18 @@ def settings(request):
                     telegram_link.active_conversation = conversation
                     conversation.telegram_managed = True
                     conversation.save(update_fields=("telegram_managed",))
-                    telegram_link.save(update_fields=("active_conversation",))
+                    telegram_link.saved_model = conversation.preferred_model
+                    telegram_link.saved_memory_enabled = conversation.memory_enabled
+                    telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
                     telegram_notice = gettext("Telegram conversation switched.")
                 elif action == "telegram-conversation-delete":
                     if request.POST.get("confirmed") != "1":
                         return HttpResponse(gettext("Confirm the conversation deletion first."), status=400)
                     if telegram_link.active_conversation_id == conversation.pk:
+                        telegram_link.saved_model = conversation.preferred_model
+                        telegram_link.saved_memory_enabled = conversation.memory_enabled
                         telegram_link.active_conversation = None
-                        telegram_link.save(update_fields=("active_conversation",))
+                        telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
                     conversation.delete()
                     telegram_notice = gettext("Telegram conversation deleted.")
                 elif action == "telegram-conversation-model":
@@ -254,13 +259,18 @@ def settings(request):
                     conversation.preferred_model = model
                     conversation.telegram_managed = True
                     conversation.save(update_fields=("preferred_model", "telegram_managed"))
+                    telegram_link.saved_model = model
+                    telegram_link.save(update_fields=("saved_model",))
                     telegram_notice = gettext("Telegram conversation model updated.")
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
     telegram_link = active_telegram_link(request.user)
     telegram_conversations = (
-        Conversation.objects.filter(owner=request.user).order_by("-last_opened_at", "-pk")
+        Conversation.objects.filter(owner=request.user).filter(
+            Q(telegram_managed=True)
+            | Q(pk=telegram_link.active_conversation_id)
+        ).order_by("-last_opened_at", "-pk")
         if telegram_link is not None else Conversation.objects.none()
     )
     telegram_active_conversation_id = (
@@ -274,12 +284,7 @@ def settings(request):
         telegram_model_selection = (
             active_conversation.preferred_model
             if active_conversation is not None
-            else (
-                UserProfile.objects.filter(user=request.user)
-                .values_list("preferred_model", flat=True)
-                .first()
-                or "auto"
-            )
+            else telegram_link.saved_model
         )
         try:
             telegram_catalog = available_route_catalog()

@@ -167,6 +167,27 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(submission.reply.conversation.messages.filter(role=Message.Role.USER).count(), 1)
         self.assertIn("Synthetic Telegram answer", [message["text"] for message in transport.messages])
 
+    def test_reset_without_active_conversation_uses_saved_telegram_model(self):
+        from superharry.telegram import handle_telegram_update
+
+        self.link.active_conversation = None
+        self.link.saved_model = "test/telegram-saved"
+        self.link.save(update_fields=("active_conversation", "saved_model"))
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        result = handle_telegram_update({
+            "update_id": 28,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "/reset",
+            },
+        }, transport=transport)
+
+        fresh = Conversation.objects.get(pk=result["conversation_id"])
+        self.assertEqual(fresh.preferred_model, "test/telegram-saved")
+        self.assertTrue(fresh.telegram_managed)
+
     def test_reset_preserves_history_and_carries_model_and_memory(self):
         from superharry.telegram import handle_telegram_update
 
@@ -198,6 +219,55 @@ class TelegramRetrievalTests(TestCase):
         self.link.refresh_from_db()
         self.assertEqual(self.link.active_conversation, fresh)
         self.assertIn("New Telegram conversation created.", [item["text"] for item in transport.messages])
+
+    def test_inflight_first_submission_identifies_new_origin_when_selection_changes(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        alternate = Conversation.objects.create(
+            owner=self.owner,
+            title="Switched destination",
+            telegram_managed=True,
+        )
+
+        def simulated_inference(submission, *args, **kwargs):
+            self.link.active_conversation = alternate
+            self.link.save(update_fields=("active_conversation",))
+            submission.reply.content = "Answer from the newly created origin"
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update({
+                "update_id": 34,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "Create the origin conversation",
+                },
+            }, transport=transport)
+
+        origin = Conversation.objects.get(pk=result["conversation_id"])
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.active_conversation, alternate)
+        self.assertEqual(origin.title, "Create the origin conversation")
+        self.assertTrue(any(
+            item["text"].startswith("Conversation: Create the origin conversation")
+            for item in transport.messages
+        ))
 
     def test_telegram_follow_up_reuses_active_conversation_and_saved_model(self):
         from superharry.telegram import handle_telegram_update

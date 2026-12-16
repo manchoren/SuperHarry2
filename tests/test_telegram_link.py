@@ -208,11 +208,13 @@ class TelegramLinkTests(TestCase):
             owner=self.user,
             title="Telegram one",
             preferred_model="test/model-a",
+            telegram_managed=True,
         )
         second = Conversation.objects.create(
             owner=self.user,
             title="Telegram two",
             preferred_model="test/model-b",
+            telegram_managed=True,
         )
         link.active_conversation = first
         link.save(update_fields=("active_conversation",))
@@ -259,6 +261,39 @@ class TelegramLinkTests(TestCase):
         link.refresh_from_db()
         self.assertIsNone(link.active_conversation)
         self.assertFalse(Conversation.objects.filter(pk=second.pk).exists())
+
+    def test_settings_lists_only_telegram_managed_conversations(self):
+        link = self.link_account()
+        telegram_conversation = Conversation.objects.create(
+            owner=self.user,
+            title="Telegram managed",
+            telegram_managed=True,
+        )
+        regular_conversation = Conversation.objects.create(
+            owner=self.user,
+            title="Web only",
+            telegram_managed=False,
+        )
+        link.active_conversation = telegram_conversation
+        link.save(update_fields=("active_conversation",))
+
+        response = self.client.get(reverse("account-settings"))
+
+        self.assertContains(response, "Telegram managed")
+        self.assertNotContains(response, "Web only")
+
+        blocked_switch = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-switch",
+            "conversation_id": regular_conversation.pk,
+        })
+        self.assertContains(blocked_switch, "Conversation not found.")
+        blocked_delete = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-delete",
+            "conversation_id": regular_conversation.pk,
+            "confirmed": "1",
+        })
+        self.assertContains(blocked_delete, "Conversation not found.")
+        self.assertTrue(Conversation.objects.filter(pk=regular_conversation.pk).exists())
 
     def test_create_and_model_selection_use_gateway_catalog_validation(self):
         link = self.link_account()

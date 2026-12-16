@@ -54,6 +54,8 @@ class TelegramChatLink(models.Model):
     private_chat_id = models.BigIntegerField()
     linked_at = models.DateTimeField(default=timezone.now)
     revoked_at = models.DateTimeField(null=True, blank=True)
+    saved_model = models.CharField(max_length=255, default="auto")
+    saved_memory_enabled = models.BooleanField(default=True)
     active_conversation = models.ForeignKey(
         "Conversation",
         null=True,

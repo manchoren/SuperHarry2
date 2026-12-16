@@ -634,6 +634,9 @@ def _submit_regular_chat(account, link, text, update_id, transport):
     request.POST = QueryDict(mutable=True)
     request.POST["message"] = text
     request.POST["submission_id"] = str(submission_key)
+    if conversation is None:
+        request.POST["model"] = link.saved_model
+        request.POST["memory_enabled"] = "on" if link.saved_memory_enabled else "off"
     request.FILES = MultiValueDict()
     request.META["Idempotency-Key"] = str(submission_key)
     request.META["HTTP_IDEMPOTENCY_KEY"] = str(submission_key)
@@ -671,14 +674,20 @@ def _submit_regular_chat(account, link, text, update_id, transport):
     link.refresh_from_db(fields=("active_conversation",))
     if active_conversation_id_at_start is None and link.active_conversation_id is None:
         link.active_conversation = target
-        link.save(update_fields=("active_conversation",))
+        link.saved_model = target.preferred_model
+        link.saved_memory_enabled = target.memory_enabled
+        link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
 
     submission.reply.refresh_from_db()
     reply_text = (submission.reply.content or "").strip()
     if not reply_text:
         reply_text = "The chat response is still being processed."
-    if original_conversation_id is not None and link.active_conversation_id != original_conversation_id:
-        reply_text = f"Conversation: {original_conversation_title or 'Telegram conversation'}\n\n{reply_text}"
+    origin_changed = (
+        (original_conversation_id is not None and link.active_conversation_id != original_conversation_id)
+        or (original_conversation_id is None and link.active_conversation_id != target.pk)
+    )
+    if origin_changed:
+        reply_text = f"Conversation: {original_conversation_title or target.title or 'Telegram conversation'}\n\n{reply_text}"
     _send_message(transport, link.private_chat_id, reply_text)
     return {
         "created": True,
@@ -946,8 +955,8 @@ def handle_telegram_update(update, transport=None):
 
         if text.casefold() == "/reset":
             previous = link.active_conversation
-            model = previous.preferred_model if previous is not None else "auto"
-            memory_enabled = previous.memory_enabled if previous is not None else True
+            model = previous.preferred_model if previous is not None else link.saved_model
+            memory_enabled = previous.memory_enabled if previous is not None else link.saved_memory_enabled
             target = Conversation.objects.create(
                 owner=account,
                 title="Telegram conversation",
@@ -957,7 +966,9 @@ def handle_telegram_update(update, transport=None):
                 telegram_managed=True,
             )
             link.active_conversation = target
-            link.save(update_fields=("active_conversation",))
+            link.saved_model = model
+            link.saved_memory_enabled = memory_enabled
+            link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
             _send_message(transport, link.private_chat_id, "New Telegram conversation created.")
             inbound.update_type = "chat"
             inbound.save(update_fields=("update_type",))
