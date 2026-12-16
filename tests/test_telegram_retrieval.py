@@ -467,6 +467,38 @@ class TelegramRetrievalTests(TestCase):
         self.assertFalse(exhausted_resend["dispatched"])
         self.assertEqual(request.retry_count, 3)
 
+    def test_transport_exception_is_reported_as_uncertain_and_recovery_is_bounded(self):
+        from superharry.telegram import recover_telegram_retrieval_dispatch
+
+        class UncertainTransport:
+            def send_document(self, chat_id, name, payload):
+                raise TimeoutError("simulated Telegram transport timeout")
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                return {"confirmed": True}
+
+        request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=48,
+            original_intent="Send original PDF",
+            state="dispatching",
+            delivery_outcome="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+        transport = UncertainTransport()
+        result = recover_telegram_retrieval_dispatch(
+            request.pk,
+            account=self.owner,
+            transport=transport,
+        )
+        request.refresh_from_db()
+        self.assertEqual(result["outcome"], "uncertain")
+        self.assertEqual(request.state, "uncertain")
+        self.assertEqual(request.delivery_outcome, "uncertain")
+        self.assertEqual(request.retry_count, 1)
+        self.assertIsNone(request.delivered_at)
+
     def test_bounded_recovery_rechecks_and_exhausts_uncertain_dispatch(self):
         from superharry.telegram import (
             recover_telegram_retrieval_dispatch,
@@ -722,3 +754,62 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(cancelled["state"], "cancelled")
         self.assertFalse(cancelled["dispatched"])
         self.assertEqual(len(transport.documents), 0)
+
+    def test_held_clarification_resumes_review_before_delivery(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        initial = handle_telegram_update({
+            "update_id": 80,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=80)
+        held = handle_telegram_update({
+            "update_id": 81,
+            "callback_query": {
+                "id": "hold-clarification",
+                "data": f"retrieval:{request.pk}:hold",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        self.assertEqual(held["state"], "held")
+        self.assertEqual(len(transport.documents), 0)
+
+        clarified = handle_telegram_update({
+            "update_id": 82,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Use the quarterly report PDF",
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(clarified["state"], "review_hold")
+        self.assertEqual(request.state, "review_hold")
+        self.assertEqual(request.review_hold["resolution"], "clarification")
+        actions = {
+            button["text"]
+            for row in transport.messages[-1]["reply_markup"]["inline_keyboard"]
+            for button in row
+        }
+        self.assertEqual(actions, {"Proceed", "Hold", "Cancel"})
+        self.assertEqual(len(transport.documents), 0)
+
+        proceeded = handle_telegram_update({
+            "update_id": 83,
+            "callback_query": {
+                "id": "clarified-proceed",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(proceeded["dispatched"])
+        self.assertEqual(request.state, "delivered")
+        self.assertEqual(len(transport.documents), 1)

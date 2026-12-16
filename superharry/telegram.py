@@ -229,10 +229,13 @@ def _send_message(transport, chat_id, text, reply_markup=None):
     resolved = _resolve_transport(transport)
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
-    if hasattr(resolved, "send_message"):
-        return resolved.send_message(chat_id, text, reply_markup)
-    if callable(resolved):
-        return resolved(chat_id=chat_id, text=text, reply_markup=reply_markup)
+    try:
+        if hasattr(resolved, "send_message"):
+            return resolved.send_message(chat_id, text, reply_markup)
+        if callable(resolved):
+            return resolved(chat_id=chat_id, text=text, reply_markup=reply_markup)
+    except Exception:
+        return {"confirmed": False, "status": "uncertain"}
     return {"confirmed": False, "status": "uncertain"}
 
 
@@ -240,12 +243,15 @@ def _send_document(transport, chat_id, name, payload):
     resolved = _resolve_transport(transport)
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
-    if hasattr(resolved, "send_document"):
-        return resolved.send_document(chat_id, name, payload)
-    if hasattr(resolved, "sendDocument"):
-        return resolved.sendDocument(chat_id, name, payload)
-    if callable(resolved):
-        return resolved(chat_id=chat_id, name=name, payload=payload)
+    try:
+        if hasattr(resolved, "send_document"):
+            return resolved.send_document(chat_id, name, payload)
+        if hasattr(resolved, "sendDocument"):
+            return resolved.sendDocument(chat_id, name, payload)
+        if callable(resolved):
+            return resolved(chat_id=chat_id, name=name, payload=payload)
+    except Exception:
+        return {"confirmed": False, "status": "uncertain"}
     return {"confirmed": False, "status": "uncertain"}
 
 
@@ -417,6 +423,11 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
             retrieval.state = "uncertain"
             retrieval.delivery_outcome = "exhausted"
             retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+            _acknowledge(
+                retrieval,
+                transport,
+                "Retry limit reached. No more sends will be attempted.",
+            )
             return {"dispatched": False, "outcome": "exhausted", "state": "uncertain"}
 
         if retrieval.state == "uncertain":
@@ -443,6 +454,11 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
         retrieval.state = "uncertain"
         retrieval.delivery_outcome = "exhausted"
         retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+        _acknowledge(
+            retrieval,
+            transport,
+            "Retry limit reached. No more sends will be attempted.",
+        )
         return {"dispatched": True, "outcome": "exhausted", "state": "uncertain"}
 
     return {
@@ -643,7 +659,19 @@ def handle_telegram_update(update, transport=None):
                 retrieval.delivery_outcome = "held"
                 retrieval.review_hold["resolution"] = "held"
                 retrieval.save(update_fields=["state", "delivery_outcome", "review_hold", "updated_at"])
-                _acknowledge(retrieval, transport, "Retrieval held. No document was dispatched.")
+                buttons = {
+                    "inline_keyboard": [[
+                        {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
+                        {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
+                        {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
+                    ]]
+                }
+                _acknowledge(
+                    retrieval,
+                    transport,
+                    "Retrieval held. Send a clarification, then review before delivery.",
+                    buttons,
+                )
                 return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
 
             if action == "proceed":
@@ -728,6 +756,49 @@ def handle_telegram_update(update, transport=None):
         text = (message.get("text") or "").strip()
         if not text or text.startswith("/start"):
             return {"created": False, "state": "blocked", "dispatched": False}
+
+        held = (
+            TelegramFileRetrievalRequest.objects.select_for_update()
+            .filter(account=account, state="held")
+            .order_by("-created_at", "-pk")
+            .first()
+        )
+        if held is not None:
+            held.original_intent = text
+            held.review_hold["original_intent"] = text
+            held.review_hold["resolution"] = "clarification"
+            held.state = "review_hold"
+            held.delivery_outcome = "review_hold"
+            held.save(update_fields=[
+                "original_intent", "review_hold", "state", "delivery_outcome", "updated_at",
+            ])
+            buttons = {
+                "inline_keyboard": [[
+                    {"text": "Proceed", "callback_data": f"retrieval:{held.pk}:proceed"},
+                    {"text": "Hold", "callback_data": f"retrieval:{held.pk}:hold"},
+                    {"text": "Cancel", "callback_data": f"retrieval:{held.pk}:cancel"},
+                ]]
+            }
+            proposed = held.proposed_file or {}
+            evidence = held.matching_evidence or {}
+            _acknowledge(
+                held,
+                transport,
+                (
+                    f"Clarification received. Review before delivery: "
+                    f"{held.proposed_name or proposed.get('name') or 'selected file'} "
+                    f"(source: {evidence.get('source') or 'conversion metadata'})."
+                ),
+                buttons,
+            )
+            return {
+                "created": False,
+                "state": "review_hold",
+                "request_id": held.pk,
+                "matches": held.matches,
+                "dispatched": False,
+                "review_hold": held.review_hold,
+            }
 
         retrieval = TelegramFileRetrievalRequest.objects.create(
             account=account,
