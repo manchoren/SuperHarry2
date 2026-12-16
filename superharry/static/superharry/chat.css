@@ -309,7 +309,7 @@ pre { overflow-x: auto; }
 .chat-page .file-preview #preview-pages:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .sh .input-detail-actions { margin-block-start: .85rem; gap: .85rem; }
 .context-control { position: relative; display: inline-flex; }
-#compact-context { min-width: 0; }
+#composer #compact-context { min-width: 0; }
 .context-pie {
   display: block;
   width: 1rem;
