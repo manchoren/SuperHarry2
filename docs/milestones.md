@@ -41,8 +41,8 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## 5. Telegram file retrieval
 
-- Pending acceptance. Link a private chat to a dedicated test account and retrieve the original PDF of a web conversion through the registered SuperHarry bot in Docker.
-- Exercise cross-account isolation, ambiguity, cancellation, restart recovery, review holds, and uncertain delivery through simulated Telegram transport. Record live bot acceptance separately. See the [Telegram file retrieval specification](telegram-file-retrieval-spec.md).
+- Implementation is present and controlled Django/Docker evidence is passing. Link a private chat to a dedicated test account and retrieve the original PDF of a web conversion through the registered SuperHarry bot in Docker.
+- Controlled evidence covers cross-account isolation, ambiguity, cancellation, restart recovery, review holds, and uncertain delivery through simulated Telegram transport. Live bot acceptance remains separate. See the [Telegram file retrieval specification](telegram-file-retrieval-spec.md).
 
 ## 6. Telegram conversations
 
