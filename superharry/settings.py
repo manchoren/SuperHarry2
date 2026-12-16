@@ -36,6 +36,12 @@ SKILL_INTERACTIVE_WAIT_SECONDS = int(os.environ.get("DJANGO_SKILL_INTERACTIVE_WA
 TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "")
 TELEGRAM_LINK_CHALLENGE_TTL_SECONDS = int(os.environ.get("TELEGRAM_LINK_CHALLENGE_TTL_SECONDS", "600"))
 TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+telegram_bot_token_file = os.environ.get("TELEGRAM_BOT_TOKEN_FILE")
+TELEGRAM_BOT_TOKEN = (
+    Path(telegram_bot_token_file).read_text(encoding="utf-8").strip()
+    if telegram_bot_token_file
+    else os.environ.get("TELEGRAM_BOT_TOKEN", "")
+)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
