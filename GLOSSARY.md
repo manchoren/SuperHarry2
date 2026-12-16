@@ -103,6 +103,9 @@ _Avoid_: Browser task consent, sign-in handoff
 
 ## File conversion
 
+**File retrieval request**:
+A request to locate and return an existing file accessible to the requesting account. It can refer to a **File conversion** to identify either the original **Input file** or the resulting **Conversion artifact**.
+
 **File conversion**:
 A user-requested transformation of a selected file from a supported input format to a supported output format.
 _Avoid_: File transformation, document processing

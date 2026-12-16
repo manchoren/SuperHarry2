@@ -61,6 +61,8 @@ Users can explicitly ask the agent to convert selected office files to PDF or un
 
 ## Further notes
 
+The [Telegram file retrieval specification](telegram-file-retrieval-spec.md) covers retrieving the original Input file or the existing Conversion artifact using conversion history.
+
 - The `pdf2docx` project documents its inactive maintenance status. PyMuPDF documents page rendering with an explicit DPI parameter. LibreOffice documents headless command-line PDF export. These references inform the chosen fixed adapters:
   - [pdf2docx project status and license](https://github.com/ArtifexSoftware/pdf2docx)
   - [PyMuPDF page rendering](https://pymupdf.readthedocs.io/en/latest/page.html)

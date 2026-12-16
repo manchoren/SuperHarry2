@@ -39,6 +39,11 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Synthetic-file checks cover conversion behavior, mixed and all-scanned PDFs, protected-PDF rejection and guidance, ownership, artifacts/downloads, password absence, worker isolation, limits, and cleanup. Record local, Docker, deployment, and production evidence separately.
 - Conversion failures participate in the shared Chat processing audit: user-visible failures provide a diagnostic ID, and sanitized records are visible only to administrators and expire after 30 days.
 
+## 5. Telegram file retrieval
+
+- Pending acceptance. Link a private chat to a dedicated test account and retrieve the original PDF of a web conversion through the registered SuperHarry bot in Docker.
+- Exercise cross-account isolation, ambiguity, cancellation, restart recovery, review holds, and uncertain delivery through simulated Telegram transport. Record live bot acceptance separately. See the [Telegram file retrieval specification](telegram-file-retrieval-spec.md).
+
 ## Current evidence
 
 Controlled development coverage is checked in as executable tests and Docker/browser smoke suites. The active operator commands and environment boundaries are in the [runbook](vm-runbook.md).
