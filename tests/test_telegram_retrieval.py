@@ -18,8 +18,9 @@ from superharry.models import (
 
 
 class SimulatedTelegramTransport:
-    def __init__(self, confirmed=True):
+    def __init__(self, confirmed=True, document_result=None):
         self.confirmed = confirmed
+        self.document_result = document_result
         self.messages = []
         self.documents = []
 
@@ -37,7 +38,15 @@ class SimulatedTelegramTransport:
             "name": name,
             "payload": bytes(payload),
         })
-        return {"confirmed": self.confirmed, "status": "confirmed" if self.confirmed else "uncertain"}
+        if self.document_result is not None:
+            return self.document_result
+        if self.confirmed:
+            return {
+                "confirmed": True,
+                "status": "confirmed",
+                "document": {"name": name, "chat_id": chat_id},
+            }
+        return {"confirmed": False, "status": "uncertain"}
 
 
 class TelegramRetrievalTests(TestCase):
@@ -234,6 +243,80 @@ class TelegramRetrievalTests(TestCase):
         self.assertFalse(proceeded_again["dispatched"])
         self.assertEqual(len(transport.documents), 1)
 
+    def test_original_pdf_request_offers_account_docx_alternative_when_pdf_is_unavailable(self):
+        from superharry.telegram import handle_telegram_update
+
+        self.pdf.payload = b""
+        self.pdf.save(update_fields=["payload"])
+        transport = SimulatedTelegramTransport()
+        result = handle_telegram_update({
+            "update_id": 43,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=43)
+        self.assertEqual(result["state"], "review_hold")
+        self.assertEqual(request.matches[0]["kind"], "artifact")
+        self.assertEqual(request.matches[0]["id"], self.docx.pk)
+        self.assertEqual(request.proposed_file["evidence"]["source"], "conversion_artifact")
+        self.assertIn("DOCX", transport.messages[-1]["text"])
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_document_confirmation_requires_explicit_document_acknowledgment(self):
+        from superharry.telegram import telegram_delivery
+
+        request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=44,
+            original_intent="Send original PDF",
+            state="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+
+        for document_result in (
+            {"ok": True},
+            {"success": True},
+            {"confirmed": True, "status": "success"},
+            {"confirmed": False, "document": {"message_id": 1}},
+            {},
+        ):
+            transport = SimulatedTelegramTransport(document_result=document_result)
+            result = telegram_delivery(request.pk, transport=transport)
+            request.refresh_from_db()
+            self.assertFalse(result["confirmed"])
+            self.assertIsNone(request.delivered_at)
+            self.assertEqual(request.delivery_outcome, "uncertain")
+
+        transport = SimulatedTelegramTransport(document_result={
+            "confirmed": True,
+            "status": "confirmed",
+            "document": {"message_id": 123, "file_name": "quarterly-report.pdf"},
+        })
+        confirmed = telegram_delivery(request.pk, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(confirmed["confirmed"])
+        self.assertEqual(request.state, "delivered")
+        self.assertEqual(request.delivery_outcome, "confirmed")
+        self.assertIsNotNone(request.delivered_at)
+
+        request.delivered_at = None
+        request.state = "dispatching"
+        request.delivery_outcome = "dispatching"
+        request.save(update_fields=["delivered_at", "state", "delivery_outcome"])
+        transport = SimulatedTelegramTransport(document_result={
+            "ok": True,
+            "result": {"document": {"message_id": 124, "file_name": "quarterly-report.pdf"}},
+        })
+        confirmed = telegram_delivery(request.pk, transport=transport)
+        request.refresh_from_db()
+        self.assertTrue(confirmed["confirmed"])
+        self.assertEqual(request.delivery_outcome, "confirmed")
+
     def test_uncertain_delivery_is_recorded_without_confirming_delivery(self):
         from superharry.telegram import handle_telegram_update
         from superharry.models import TelegramFileRetrievalRequest
@@ -253,6 +336,34 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(request.state, "uncertain")
         self.assertEqual(request.delivery_outcome, "uncertain")
         self.assertIsNone(request.delivered_at)
+
+    def test_bounded_recovery_rechecks_and_exhausts_uncertain_dispatch(self):
+        from superharry.telegram import recover_telegram_retrieval_dispatch
+
+        request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=47,
+            original_intent="Send original PDF",
+            state="dispatching",
+            delivery_outcome="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+        transport = SimulatedTelegramTransport(document_result={"ok": True})
+
+        first = recover_telegram_retrieval_dispatch(request.pk, account=self.owner, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(first["outcome"], "uncertain")
+        self.assertEqual(request.delivery_outcome, "uncertain")
+        self.assertEqual(request.retry_count, 1)
+
+        request.retry_count = 3
+        request.save(update_fields=["retry_count"])
+        exhausted = recover_telegram_retrieval_dispatch(request.pk, account=self.owner, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(exhausted["outcome"], "exhausted")
+        self.assertEqual(request.state, "uncertain")
+        self.assertEqual(request.delivery_outcome, "exhausted")
 
     def test_cross_account_link_identity_cannot_retrieve_another_account_file(self):
         from superharry.telegram import handle_telegram_update

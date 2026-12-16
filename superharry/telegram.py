@@ -168,6 +168,8 @@ def search_retrieval_matches(account, intent):
 
     if wants_pdf and not wants_docx:
         candidates = [(_match_from_item(item, "input"), item) for item in pdfs]
+        if not candidates:
+            candidates = [(_match_from_item(item, "artifact"), item) for item in docx]
     elif wants_docx and not wants_pdf:
         candidates = [(_match_from_item(item, "artifact"), item) for item in docx]
     else:
@@ -210,28 +212,6 @@ def search_retrieval_matches(account, intent):
     return [match for match, item in candidates]
 
 
-def _get_link_for_update(update, account):
-    message = update.get("message") or update.get("edited_message") or {}
-    callback = update.get("callback_query") or {}
-    source = callback or message
-    source_message = callback.get("message") or message
-    chat = source_message.get("chat") or {}
-    sender = (callback.get("from") or message.get("from") or {})
-    try:
-        chat_id = int(chat["id"])
-        user_id = int(sender["id"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    link = active_telegram_link(account)
-    if not link:
-        return None
-    if chat.get("type") not in (None, "private"):
-        return None
-    if link.private_chat_id != chat_id or link.telegram_user_id != user_id:
-        return None
-    return link
-
-
 def _resolve_transport(transport):
     if transport is not None:
         return transport
@@ -270,11 +250,26 @@ def _send_document(transport, chat_id, name, payload):
 
 
 def _confirmed(result):
-    if result is True:
-        return True
     if isinstance(result, dict):
-        status = str(result.get("status") or "").casefold()
-        return result.get("confirmed") is True or status in {"confirmed", "delivered", "success", "ok"}
+        document = result.get("document")
+        confirmed = result.get("confirmed") is True
+        explicit_document_ack = (
+            isinstance(document, dict)
+            or result.get("document_acknowledged") is True
+            or result.get("document_confirmed") is True
+        )
+        if confirmed and explicit_document_ack:
+            return True
+        if result.get("ok") is True:
+            telegram_result = result.get("result")
+            if isinstance(telegram_result, dict) and isinstance(telegram_result.get("document"), dict):
+                return True
+        if result.get("success") is True:
+            if isinstance(document, dict):
+                return True
+            telegram_result = result.get("result")
+            if isinstance(telegram_result, dict) and isinstance(telegram_result.get("document"), dict):
+                return True
     return False
 
 
@@ -377,6 +372,61 @@ def telegram_delivery(request_id, transport=None):
     retrieval.retry_count = retrieval.retry_count + 1
     retrieval.save(update_fields=["delivery_outcome", "state", "retry_count", "updated_at"])
     return {"dispatched": True, "confirmed": False, "state": "uncertain"}
+
+
+TELEGRAM_RETRIEVAL_RECOVERY_RETRY_BOUND = 3
+
+
+def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None):
+    """Safely resume one persisted retrieval that is stranded in pending or dispatching."""
+    with transaction.atomic():
+        queryset = TelegramFileRetrievalRequest.objects.select_for_update()
+        if account is not None:
+            queryset = queryset.filter(account=account)
+        retrieval = queryset.filter(pk=request_id).first()
+        if retrieval is None:
+            return {"dispatched": False, "outcome": "not_found", "state": "blocked"}
+
+        if retrieval.cancelled_at is not None:
+            retrieval.state = "cancelled"
+            retrieval.delivery_outcome = "cancelled"
+            retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+            return {"dispatched": False, "outcome": "cancelled", "state": "cancelled"}
+
+        if retrieval.retry_count >= TELEGRAM_RETRIEVAL_RECOVERY_RETRY_BOUND:
+            retrieval.state = "uncertain"
+            retrieval.delivery_outcome = "exhausted"
+            retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+            return {"dispatched": False, "outcome": "exhausted", "state": "uncertain"}
+
+        if retrieval.state not in {"pending", "dispatching", "uncertain"}:
+            return {
+                "dispatched": False,
+                "outcome": retrieval.delivery_outcome or retrieval.state,
+                "state": retrieval.state,
+            }
+
+        retrieval.state = "dispatching"
+        retrieval.delivery_outcome = "dispatching"
+        retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+
+    result = telegram_delivery(retrieval.pk, transport=transport)
+    retrieval.refresh_from_db()
+
+    if result.get("confirmed"):
+        return {"dispatched": True, "outcome": "confirmed", "state": "delivered"}
+
+    if retrieval.retry_count >= TELEGRAM_RETRIEVAL_RECOVERY_RETRY_BOUND:
+        retrieval.state = "uncertain"
+        retrieval.delivery_outcome = "exhausted"
+        retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+        return {"dispatched": True, "outcome": "exhausted", "state": "uncertain"}
+
+    return {
+        "dispatched": result["dispatched"],
+        "outcome": retrieval.delivery_outcome,
+        "state": retrieval.state,
+    }
 
 
 def _acknowledge(retrieval, transport, text=None, reply_markup=None):
