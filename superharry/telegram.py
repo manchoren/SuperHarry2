@@ -371,6 +371,26 @@ def telegram_delivery(request_id, transport=None):
     retrieval.state = "uncertain"
     retrieval.retry_count = retrieval.retry_count + 1
     retrieval.save(update_fields=["delivery_outcome", "state", "retry_count", "updated_at"])
+    resend_markup = {
+        "inline_keyboard": [[
+            {"text": "Resend", "callback_data": f"retrieval:{retrieval.pk}:resend"},
+            {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
+        ]]
+    }
+    if retrieval.retry_count < TELEGRAM_RETRIEVAL_RECOVERY_RETRY_BOUND:
+        _acknowledge(
+            retrieval,
+            transport,
+            "Delivery is uncertain. No delivery is confirmed. Use Resend only if you want another explicit attempt.",
+            resend_markup,
+        )
+    else:
+        _acknowledge(
+            retrieval,
+            transport,
+            "Delivery is uncertain. Retry limit reached; no more sends will be attempted.",
+            {"inline_keyboard": [[{"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"}]]},
+        )
     return {"dispatched": True, "confirmed": False, "state": "uncertain"}
 
 
@@ -399,7 +419,10 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
             retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
             return {"dispatched": False, "outcome": "exhausted", "state": "uncertain"}
 
-        if retrieval.state not in {"pending", "dispatching", "uncertain"}:
+        if retrieval.state == "uncertain":
+            return {"dispatched": False, "outcome": "explicit_resend_required", "state": "uncertain"}
+
+        if retrieval.state not in {"pending", "dispatching"}:
             return {
                 "dispatched": False,
                 "outcome": retrieval.delivery_outcome or retrieval.state,
@@ -444,7 +467,7 @@ def recover_telegram_retrieval_requests(limit=None, transport=None):
 
     ids = list(
         TelegramFileRetrievalRequest.objects.filter(
-            state__in={"pending", "dispatching", "uncertain"},
+            state__in={"pending", "dispatching"},
         ).order_by("created_at", "pk").values_list("pk", flat=True)[:limit]
     )
     results = []
@@ -593,6 +616,17 @@ def handle_telegram_update(update, transport=None):
                 return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
 
             if action == "resend" and retrieval.state == "uncertain":
+                if retrieval.retry_count >= TELEGRAM_RETRIEVAL_RECOVERY_RETRY_BOUND:
+                    retrieval.delivery_outcome = "exhausted"
+                    retrieval.save(update_fields=["delivery_outcome", "updated_at"])
+                    _acknowledge(retrieval, transport, "Retry limit reached. No more sends will be attempted.")
+                    return {
+                        "created": False,
+                        "state": retrieval.state,
+                        "request_id": retrieval.pk,
+                        "dispatched": False,
+                        "matches": retrieval.matches,
+                    }
                 retrieval.state = "pending"
                 retrieval.save(update_fields=["state", "updated_at"])
                 result = telegram_delivery(retrieval.pk, transport=transport)
@@ -774,84 +808,50 @@ def handle_telegram_update(update, transport=None):
             )
             return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
 
-        if not _clear_retrieval_match(match, text, len(matches)):
-            retrieval.matches = matches
-            retrieval.selected_kind = match["kind"]
-            retrieval.selected_id = match["id"]
-            retrieval.conversation_id = match.get("conversation_id")
-            retrieval.proposed_name = match["name"]
-            retrieval.matching_evidence = match.get("evidence") or {}
-            retrieval.proposed_file = match
-            retrieval.review_hold = {
-                "original_intent": retrieval.original_intent,
-                "proposed_file": match,
-                "matching_evidence": match.get("evidence") or {},
-                "resolution": "pending",
-            }
-            retrieval.state = "review_hold"
-            retrieval.save(update_fields=[
-                "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
-                "matching_evidence", "proposed_file", "review_hold", "state", "updated_at",
-            ])
-            buttons = {
-                "inline_keyboard": [[
-                    {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
-                    {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
-                    {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
-                ]]
-            }
-            evidence = match.get("evidence") or {}
-            _acknowledge(
-                retrieval,
-                transport,
-                (
-                    f"Review before delivery: {match['name']} — "
-                    f"{match['conversation'] or 'unknown conversation'} — "
-                    f"{match['time'] or 'unknown time'} "
-                    f"(source: {evidence.get('source') or 'conversion metadata'})."
-                ),
-                buttons,
-            )
-            return {
-                "created": True,
-                "state": "review_hold",
-                "request_id": retrieval.pk,
-                "matches": matches,
-                "dispatched": False,
-                "review_hold": retrieval.review_hold,
-            }
-
+        # A unique match is still not dispatch-authorized until the owner proceeds.
         retrieval.selected_kind = match["kind"]
         retrieval.selected_id = match["id"]
         retrieval.conversation_id = match.get("conversation_id")
         retrieval.proposed_name = match["name"]
         retrieval.matching_evidence = match.get("evidence") or {}
         retrieval.proposed_file = match
-        retrieval.state = "dispatching"
+        retrieval.review_hold = {
+            "original_intent": retrieval.original_intent,
+            "proposed_file": match,
+            "matching_evidence": match.get("evidence") or {},
+            "resolution": "pending",
+        }
+        retrieval.state = "review_hold"
         retrieval.save(update_fields=[
             "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
-            "matching_evidence", "proposed_file", "state", "updated_at",
+            "matching_evidence", "proposed_file", "review_hold", "state", "updated_at",
         ])
-        cancel_markup = {
-            "inline_keyboard": [[{
-                "text": "Cancel",
-                "callback_data": f"retrieval:{retrieval.pk}:cancel",
-            }]]
+        buttons = {
+            "inline_keyboard": [[
+                {"text": "Proceed", "callback_data": f"retrieval:{retrieval.pk}:proceed"},
+                {"text": "Hold", "callback_data": f"retrieval:{retrieval.pk}:hold"},
+                {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
+            ]]
         }
+        evidence = match.get("evidence") or {}
         _acknowledge(
             retrieval,
             transport,
-            "Retrieval request saved. Preparing the selected document.",
-            cancel_markup,
+            (
+                f"Review before delivery: {match['name']} — "
+                f"{match['conversation'] or 'unknown conversation'} — "
+                f"{match['time'] or 'unknown time'} "
+                f"(source: {evidence.get('source') or 'conversion metadata'})."
+            ),
+            buttons,
         )
-        result = telegram_delivery(retrieval.pk, transport=transport)
         return {
             "created": True,
-            "state": result["state"],
+            "state": "review_hold",
             "request_id": retrieval.pk,
             "matches": matches,
-            "dispatched": result["dispatched"],
-            "confirmed": result.get("confirmed", False),
+            "dispatched": False,
+            "review_hold": retrieval.review_hold,
         }
 
 
