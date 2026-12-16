@@ -51,6 +51,10 @@ services:
       DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-2097152}
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_LINK_CHALLENGE_TTL_SECONDS: ${TELEGRAM_LINK_CHALLENGE_TTL_SECONDS:-600}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
       RECOVERY_PASSWORD_FILE: /run/secrets/recovery_password
       WORKSPACE_WORKER_URL: http://workspace-worker:8081
       WORKSPACE_WORKER_TOKEN_FILE: /run/secrets/workspace_worker_token
@@ -60,6 +64,7 @@ services:
       - django_secret_key
       - recovery_password
       - workspace_worker_token
+      - telegram_bot_token
     depends_on:
       - workspace-worker
 
@@ -73,3 +78,5 @@ secrets:
     file: ${RECOVERY_PASSWORD_PATH:-.secrets/recovery_password}
   workspace_worker_token:
     file: ${WORKSPACE_WORKER_TOKEN_PATH:-.secrets/workspace_worker_token}
+  telegram_bot_token:
+    file: ${TELEGRAM_BOT_TOKEN_PATH:-.secrets/telegram_bot_token}

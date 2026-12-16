@@ -14,8 +14,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from django.utils.translation import gettext, gettext_lazy, ngettext
 
 from .gateway import GatewayFailure, available_route_catalog
-from .models import ChatLimits, ModelFavorite, ModelVisibility, UserProfile
+from .models import ChatLimits, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile
 from .languages import SUPPORTED_INTERFACE_LANGUAGES
+from .telegram import active_telegram_link, create_telegram_challenge, revoke_telegram_link
 
 
 class ProfileForm(forms.ModelForm):
@@ -70,7 +71,8 @@ def settings(request):
     profile_error = ""
     profile_notice = ""
     password_notice = ""
-    active_settings_section = "profile"
+    active_settings_section = request.session.pop("active_settings_section", "profile")
+    telegram_notice = ""
     profile_form = ProfileForm(
         request.POST if request.method == "POST" and request.POST.get("action") == "profile" else None,
         instance=request.user,
@@ -155,9 +157,28 @@ def settings(request):
                     profile_notice = gettext("Profile image updated.")
                 except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
                     profile_error = gettext("Choose a valid PNG or JPEG image.")
+        elif action == "telegram-link":
+            active_settings_section = "telegram"
+            telegram_challenge = create_telegram_challenge(request.user)
+            telegram_notice = gettext("Telegram linking challenge created.")
+        elif action == "telegram-revoke":
+            active_settings_section = "telegram"
+            revoke_telegram_link(request.user)
+            telegram_link = None
+            telegram_notice = gettext("Telegram chat revoked.")
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
+    telegram_link = active_telegram_link(request.user)
+    telegram_challenge = None
+    challenge_token = request.session.pop("telegram_challenge_token", None)
+    if challenge_token:
+        telegram_challenge = TelegramLinkChallenge.objects.filter(
+            token=challenge_token,
+            account=request.user,
+            consumed_at__isnull=True,
+            revoked_at__isnull=True,
+        ).first()
     workspace_quota_form = WorkspaceQuotaForm(
         instance=ChatLimits.objects.get(pk=1),
     )
@@ -217,6 +238,10 @@ def settings(request):
         "workspace_quota_form": workspace_quota_form,
         "model_rows": model_rows,
         "model_error": model_error,
+        "telegram_link": telegram_link,
+        "telegram_challenge": telegram_challenge,
+        "telegram_notice": telegram_notice,
+        "TELEGRAM_BOT_USERNAME": django_settings.TELEGRAM_BOT_USERNAME,
     })
 
 

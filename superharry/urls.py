@@ -1,11 +1,18 @@
 from django.contrib import admin
 from django.urls import path
 
-from . import account_deletion, account_lifecycle, accounts, artifacts, chat, chat_audit_views, csv_views, file_history, inputs, memories, skill_views, soul, ui_components
+from . import account_deletion, account_lifecycle, accounts, artifacts, chat, chat_audit_views, csv_views, file_history, inputs, memories, skill_views, soul, telegram, ui_components
 from .languages import InterfaceLoginView, InterfaceLogoutView, set_interface_language
 from django.views.i18n import JavaScriptCatalog
 
 urlpatterns = [
+    path("settings/telegram/link/", telegram.link_challenge, name="telegram-link-challenge"),
+    path("settings/telegram/challenge/", telegram.link_challenge, name="telegram-link"),
+    path("settings/telegram/revoke/", telegram.revoke_link, name="telegram-link-revoke"),
+    path("telegram/link/revoke/", telegram.revoke_link, name="telegram-revoke"),
+    path("telegram/updates/", telegram.telegram_update, name="telegram-update"),
+    path("telegram/update/", telegram.telegram_update, name="telegram-update-alias"),
+    path("telegram/webhook/", telegram.telegram_update, name="telegram-webhook"),
     path("dev/ui-components/", ui_components.catalog, name="ui-component-catalog"),
     path("admin/", admin.site.urls),
     path("login/", InterfaceLoginView.as_view(), name="login"),

@@ -245,11 +245,13 @@ def run_due():
             from .models import SkillRun
             from .skill_jobs import discard_orphan_artifacts, spool
             from .skill_lifecycle import execution_outcome
+            from .telegram import recover_telegram_retrieval_requests
             directory = spool()
             if directory is not None:
                 for run in SkillRun.objects.filter(artifacts_imported=False).iterator():
                     execution_outcome(run, directory)
                 discard_orphan_artifacts(directory)
+            recover_telegram_retrieval_requests()
             recover_occurrences()
             if settings.OMNIROUTE_URL and settings.OMNIROUTE_API_KEY:
                 _run_due()
