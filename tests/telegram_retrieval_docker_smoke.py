@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sys
+import zipfile
 from io import BytesIO
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ from superharry.models import (
     SkillArtifact,
     SkillRun,
     TelegramChatLink,
+    TelegramInboundUpdate,
 )
 from superharry.telegram import handle_telegram_update
 
@@ -61,6 +63,34 @@ def synthetic_pdf():
     return stream.getvalue()
 
 
+def validate_docx_zip_payload(payload):
+    try:
+        with zipfile.ZipFile(BytesIO(payload), "r") as archive:
+            names = archive.namelist()
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                return False
+            if archive.testzip() is not None:
+                return False
+            allowed_top_levels = {
+                "[Content_Types].xml",
+                "_rels",
+                "word",
+                "docProps",
+                "customXml",
+            }
+            for name in names:
+                if not name or "\\" in name or name.startswith("/"):
+                    return False
+                parts = name.split("/")
+                if any(part in {"", ".", ".."} for part in parts):
+                    return False
+                if parts[0] not in allowed_top_levels:
+                    return False
+            return True
+    except (zipfile.BadZipFile, OSError, RuntimeError, EOFError):
+        return False
+
+
 def validate_real_pdf_to_docx_conversion(converter_outcome, *, image="superharry-skill-converter-worker:local"):
     if not isinstance(converter_outcome, dict):
         return {"real_conversion": False, "reason": "No converter outcome"}
@@ -82,7 +112,7 @@ def validate_real_pdf_to_docx_conversion(converter_outcome, *, image="superharry
         payload = base64.b64decode(data, validate=True)
     except Exception:
         return {"real_conversion": False, "reason": "The converter artifact payload is invalid"}
-    if len(payload) < 4 or not payload.startswith(b"PK\x03\x04"):
+    if not validate_docx_zip_payload(payload):
         return {"real_conversion": False, "reason": "The converter did not produce a DOCX ZIP artifact"}
     return {
         "real_conversion": True,
@@ -94,6 +124,8 @@ def validate_real_pdf_to_docx_conversion(converter_outcome, *, image="superharry
 
 def main():
     call_command("migrate", interactive=False, verbosity=0)
+    TelegramInboundUpdate.objects.filter(update_id__in=[286001, 286002]).delete()
+    get_user_model().objects.filter(username="telegram-docker-synthetic").delete()
     owner = get_user_model().objects.create_user(
         username="telegram-docker-synthetic",
         password="synthetic-password-123",
@@ -182,7 +214,7 @@ def main():
     proceeded = handle_telegram_update({
         "update_id": 286002,
         "callback_query": {
-            "id": "issue-286-public-proceed",
+            "id": f"issue-286-public-proceed-{uuid4()}",
             "data": f"retrieval:{request_id}:proceed",
             "from": {"id": link.telegram_user_id},
             "message": {"chat": {"id": link.private_chat_id, "type": "private"}},

@@ -51,6 +51,12 @@ and a simulated delivery transport. The smoke fails closed unless the real
 converter reports completion and returns exactly one valid DOCX ZIP. The sent
 and returned original-PDF SHA-256 values matched.
 
+DOCX validation requires an openable ZIP, `[Content_Types].xml`,
+`word/document.xml`, a clean `ZipFile.testzip()` result, and only expected DOCX
+top-level structure. Malformed, truncated, PK-only, and out-of-structure
+artifacts are rejected. Unit coverage includes valid structural ZIP acceptance
+and rejection of malformed/truncated/PK-only payloads.
+
 This evidence is simulated and Docker-local. It does not claim live Telegram
 delivery.
 

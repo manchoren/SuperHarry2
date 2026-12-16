@@ -2,6 +2,9 @@ import io
 import json
 import tempfile
 import unittest
+import zipfile
+from base64 import b64encode
+from io import BytesIO
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +34,13 @@ class FakeTelegramApi:
 
 
 class TelegramLiveValidationTests(unittest.TestCase):
+    def structural_docx_payload(self):
+        output = BytesIO()
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("word/document.xml", "<document/>")
+        return output.getvalue()
+
     def test_main_returns_blocked_when_token_file_is_missing(self):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "missing-token"
@@ -88,11 +98,45 @@ class TelegramLiveValidationTests(unittest.TestCase):
         self.assertFalse(validate_real_pdf_to_docx_conversion(None)["real_conversion"])
 
     def test_real_conversion_requires_a_real_docx_zip_artifact(self):
+        payload = b64encode(self.structural_docx_payload()).decode("ascii")
         result = validate_real_pdf_to_docx_conversion({
             "status": "complete",
-            "artifacts": [{"name": "issue-286.docx", "data": "UEsDBA=="}],
+            "artifacts": [{"name": "issue-286.docx", "data": payload}],
         })
         self.assertTrue(result["real_conversion"])
+
+    def test_real_conversion_rejects_malformed_truncated_and_pk_only_payloads(self):
+        valid = self.structural_docx_payload()
+        rejected_payloads = {
+            "malformed": b"not a zip",
+            "truncated": valid[:-12],
+            "pk-only": b"PK\x03\x04",
+        }
+        for label, payload in rejected_payloads.items():
+            with self.subTest(label=label):
+                result = validate_real_pdf_to_docx_conversion({
+                    "status": "complete",
+                    "artifacts": [{
+                        "name": "issue-286.docx",
+                        "data": b64encode(payload).decode("ascii"),
+                    }],
+                })
+                self.assertFalse(result["real_conversion"])
+
+    def test_real_conversion_rejects_docx_zip_with_a_path_outside_document_structure(self):
+        output = BytesIO()
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("word/document.xml", "<document/>")
+            archive.writestr("../outside.txt", "not DOCX structure")
+        result = validate_real_pdf_to_docx_conversion({
+            "status": "complete",
+            "artifacts": [{
+                "name": "issue-286.docx",
+                "data": b64encode(output.getvalue()).decode("ascii"),
+            }],
+        })
+        self.assertFalse(result["real_conversion"])
 
     def test_preflight_accepts_no_webhook_for_one_long_poll_receiver(self):
         result = preflight_receiver(FakeTelegramApi())
