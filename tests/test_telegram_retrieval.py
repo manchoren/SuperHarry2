@@ -142,6 +142,10 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(request.selected_id, self.pdf.pk)
         self.assertEqual(request.state, "delivered")
         self.assertIsNotNone(request.delivered_at)
+        self.assertEqual(
+            transport.messages[-1]["reply_markup"]["inline_keyboard"][0][0]["text"],
+            "Cancel",
+        )
 
         transport = SimulatedTelegramTransport(confirmed=True)
         response = telegram_module.telegram_delivery(request.pk, transport=transport)
@@ -195,6 +199,28 @@ class TelegramRetrievalTests(TestCase):
         self.assertTrue(any("Quarterly report" in match["conversation"] for match in result["matches"]))
         self.assertEqual(len(transport.documents), 0)
         self.assertTrue(other_pdf.pk)
+        markup = transport.messages[-1]["reply_markup"]
+        self.assertTrue(
+            any(
+                button["text"] == "Cancel"
+                and button["callback_data"].startswith("retrieval:")
+                for row in markup["inline_keyboard"]
+                for button in row
+            )
+        )
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=30)
+        cancelled = handle_telegram_update({
+            "update_id": 31,
+            "callback_query": {
+                "id": "public-cancel",
+                "data": f"retrieval:{request.pk}:cancel",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.assertEqual(request.state, "cancelled")
 
     def test_docx_only_match_requires_explicit_callback_selection(self):
         from superharry.telegram import handle_telegram_update
@@ -338,7 +364,10 @@ class TelegramRetrievalTests(TestCase):
         self.assertIsNone(request.delivered_at)
 
     def test_bounded_recovery_rechecks_and_exhausts_uncertain_dispatch(self):
-        from superharry.telegram import recover_telegram_retrieval_dispatch
+        from superharry.telegram import (
+            recover_telegram_retrieval_dispatch,
+            recover_telegram_retrieval_requests,
+        )
 
         request = TelegramFileRetrievalRequest.objects.create(
             account=self.owner,
@@ -364,15 +393,37 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(exhausted["outcome"], "exhausted")
         self.assertEqual(request.state, "uncertain")
         self.assertEqual(request.delivery_outcome, "exhausted")
+        request.state = "delivered"
+        request.save(update_fields=["state"])
+
+        bounded_request = TelegramFileRetrievalRequest.objects.create(
+            account=self.owner,
+            inbound_update_id=49,
+            original_intent="Send original PDF",
+            state="dispatching",
+            selected_kind="input",
+            selected_id=self.pdf.pk,
+        )
+        bounded_request.cancelled_at = timezone.now()
+        bounded_request.save(update_fields=["cancelled_at"])
+        bounded = recover_telegram_retrieval_requests(limit=1, transport=transport)
+        bounded_request.refresh_from_db()
+        self.assertEqual(bounded["processed"], 1)
+        self.assertEqual(bounded_request.state, "cancelled")
 
     def test_cross_account_link_identity_cannot_retrieve_another_account_file(self):
         from superharry.telegram import handle_telegram_update
 
+        TelegramChatLink.objects.create(
+            account=self.other,
+            telegram_user_id=777777,
+            private_chat_id=123456,
+        )
         transport = SimulatedTelegramTransport()
         result = handle_telegram_update({
             "update_id": 46,
             "message": {
-                "chat": {"id": 999999, "type": "private"},
+                "chat": {"id": 123456, "type": "private"},
                 "from": {"id": 888888},
                 "text": "Send original PDF",
             },

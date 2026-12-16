@@ -429,6 +429,30 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
     }
 
 
+TELEGRAM_RETRIEVAL_RECOVERY_LIMIT = 25
+
+
+def recover_telegram_retrieval_requests(limit=None, transport=None):
+    """Bounded restart recovery for persisted Telegram retrieval dispatches."""
+    try:
+        limit = TELEGRAM_RETRIEVAL_RECOVERY_LIMIT if limit is None else int(limit)
+    except (TypeError, ValueError):
+        limit = TELEGRAM_RETRIEVAL_RECOVERY_LIMIT
+    limit = max(0, min(limit, TELEGRAM_RETRIEVAL_RECOVERY_LIMIT))
+    if limit == 0:
+        return {"processed": 0, "results": []}
+
+    ids = list(
+        TelegramFileRetrievalRequest.objects.filter(
+            state__in={"pending", "dispatching", "uncertain"},
+        ).order_by("created_at", "pk").values_list("pk", flat=True)[:limit]
+    )
+    results = []
+    for request_id in ids:
+        results.append(recover_telegram_retrieval_dispatch(request_id, transport=transport))
+    return {"processed": len(results), "results": results}
+
+
 def _acknowledge(retrieval, transport, text=None, reply_markup=None):
     link = active_telegram_link(retrieval.account)
     if link is None:
@@ -503,12 +527,6 @@ def handle_telegram_update(update, transport=None):
             .filter(private_chat_id=chat_id, telegram_user_id=telegram_user_id)
             .first()
         )
-        if link is None:
-            link = (
-                TelegramChatLink.objects.select_related("account")
-                .filter(private_chat_id=chat_id)
-                .first()
-            )
         if link is None or link.revoked_at is not None:
             inbound.update_type = "blocked"
             inbound.save(update_fields=["update_type"])
@@ -814,7 +832,18 @@ def handle_telegram_update(update, transport=None):
             "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
             "matching_evidence", "proposed_file", "state", "updated_at",
         ])
-        _acknowledge(retrieval, transport, "Retrieval request saved. Preparing the selected document.")
+        cancel_markup = {
+            "inline_keyboard": [[{
+                "text": "Cancel",
+                "callback_data": f"retrieval:{retrieval.pk}:cancel",
+            }]]
+        }
+        _acknowledge(
+            retrieval,
+            transport,
+            "Retrieval request saved. Preparing the selected document.",
+            cancel_markup,
+        )
         result = telegram_delivery(retrieval.pk, transport=transport)
         return {
             "created": True,
