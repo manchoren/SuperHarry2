@@ -813,3 +813,144 @@ class TelegramRetrievalTests(TestCase):
         self.assertTrue(proceeded["dispatched"])
         self.assertEqual(request.state, "delivered")
         self.assertEqual(len(transport.documents), 1)
+
+    def test_public_clarification_changes_intent_and_updates_selected_file(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        initial = handle_telegram_update({
+            "update_id": 90,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=90)
+        handle_telegram_update({
+            "update_id": 91,
+            "callback_query": {
+                "id": "hold-docx",
+                "data": f"retrieval:{request.pk}:hold",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+
+        clarified = handle_telegram_update({
+            "update_id": 92,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the converted quarterly report DOCX",
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+
+        self.assertEqual(clarified["state"], "review_hold")
+        self.assertEqual(request.original_intent, "Send the converted quarterly report DOCX")
+        self.assertEqual(request.selected_kind, "artifact")
+        self.assertEqual(request.selected_id, self.docx.pk)
+        self.assertEqual(request.proposed_file["id"], self.docx.pk)
+        self.assertEqual(request.matching_evidence["source"], "conversion_artifact")
+        self.assertEqual(request.review_hold["matching_evidence"]["source"], "conversion_artifact")
+
+    def test_public_clarification_blocks_stale_selection_after_proceed(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        initial = handle_telegram_update({
+            "update_id": 93,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=93)
+        handle_telegram_update({
+            "update_id": 94,
+            "callback_query": {
+                "id": "hold-no-match",
+                "data": f"retrieval:{request.pk}:hold",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        stale_id = request.selected_id
+
+        clarified = handle_telegram_update({
+            "update_id": 95,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the unrelated budget spreadsheet",
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        proceeded = handle_telegram_update({
+            "update_id": 96,
+            "callback_query": {
+                "id": "stale-proceed",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+
+        self.assertEqual(clarified["state"], "review_hold")
+        self.assertEqual(request.state, "review_hold")
+        self.assertIsNone(request.selected_id)
+        self.assertEqual(stale_id, self.pdf.pk)
+        self.assertFalse(proceeded["dispatched"])
+        self.assertEqual(len(transport.documents), 0)
+
+    def test_public_clarification_resolved_selection_can_proceed(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport()
+        initial = handle_telegram_update({
+            "update_id": 97,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the original PDF",
+            },
+        }, transport=transport)
+        request = TelegramFileRetrievalRequest.objects.get(inbound_update_id=97)
+        handle_telegram_update({
+            "update_id": 98,
+            "callback_query": {
+                "id": "hold-resolve",
+                "data": f"retrieval:{request.pk}:hold",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+
+        clarified = handle_telegram_update({
+            "update_id": 99,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Send the converted quarterly report DOCX",
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+        proceeded = handle_telegram_update({
+            "update_id": 100,
+            "callback_query": {
+                "id": "resolved-proceed",
+                "data": f"retrieval:{request.pk}:proceed",
+                "from": {"id": 987654},
+                "message": {"chat": {"id": 123456, "type": "private"}},
+            },
+        }, transport=transport)
+        request.refresh_from_db()
+
+        self.assertEqual(clarified["state"], "review_hold")
+        self.assertEqual(request.selected_kind, "artifact")
+        self.assertEqual(request.selected_id, self.docx.pk)
+        self.assertTrue(proceeded["dispatched"])
+        self.assertEqual(request.state, "delivered")
+        self.assertEqual(transport.documents[0]["name"], "quarterly-report.docx")
