@@ -25,6 +25,11 @@ class TelegramBotApi:
             raise TelegramApiError("A private Telegram bot token is required")
         self.token = token.strip()
 
+    def _redact(self, text):
+        if not isinstance(text, str):
+            return str(text)
+        return text.replace(self.token, "[REDACTED]")
+
     def api_call(self, method, payload=None, timeout=30):
         url = f"https://api.telegram.org/bot{self.token}/{method}"
         data = None
@@ -36,7 +41,7 @@ class TelegramBotApi:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except Exception as exc:
-            raise TelegramApiError(f"{method} failed: {exc}") from exc
+            raise TelegramApiError(f"{method} failed: {self._redact(exc)}") from exc
         if not isinstance(result, dict) or result.get("ok") is not True:
             raise TelegramApiError(f"{method} returned: {result}")
         return result
@@ -62,7 +67,7 @@ class TelegramBotApi:
             with urllib.request.urlopen(url, timeout=30) as response:
                 return response.read()
         except Exception as exc:
-            raise TelegramApiError(f"downloadFile failed: {exc}") from exc
+            raise TelegramApiError(f"downloadFile failed: {self._redact(exc)}") from exc
 
     def send_document(self, chat_id, name, payload):
         boundary = "superharry-live-validation"
@@ -84,7 +89,7 @@ class TelegramBotApi:
             with urllib.request.urlopen(request, timeout=30) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except Exception as exc:
-            return {"confirmed": False, "status": "uncertain", "error": str(exc)}
+            return {"confirmed": False, "status": "uncertain", "error": self._redact(exc)}
         if result.get("ok") is not True:
             return {"confirmed": False, "status": "uncertain", "telegram": result}
         document = (result.get("result") or {}).get("document") or {}
@@ -173,6 +178,49 @@ def read_private_token(path=None):
     return os.environ.get("TELEGRAM_BOT_TOKEN", "")
 
 
+def evaluate_live_result(preflight, sent_documents, update_count):
+    deliveries = list(sent_documents or [])
+    matching = [delivery for delivery in deliveries if delivery.get("matches_original") is True]
+    if update_count <= 0:
+        return {
+            "status": "blocked",
+            "reason": "No Telegram updates were observed",
+            "preflight": preflight,
+            "update_count": update_count,
+            "delivery_count": len(deliveries),
+            "matching_original_pdf_delivery_count": len(matching),
+            "sent_documents": deliveries,
+        }
+    if not deliveries:
+        return {
+            "status": "failed",
+            "reason": "No Telegram document deliveries were observed",
+            "preflight": preflight,
+            "update_count": update_count,
+            "delivery_count": 0,
+            "matching_original_pdf_delivery_count": 0,
+            "sent_documents": [],
+        }
+    if not matching:
+        return {
+            "status": "failed",
+            "reason": "No document delivery matched the original PDF",
+            "preflight": preflight,
+            "update_count": update_count,
+            "delivery_count": len(deliveries),
+            "matching_original_pdf_delivery_count": 0,
+            "sent_documents": deliveries,
+        }
+    return {
+        "status": "live_polling_complete",
+        "preflight": preflight,
+        "update_count": update_count,
+        "delivery_count": len(deliveries),
+        "matching_original_pdf_delivery_count": len(matching),
+        "sent_documents": deliveries,
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--token-file")
@@ -199,6 +247,7 @@ def main(argv=None):
     transport = LiveTelegramTransport(api)
     telegram._telegram_transport = transport
     offset = None
+    update_count = 0
     try:
         with active_receiver_lock(args.lock_file):
             for _ in range(args.iterations):
@@ -207,21 +256,18 @@ def main(argv=None):
                 if not updates:
                     continue
                 for update in updates:
+                    update_count += 1
                     offset = int(update["update_id"]) + 1
                     telegram.handle_telegram_update(update, transport=transport)
     except TelegramApiError as exc:
         print(json.dumps({"status": "blocked", "reason": str(exc)}))
         return 2
 
-    report = {
-        "status": "live_polling_complete",
-        "preflight": preflight,
-        "sent_documents": transport.sent_documents,
-    }
+    report = evaluate_live_result(preflight, transport.sent_documents, update_count)
     if args.report:
         Path(args.report).write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
-    return 0
+    return 0 if report["status"] == "live_polling_complete" else (2 if report["status"] == "blocked" else 1)
 
 
 if __name__ == "__main__":

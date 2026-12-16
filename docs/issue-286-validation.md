@@ -45,9 +45,11 @@ python -m django test tests.test_telegram_live_validation tests.test_telegram_re
 ```
 
 The smoke used a valid synthetic PDF, the real `superharry-skill-converter-worker`
-Docker image for PDF-to-DOCX conversion, an account-private Telegram link
-fixture, public Proceed authorization, and a simulated delivery transport.
-The sent and returned original-PDF SHA-256 values matched.
+Docker image for PDF-to-DOCX conversion, and a generated DOCX ZIP artifact.
+It used an account-private Telegram link fixture, public Proceed authorization,
+and a simulated delivery transport. The smoke fails closed unless the real
+converter reports completion and returns exactly one valid DOCX ZIP. The sent
+and returned original-PDF SHA-256 values matched.
 
 This evidence is simulated and Docker-local. It does not claim live Telegram
 delivery.
@@ -65,8 +67,12 @@ python scripts/telegram_live_validation.py `
 
 The live command performs Bot API preflight, then one long-polling receiver.
 Its `send_document` path downloads the Telegram copy and compares bytes and
-SHA-256 with the file sent to the registered bot. Live evidence must be written
-separately and must include the bot username and matching result.
+SHA-256 with the file sent to the registered bot. The command succeeds only
+when at least one live update and at least one delivered document are observed
+and a downloaded document matches the sent original-PDF bytes. Zero updates,
+zero deliveries, or mismatches return `blocked` or `failed`; they never return
+`live_polling_complete`. Live evidence must be written separately and must
+include the bot username and matching result, without any private token.
 
 ## Live acceptance status
 

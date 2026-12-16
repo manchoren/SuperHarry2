@@ -61,6 +61,37 @@ def synthetic_pdf():
     return stream.getvalue()
 
 
+def validate_real_pdf_to_docx_conversion(converter_outcome, *, image="superharry-skill-converter-worker:local"):
+    if not isinstance(converter_outcome, dict):
+        return {"real_conversion": False, "reason": "No converter outcome"}
+    if converter_outcome.get("status") != "complete":
+        return {
+            "real_conversion": False,
+            "reason": "The supported converter did not return a completed conversion",
+        }
+    artifacts = converter_outcome.get("artifacts")
+    if not isinstance(artifacts, list) or len(artifacts) != 1:
+        return {"real_conversion": False, "reason": "The converter returned no unique artifact"}
+    artifact = artifacts[0]
+    if not isinstance(artifact, dict) or not isinstance(artifact.get("name"), str) or not artifact["name"].lower().endswith(".docx"):
+        return {"real_conversion": False, "reason": "The converter returned an invalid DOCX artifact"}
+    data = artifact.get("data")
+    if not isinstance(data, str):
+        return {"real_conversion": False, "reason": "The converter artifact payload is missing"}
+    try:
+        payload = base64.b64decode(data, validate=True)
+    except Exception:
+        return {"real_conversion": False, "reason": "The converter artifact payload is invalid"}
+    if len(payload) < 4 or not payload.startswith(b"PK\x03\x04"):
+        return {"real_conversion": False, "reason": "The converter did not produce a DOCX ZIP artifact"}
+    return {
+        "real_conversion": True,
+        "worker_image": image,
+        "artifact_name": artifact["name"],
+        "artifact_bytes": len(payload),
+    }
+
+
 def main():
     call_command("migrate", interactive=False, verbosity=0)
     owner = get_user_model().objects.create_user(
@@ -101,7 +132,7 @@ def main():
         execution_payload={"runtime": "office-converter", "operation": "run"},
         selected_input_ids=[pdf.pk],
     )
-    conversion = "simulated"
+    conversion = "unavailable"
     converter_outcome = None
     try:
         converter_outcome = run_skill({
@@ -121,13 +152,18 @@ def main():
             "output_max_count": 1,
             "output_max_bytes": 2097152,
         }, timeout=120, job_id=str(uuid4()), image="superharry-skill-converter-worker:local")
-        if converter_outcome.get("status") == "complete":
-            conversion = "docker-office-converter"
+        real_conversion = validate_real_pdf_to_docx_conversion(
+            converter_outcome,
+            image="superharry-skill-converter-worker:local",
+        )
+        if real_conversion["real_conversion"]:
+            conversion = "real-docker-office-converter"
     except Exception as exc:
         converter_outcome = {"status": "unavailable", "error": f"{type(exc).__name__}: {exc}"}
+        real_conversion = {"real_conversion": False, "reason": "Docker converter execution was unavailable"}
 
     docx_payload = b"DOCX-synthetic"
-    if conversion == "docker-office-converter":
+    if conversion == "real-docker-office-converter":
         artifact = converter_outcome["artifacts"][0]
         docx_payload = base64.b64decode(artifact["data"])
     group = ArtifactGroup.objects.create(owner=owner, conversation=conversation, name="Synthetic conversion")
@@ -152,16 +188,19 @@ def main():
             "message": {"chat": {"id": link.private_chat_id, "type": "private"}},
         },
     }, transport=transport)
-    delivered = transport.documents[0]
-    matches_original = delivered["payload"] == pdf_bytes
+    delivered = transport.documents[0] if transport.documents else None
+    matches_original = delivered is not None and delivered["payload"] == pdf_bytes
+    passed = conversion == "real-docker-office-converter" and proceeded["dispatched"] and matches_original
     report = {
-        "status": "passed" if proceeded["dispatched"] and matches_original else "failed",
+        "status": "passed" if passed else "failed",
         "conversion": conversion,
+        "real_conversion": conversion == "real-docker-office-converter",
+        "real_conversion_detail": real_conversion,
         "converter_status": converter_outcome.get("status") if converter_outcome else "not-run",
         "converter_error": converter_outcome.get("error") if converter_outcome else None,
-        "name": delivered["name"],
+        "name": delivered["name"] if delivered is not None else None,
         "sent_sha256": hashlib.sha256(pdf_bytes).hexdigest(),
-        "received_sha256": delivered["sha256"],
+        "received_sha256": delivered["sha256"] if delivered is not None else None,
         "matches_original": matches_original,
         "live": False,
     }
