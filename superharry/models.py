@@ -54,6 +54,13 @@ class TelegramChatLink(models.Model):
     private_chat_id = models.BigIntegerField()
     linked_at = models.DateTimeField(default=timezone.now)
     revoked_at = models.DateTimeField(null=True, blank=True)
+    active_conversation = models.ForeignKey(
+        "Conversation",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
 
 
 class TelegramFileRetrievalRequest(models.Model):
@@ -91,6 +98,13 @@ class TelegramInboundUpdate(models.Model):
         blank=True,
         on_delete=models.SET_NULL,
         related_name="inbound_updates",
+    )
+    chat_submission = models.OneToOneField(
+        "ChatSubmission",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="telegram_inbound_update",
     )
     update_type = models.CharField(max_length=32)
     payload = models.JSONField(default=dict)

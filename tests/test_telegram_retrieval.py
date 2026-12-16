@@ -7,6 +7,7 @@ from django.utils import timezone
 from superharry.models import (
     ArtifactGroup,
     ChatInput,
+    ChatSubmission,
     Conversation,
     Message,
     SkillArtifact,
@@ -123,6 +124,97 @@ class TelegramRetrievalTests(TestCase):
             },
             content_type="application/json",
         )
+
+    def test_ordinary_text_uses_regular_chat_and_replayed_update_is_one_submission(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        def simulated_inference(submission, *args, **kwargs):
+            submission.reply.content = "Synthetic Telegram answer"
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        update = {
+            "update_id": 31,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "What is in our conversation?",
+            },
+        }
+        transport = SimulatedTelegramTransport(confirmed=True)
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            first = handle_telegram_update(update, transport=transport)
+            replay = handle_telegram_update(update, transport=transport)
+
+        self.assertEqual(first["state"], "delivered")
+        self.assertFalse(replay["created"])
+        self.assertFalse(TelegramFileRetrievalRequest.objects.filter(inbound_update_id=31).exists())
+        submission = ChatSubmission.objects.get(owner=self.owner)
+        self.assertEqual(submission.reply.content, "Synthetic Telegram answer")
+        self.assertEqual(submission.reply.conversation.messages.filter(role=Message.Role.USER).count(), 1)
+        self.assertIn("Synthetic Telegram answer", [message["text"] for message in transport.messages])
+
+    def test_telegram_follow_up_reuses_active_conversation_and_saved_model(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        self.conversation.preferred_model = "test/saved-model"
+        self.conversation.save(update_fields=("preferred_model",))
+        self.link.active_conversation = self.conversation
+        self.link.save(update_fields=("active_conversation",))
+
+        def simulated_inference(submission, route_id, *args, **kwargs):
+            submission.reply.content = "Follow-up answer"
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/saved-model": {"id": "test/saved-model"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+        ):
+            handle_telegram_update({
+                "update_id": 32,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "First ordinary question",
+                },
+            }, transport=transport)
+            handle_telegram_update({
+                "update_id": 33,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "Follow-up ordinary question",
+                },
+            }, transport=transport)
+
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.active_conversation, self.conversation)
+        prompts = Message.objects.filter(conversation=self.conversation, role=Message.Role.USER)
+        self.assertGreaterEqual(prompts.count(), 2)
 
     def test_unique_pdf_match_requires_public_proceed_callback_before_confirmation(self):
         import superharry.telegram as telegram_module

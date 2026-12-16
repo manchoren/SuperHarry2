@@ -14,7 +14,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from django.utils.translation import gettext, gettext_lazy, ngettext
 
 from .gateway import GatewayFailure, available_route_catalog
-from .models import ChatLimits, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile
+from .models import ChatLimits, Conversation, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile
 from .languages import SUPPORTED_INTERFACE_LANGUAGES
 from .telegram import active_telegram_link, create_telegram_challenge, revoke_telegram_link
 
@@ -166,10 +166,57 @@ def settings(request):
             revoke_telegram_link(request.user)
             telegram_link = None
             telegram_notice = gettext("Telegram chat revoked.")
+        elif action in {"telegram-conversation-create", "telegram-conversation-switch", "telegram-conversation-delete", "telegram-conversation-model"}:
+            active_settings_section = "telegram"
+            telegram_link = active_telegram_link(request.user)
+            if telegram_link is None:
+                telegram_notice = gettext("Link a Telegram chat first.")
+            elif action == "telegram-conversation-create":
+                conversation = Conversation.objects.create(
+                    owner=request.user,
+                    title=gettext("Telegram conversation"),
+                    memory_enabled=True,
+                    preferred_model=request.POST.get("model", "auto"),
+                )
+                telegram_link.active_conversation = conversation
+                telegram_link.save(update_fields=("active_conversation",))
+                telegram_notice = gettext("Telegram conversation created.")
+            else:
+                conversation = Conversation.objects.filter(
+                    owner=request.user,
+                    pk=request.POST.get("conversation_id"),
+                ).first()
+                if conversation is None:
+                    telegram_notice = gettext("Conversation not found.")
+                elif action == "telegram-conversation-switch":
+                    telegram_link.active_conversation = conversation
+                    telegram_link.save(update_fields=("active_conversation",))
+                    telegram_notice = gettext("Telegram conversation switched.")
+                elif action == "telegram-conversation-delete":
+                    if telegram_link.active_conversation_id == conversation.pk:
+                        telegram_link.active_conversation = None
+                        telegram_link.save(update_fields=("active_conversation",))
+                    conversation.delete()
+                    telegram_notice = gettext("Telegram conversation deleted.")
+                elif action == "telegram-conversation-model":
+                    model = request.POST.get("model", "auto")
+                    if len(model) <= 255:
+                        conversation.preferred_model = model
+                        conversation.save(update_fields=("preferred_model",))
+                        telegram_notice = gettext("Telegram conversation model updated.")
+                    else:
+                        telegram_notice = gettext("Select a configured model.")
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
     telegram_link = active_telegram_link(request.user)
+    telegram_conversations = (
+        Conversation.objects.filter(owner=request.user).order_by("-last_opened_at", "-pk")
+        if telegram_link is not None else Conversation.objects.none()
+    )
+    telegram_active_conversation_id = (
+        telegram_link.active_conversation_id if telegram_link is not None else None
+    )
     telegram_challenge = None
     challenge_token = request.session.pop("telegram_challenge_token", None)
     if challenge_token:
@@ -241,6 +288,8 @@ def settings(request):
         "telegram_link": telegram_link,
         "telegram_challenge": telegram_challenge,
         "telegram_notice": telegram_notice,
+        "telegram_conversations": telegram_conversations,
+        "telegram_active_conversation_id": telegram_active_conversation_id,
         "TELEGRAM_BOT_USERNAME": django_settings.TELEGRAM_BOT_USERNAME,
     })
 
