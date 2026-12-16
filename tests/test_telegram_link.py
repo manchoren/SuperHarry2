@@ -4,8 +4,9 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from unittest.mock import patch
 
-from superharry.models import TelegramChatLink, TelegramLinkChallenge
+from superharry.models import Conversation, ModelVisibility, TelegramChatLink, TelegramLinkChallenge
 
 
 class TelegramLinkTests(TestCase):
@@ -192,3 +193,105 @@ class TelegramLinkTests(TestCase):
             user_id=888888,
         )
         self.assertEqual(same_chat_conflict.status_code, 409)
+
+    def link_account(self):
+        link = TelegramChatLink.objects.create(
+            account=self.user,
+            telegram_user_id=987654,
+            private_chat_id=123456,
+        )
+        return link
+
+    def test_settings_list_switch_model_and_delete_are_owner_scoped(self):
+        link = self.link_account()
+        first = Conversation.objects.create(
+            owner=self.user,
+            title="Telegram one",
+            preferred_model="test/model-a",
+        )
+        second = Conversation.objects.create(
+            owner=self.user,
+            title="Telegram two",
+            preferred_model="test/model-b",
+        )
+        link.active_conversation = first
+        link.save(update_fields=("active_conversation",))
+
+        response = self.client.get(reverse("account-settings"))
+        self.assertContains(response, "Telegram one")
+        self.assertContains(response, "Telegram two")
+        self.assertContains(response, "Active")
+
+        switched = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-switch",
+            "conversation_id": second.pk,
+        })
+        self.assertEqual(switched.status_code, 200)
+        link.refresh_from_db()
+        self.assertEqual(link.active_conversation, second)
+
+        other = get_user_model().objects.create_user(
+            username="telegram-other",
+            password="other-synthetic-password",
+        )
+        other_conversation = Conversation.objects.create(owner=other, title="Other")
+        blocked_switch = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-switch",
+            "conversation_id": other_conversation.pk,
+        })
+        self.assertEqual(blocked_switch.status_code, 200)
+        link.refresh_from_db()
+        self.assertEqual(link.active_conversation, second)
+
+        blocked_delete = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-delete",
+            "conversation_id": second.pk,
+        })
+        self.assertEqual(blocked_delete.status_code, 400)
+        self.assertTrue(Conversation.objects.filter(pk=second.pk).exists())
+
+        deleted = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-delete",
+            "conversation_id": second.pk,
+            "confirmed": "1",
+        })
+        self.assertEqual(deleted.status_code, 200)
+        link.refresh_from_db()
+        self.assertIsNone(link.active_conversation)
+        self.assertFalse(Conversation.objects.filter(pk=second.pk).exists())
+
+    def test_create_and_model_selection_use_gateway_catalog_validation(self):
+        link = self.link_account()
+        ModelVisibility.objects.create(model_id="test/disabled", enabled=False)
+        catalog = {
+            "test/enabled": {"id": "test/enabled", "name": "Enabled"},
+            "test/disabled": {"id": "test/disabled", "name": "Disabled"},
+        }
+        with patch("superharry.soul.available_route_catalog", return_value=catalog):
+            created = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-create",
+                "model": "test/enabled",
+            })
+        self.assertEqual(created.status_code, 200)
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertEqual(conversation.preferred_model, "test/enabled")
+        link.refresh_from_db()
+        self.assertEqual(link.active_conversation, conversation)
+
+        with patch("superharry.soul.available_route_catalog", return_value=catalog):
+            disabled = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-model",
+                "conversation_id": conversation.pk,
+                "model": "test/disabled",
+            })
+        self.assertEqual(disabled.status_code, 400)
+        conversation.refresh_from_db()
+        self.assertEqual(conversation.preferred_model, "test/enabled")
+
+        with patch("superharry.soul.available_route_catalog", return_value=catalog):
+            enabled = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-model",
+                "conversation_id": conversation.pk,
+                "model": "test/enabled",
+            })
+        self.assertEqual(enabled.status_code, 200)

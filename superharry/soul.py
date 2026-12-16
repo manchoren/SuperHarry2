@@ -65,6 +65,22 @@ def can_manage_models(user):
     )
 
 
+def telegram_selection_is_enabled(selection, route_catalog, current_selection=None):
+    routes = set(route_catalog)
+    if selection == "free":
+        route_id = django_settings.CHAT_MODEL
+    elif selection == "auto":
+        from .models import ChatRoute
+        route_id = ChatRoute.active_id()
+    else:
+        route_id = selection
+    if route_id not in routes:
+        return False
+    if selection == current_selection:
+        return True
+    return ModelVisibility.is_enabled(route_id)
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def settings(request):
@@ -172,15 +188,36 @@ def settings(request):
             if telegram_link is None:
                 telegram_notice = gettext("Link a Telegram chat first.")
             elif action == "telegram-conversation-create":
-                conversation = Conversation.objects.create(
-                    owner=request.user,
-                    title=gettext("Telegram conversation"),
-                    memory_enabled=True,
-                    preferred_model=request.POST.get("model", "auto"),
-                )
-                telegram_link.active_conversation = conversation
-                telegram_link.save(update_fields=("active_conversation",))
-                telegram_notice = gettext("Telegram conversation created.")
+                model = request.POST.get("model", "")
+                if not model:
+                    model = (
+                        telegram_link.active_conversation.preferred_model
+                        if telegram_link.active_conversation_id
+                        else (
+                            UserProfile.objects.filter(user=request.user)
+                            .values_list("preferred_model", flat=True)
+                            .first()
+                            or "auto"
+                        )
+                    )
+                try:
+                    route_catalog = available_route_catalog()
+                except GatewayFailure:
+                    telegram_notice = gettext("The model catalog is unavailable.")
+                    active_settings_section = "telegram"
+                else:
+                    if len(model) > 255 or not telegram_selection_is_enabled(model, route_catalog):
+                        return HttpResponse(gettext("Select a configured model."), status=400)
+                    conversation = Conversation.objects.create(
+                        owner=request.user,
+                        title=gettext("Telegram conversation"),
+                        memory_enabled=True,
+                        preferred_model=model,
+                        telegram_managed=True,
+                    )
+                    telegram_link.active_conversation = conversation
+                    telegram_link.save(update_fields=("active_conversation",))
+                    telegram_notice = gettext("Telegram conversation created.")
             else:
                 conversation = Conversation.objects.filter(
                     owner=request.user,
@@ -190,9 +227,13 @@ def settings(request):
                     telegram_notice = gettext("Conversation not found.")
                 elif action == "telegram-conversation-switch":
                     telegram_link.active_conversation = conversation
+                    conversation.telegram_managed = True
+                    conversation.save(update_fields=("telegram_managed",))
                     telegram_link.save(update_fields=("active_conversation",))
                     telegram_notice = gettext("Telegram conversation switched.")
                 elif action == "telegram-conversation-delete":
+                    if request.POST.get("confirmed") != "1":
+                        return HttpResponse(gettext("Confirm the conversation deletion first."), status=400)
                     if telegram_link.active_conversation_id == conversation.pk:
                         telegram_link.active_conversation = None
                         telegram_link.save(update_fields=("active_conversation",))
@@ -200,12 +241,20 @@ def settings(request):
                     telegram_notice = gettext("Telegram conversation deleted.")
                 elif action == "telegram-conversation-model":
                     model = request.POST.get("model", "auto")
-                    if len(model) <= 255:
-                        conversation.preferred_model = model
-                        conversation.save(update_fields=("preferred_model",))
-                        telegram_notice = gettext("Telegram conversation model updated.")
-                    else:
-                        telegram_notice = gettext("Select a configured model.")
+                    try:
+                        route_catalog = available_route_catalog()
+                    except GatewayFailure:
+                        return HttpResponse(gettext("The model catalog is unavailable."), status=503)
+                    if len(model) > 255 or not telegram_selection_is_enabled(
+                        model,
+                        route_catalog,
+                        conversation.preferred_model,
+                    ):
+                        return HttpResponse(gettext("Select a configured model."), status=400)
+                    conversation.preferred_model = model
+                    conversation.telegram_managed = True
+                    conversation.save(update_fields=("preferred_model", "telegram_managed"))
+                    telegram_notice = gettext("Telegram conversation model updated.")
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
@@ -217,6 +266,39 @@ def settings(request):
     telegram_active_conversation_id = (
         telegram_link.active_conversation_id if telegram_link is not None else None
     )
+    telegram_model_options = []
+    telegram_model_selection = "auto"
+    if telegram_link is not None:
+        from .models import ChatRoute
+        active_conversation = telegram_link.active_conversation
+        telegram_model_selection = (
+            active_conversation.preferred_model
+            if active_conversation is not None
+            else (
+                UserProfile.objects.filter(user=request.user)
+                .values_list("preferred_model", flat=True)
+                .first()
+                or "auto"
+            )
+        )
+        try:
+            telegram_catalog = available_route_catalog()
+        except GatewayFailure:
+            telegram_catalog = {}
+        telegram_model_options = [
+            {"id": "auto", "label": gettext("Auto")},
+            {"id": "free", "label": gettext("Free")},
+        ]
+        telegram_model_options.extend(
+            {"id": route, "label": route}
+            for route in sorted(telegram_catalog)
+            if ModelVisibility.is_enabled(route) or route == telegram_model_selection
+        )
+        if telegram_model_selection not in {"auto", "free"} and telegram_model_selection not in telegram_catalog:
+            telegram_model_options.append({
+                "id": telegram_model_selection,
+                "label": f"{telegram_model_selection} (unavailable)",
+            })
     telegram_challenge = None
     challenge_token = request.session.pop("telegram_challenge_token", None)
     if challenge_token:
@@ -290,6 +372,8 @@ def settings(request):
         "telegram_notice": telegram_notice,
         "telegram_conversations": telegram_conversations,
         "telegram_active_conversation_id": telegram_active_conversation_id,
+        "telegram_model_options": telegram_model_options,
+        "telegram_model_selection": telegram_model_selection,
         "TELEGRAM_BOT_USERNAME": django_settings.TELEGRAM_BOT_USERNAME,
     })
 

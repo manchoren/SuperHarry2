@@ -623,6 +623,9 @@ def _submit_regular_chat(account, link, text, update_id, transport):
         conversation = None
         link.active_conversation = None
         link.save(update_fields=("active_conversation",))
+    original_conversation_id = conversation.pk if conversation is not None else None
+    original_conversation_title = conversation.title if conversation is not None else None
+    active_conversation_id_at_start = link.active_conversation_id
 
     submission_key = UUID(int=(update_id & ((1 << 128) - 1)))
     request = HttpRequest()
@@ -662,9 +665,11 @@ def _submit_regular_chat(account, link, text, update_id, transport):
         return {"created": False, "state": "blocked", "dispatched": False}
 
     target = submission.reply.conversation
+    target.telegram_managed = True
     target.last_opened_at = timezone.now()
-    target.save(update_fields=("last_opened_at",))
-    if link.active_conversation_id != target.pk:
+    target.save(update_fields=("telegram_managed", "last_opened_at"))
+    link.refresh_from_db(fields=("active_conversation",))
+    if active_conversation_id_at_start is None and link.active_conversation_id is None:
         link.active_conversation = target
         link.save(update_fields=("active_conversation",))
 
@@ -672,6 +677,8 @@ def _submit_regular_chat(account, link, text, update_id, transport):
     reply_text = (submission.reply.content or "").strip()
     if not reply_text:
         reply_text = "The chat response is still being processed."
+    if original_conversation_id is not None and link.active_conversation_id != original_conversation_id:
+        reply_text = f"Conversation: {original_conversation_title or 'Telegram conversation'}\n\n{reply_text}"
     _send_message(transport, link.private_chat_id, reply_text)
     return {
         "created": True,
@@ -947,6 +954,7 @@ def handle_telegram_update(update, transport=None):
                 memory_enabled=memory_enabled,
                 preferred_model=model,
                 reasoning_effort=previous.reasoning_effort if previous is not None else "none",
+                telegram_managed=True,
             )
             link.active_conversation = target
             link.save(update_fields=("active_conversation",))

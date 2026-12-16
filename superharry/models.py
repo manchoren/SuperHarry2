@@ -139,6 +139,7 @@ class Conversation(models.Model):
     memory_enabled = models.BooleanField(default=True)
     preferred_model = models.CharField(max_length=255, default="auto")
     reasoning_effort = models.CharField(max_length=16, default="none")
+    telegram_managed = models.BooleanField(default=False)
     last_opened_at = models.DateTimeField(null=True, blank=True)
     seen_through = models.DateTimeField(null=True, blank=True)
 

@@ -167,6 +167,38 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(submission.reply.conversation.messages.filter(role=Message.Role.USER).count(), 1)
         self.assertIn("Synthetic Telegram answer", [message["text"] for message in transport.messages])
 
+    def test_reset_preserves_history_and_carries_model_and_memory(self):
+        from superharry.telegram import handle_telegram_update
+
+        self.conversation.preferred_model = "test/reset-model"
+        self.conversation.memory_enabled = False
+        self.conversation.reasoning_effort = "high"
+        self.conversation.save(update_fields=("preferred_model", "memory_enabled", "reasoning_effort"))
+        self.link.active_conversation = self.conversation
+        self.link.save(update_fields=("active_conversation",))
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        result = handle_telegram_update({
+            "update_id": 29,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "/reset",
+            },
+        }, transport=transport)
+
+        self.assertEqual(result["state"], "reset")
+        fresh = Conversation.objects.get(pk=result["conversation_id"])
+        self.assertNotEqual(fresh.pk, self.conversation.pk)
+        self.assertEqual(fresh.preferred_model, "test/reset-model")
+        self.assertFalse(fresh.memory_enabled)
+        self.assertEqual(fresh.reasoning_effort, "high")
+        self.assertEqual(fresh.messages.count(), 0)
+        self.assertEqual(self.conversation.messages.count(), 2)
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.active_conversation, fresh)
+        self.assertIn("New Telegram conversation created.", [item["text"] for item in transport.messages])
+
     def test_telegram_follow_up_reuses_active_conversation_and_saved_model(self):
         from superharry.telegram import handle_telegram_update
         import superharry.chat_turns as chat_turns
