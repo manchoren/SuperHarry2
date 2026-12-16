@@ -31,7 +31,9 @@ class SimulatedTelegramTransport:
             "text": text,
             "reply_markup": reply_markup,
         })
-        return {"confirmed": True}
+        if self.confirmed:
+            return {"confirmed": True}
+        return {"confirmed": False, "status": "uncertain"}
 
     def send_document(self, chat_id, name, payload):
         self.documents.append({
@@ -319,6 +321,143 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(self.link.active_conversation, self.conversation)
         prompts = Message.objects.filter(conversation=self.conversation, role=Message.Role.USER)
         self.assertGreaterEqual(prompts.count(), 2)
+
+    def test_reply_delivery_splits_persists_answer_and_retries_without_new_submission(self):
+        from superharry.telegram import handle_telegram_update, telegram_reply_delivery
+        import superharry.chat_turns as chat_turns
+
+        transport = SimulatedTelegramTransport(confirmed=False)
+
+        def simulated_inference(submission, *args, **kwargs):
+            submission.reply.content = "A" * 5000
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        update = {
+            "update_id": 34,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Give me a long answer",
+            },
+        }
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update(update, transport=transport)
+            submission = ChatSubmission.objects.get(owner=self.owner)
+            delivery = submission.telegram_reply_delivery
+            delivery.state = "uncertain"
+            delivery.save(update_fields=("state", "updated_at"))
+            failed_transport = SimulatedTelegramTransport(confirmed=False)
+            retry = telegram_reply_delivery(submission.pk, transport=failed_transport)
+
+        self.assertEqual(len(transport.messages), 2)
+        self.assertEqual("".join(message["text"] for message in transport.messages), "A" * 5000)
+        self.assertEqual(retry["state"], "uncertain")
+        self.assertEqual(ChatSubmission.objects.filter(owner=self.owner).count(), 1)
+        replay = handle_telegram_update(update, transport=transport)
+        self.assertFalse(replay["created"])
+
+    def test_reply_delivery_rechecks_suspension_and_link_revocation(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        def suspended_inference(submission, *args, **kwargs):
+            submission.owner.is_active = False
+            submission.owner.save(update_fields=("is_active",))
+            submission.reply.content = "This must not be delivered"
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        transport = SimulatedTelegramTransport()
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=suspended_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update({
+                "update_id": 35,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "Suspend during inference",
+                },
+            }, transport=transport)
+
+        self.assertEqual(result["state"], "blocked")
+        self.assertFalse(transport.messages)
+
+    def test_tool_approval_link_uses_existing_web_action_and_waits(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+        from superharry.models import SkillOutbox, SkillRun
+        from django.urls import reverse
+
+        transport = SimulatedTelegramTransport()
+
+        def approval_inference(submission, *args, **kwargs):
+            submission.reply.content = "An external action needs your approval."
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=submission.reply,
+            )
+            SkillOutbox.objects.create(
+                job_id=run.job_id,
+                requested_by=self.owner,
+                execution=run,
+                payload={"action_request": "Submit synthetic form"},
+                state="awaiting_consent",
+            )
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=approval_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update({
+                "update_id": 36,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "Submit the external action",
+                },
+            }, transport=transport)
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).get(owner=self.owner)
+        approval_url = reverse("skill-run-detail", args=(run.job_id,))
+        self.assertEqual(result["state"], "awaiting_approval")
+        self.assertIn(approval_url, transport.messages[-1]["text"])
 
     def test_unique_pdf_match_requires_public_proceed_callback_before_confirmation(self):
         import superharry.telegram as telegram_module
