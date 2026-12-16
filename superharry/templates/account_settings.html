@@ -5,7 +5,7 @@
 {% block ui_content %}
 <header class="sh-heading settings-heading"><div><h1>{% translate "Settings" %}</h1><p class="sh-muted">{% translate "Manage your profile, password, and agent guidance." %}</p></div></header>
 
-<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="{% translate 'Settings sections' %}"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>{% translate "Profile" %}</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>{% translate "Agent" %}</a>{% if can_manage_models %}<a id="workspaces-tab" href="#workspaces" role="tab" aria-controls="workspaces" aria-selected="false" tabindex="-1">{% translate "Workspaces" %}</a><a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">{% translate "Models" %}</a>{% endif %}</nav>
+<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="{% translate 'Settings sections' %}"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>{% translate "Profile" %}</a><a id="telegram-tab" href="#telegram" role="tab" aria-controls="telegram" aria-selected="false" tabindex="-1">{% translate "Telegram" %}</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>{% translate "Agent" %}</a>{% if can_manage_models %}<a id="workspaces-tab" href="#workspaces" role="tab" aria-controls="workspaces" aria-selected="false" tabindex="-1">{% translate "Workspaces" %}</a><a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">{% translate "Models" %}</a>{% endif %}</nav>
 <div class="settings-grid">
   <section class="profile-settings-panel{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <div class="profile-settings-columns">
@@ -64,6 +64,31 @@
         </form>
       </section>
     </div>
+  </section>
+
+  <section class="settings-card sh-card" id="telegram" role="tabpanel" aria-labelledby="telegram-heading">
+    <h2 id="telegram-heading">{% translate "Telegram" %}</h2>
+    {% if telegram_notice %}<p class="sh-status settings-feedback" role="status">{{ telegram_notice }}</p>{% endif %}
+    {% if telegram_link %}
+      <p class="sh-status" role="status">{% translate "A private Telegram chat is linked to this account." %}</p>
+      <form method="post" action="{% url 'telegram-link-revoke' %}" class="sh-actions">
+        {% csrf_token %}
+        <button class="sh-button sh-button-danger" type="submit">{% translate "Revoke Telegram chat" %}</button>
+      </form>
+    {% else %}
+      <p class="sh-muted">{% translate "Generate a short-lived link and open it in the private chat with the SuperHarry bot." %}</p>
+      <form method="post" action="{% url 'telegram-link-challenge' %}" class="sh-actions">
+        {% csrf_token %}
+        <button class="sh-button sh-button-primary" type="submit">{% translate "Create Telegram link" %}</button>
+      </form>
+      {% if telegram_challenge %}
+        {% if TELEGRAM_BOT_USERNAME %}
+          <p><a class="sh-button sh-button-secondary" href="https://t.me/{{ TELEGRAM_BOT_USERNAME }}?start={{ telegram_challenge.token }}">{% translate "Open SuperHarry in Telegram" %}</a></p>
+        {% else %}
+          <p><code>{{ telegram_challenge.token }}</code></p>
+        {% endif %}
+      {% endif %}
+    {% endif %}
   </section>
 
   <section class="settings-card sh-card agent-card{% if active_settings_section == "agent" %} is-active{% endif %}" id="agent" role="tabpanel" aria-labelledby="agent-heading">
