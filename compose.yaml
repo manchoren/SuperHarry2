@@ -67,6 +67,29 @@ services:
       - telegram_bot_token
     depends_on:
       - workspace-worker
+  telegram-receiver:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "scripts.telegram_receiver"]
+    environment:
+      DJANGO_DATABASE_PATH: /data/db.sqlite3
+      DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_RECEIVER_MODE: ${TELEGRAM_RECEIVER_MODE:-polling}
+      TELEGRAM_RECEIVER_LOCK_FILE: /data/telegram_receiver.lock
+      TELEGRAM_RECEIVER_OFFSET_FILE: /data/telegram_receiver.offset
+      TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
+    volumes:
+      - django_data:/data
+    secrets:
+      - django_secret_key
+      - telegram_bot_token
+    depends_on:
+      django:
+        condition: service_started
 
 volumes:
   django_data:
