@@ -147,6 +147,21 @@ def validate_repository_operation_dispatch(run, payload):
                 text.encode("latin-1")
             except UnicodeEncodeError:
                 raise ValueError("PDF creation supports Latin-1 text only.") from None
+    if name == "docx":
+        allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "title", "text"}
+        unknown_fields = set(request) - allowed_fields
+        if unknown_fields:
+            raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
+        if operation == "create":
+            filename = request.get("filename", "document.docx")
+            title = request.get("title", "")
+            text = request.get("text")
+            if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".docx"):
+                raise ValueError("filename must be a simple .docx filename at most 120 characters.")
+            if not isinstance(title, str) or len(title) > 200:
+                raise ValueError("title must be a string of at most 200 characters.")
+            if not isinstance(text, str) or len(text) > 20000:
+                raise ValueError("text must be a string of at most 20,000 characters.")
     input_files = payload.get("input_files", [])
     if not isinstance(input_files, list):
         raise ValueError("The selected file payload is invalid.")

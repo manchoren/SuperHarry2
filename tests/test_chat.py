@@ -675,6 +675,54 @@ class ChatTests(TestCase):
         self.assertTrue(rejection["retryable"])
         self.assertIn("conversation", rejection["guidance"].lower())
 
+    def test_docx_read_rejects_foreign_owned_input(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillRun
+
+        foreign_owner = get_user_model().objects.create_user(username="docx-foreign")
+        foreign_conversation = Conversation.objects.create(owner=foreign_owner, title="Foreign DOCX")
+        foreign_prompt = Message.objects.create(conversation=foreign_conversation, role="user", content="Private upload")
+        foreign = ChatInput.objects.create(
+            owner=foreign_owner,
+            message=foreign_prompt,
+            name="foreign.docx",
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            payload=b"PK synthetic foreign",
+        )
+        conversation = Conversation.objects.create(owner=self.user, title="Own DOCX")
+        invoke = {
+            "name": "read-docx",
+            "input": json.dumps({"operation":"read"}),
+            "input_ids": [foreign.pk],
+        }
+        event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "read-docx",
+            "function": {"name": "invoke_skill", "arguments": json.dumps(invoke)},
+        }]}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b'data: {"choices":[{"delta":{"content":"No file was used."}}]}\n\ndata: [DONE]\n\n'),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Read foreign.docx"},
+            )
+            list(response.streaming_content)
+
+        rejection = next(
+            json.loads(message["content"])
+            for message in self.requests[-1][2]["messages"]
+            if message.get("role") == "tool"
+            and '"error_code"' in message["content"]
+        )
+        self.assertEqual(rejection["error_code"], "file_out_of_scope")
+        self.assertFalse(SkillRun.objects.exists())
+
     def test_tool_budget_exhaustion_has_a_clear_chat_outcome(self):
         from superharry.models import ChatProcessingAudit
 

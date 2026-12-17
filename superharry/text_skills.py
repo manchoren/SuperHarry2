@@ -138,7 +138,7 @@ def load_skill_operation_guidance(name, operation):
         if operation not in ("", fixed_operation):
             raise ValueError("The skill alias conflicts with the requested operation.")
         operation = fixed_operation
-    if not isinstance(name, str) or not re.fullmatch(r"[a-Za-z0-9_-]{1,48}", name):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
         raise ValueError("Invalid skill name.")
     if not isinstance(operation, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", operation):
         raise ValueError("Specify one declared operation.")

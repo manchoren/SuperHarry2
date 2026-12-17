@@ -1,5 +1,6 @@
 import json
 from unittest import mock
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -71,6 +72,91 @@ class CoordinatedTurnTests(TestCase):
         with self.assertRaises(SkillInvocationRejection) as invalid:
             validate_action_document_skill("pdf", '{"operation":"create","filename":"report.txt","text":"ok"}')
         self.assertEqual(invalid.exception.payload["error_code"], "invalid_parameters")
+
+    def test_docx_alias_and_operation_contract_rejects_invalid_calls(self):
+        from superharry.chat_turns import (
+            normalize_document_skill_invocation,
+            validate_action_document_skill,
+        )
+
+        name, normalized, operation = normalize_document_skill_invocation(
+            "read-docx",
+            '{"operation":"read"}',
+        )
+        self.assertEqual(name, "docx")
+        self.assertEqual(operation, "read")
+        self.assertEqual(json.loads(normalized)["operation"], "read")
+
+        name, normalized, operation = normalize_document_skill_invocation(
+            "create-docx",
+            "{}",
+        )
+        self.assertEqual(name, "docx")
+        self.assertEqual(operation, "create")
+        self.assertEqual(json.loads(normalized)["operation"], "create")
+
+        with self.assertRaises(SkillInvocationRejection) as conflict:
+            normalize_document_skill_invocation(
+                "read-docx",
+                '{"operation":"create","text":"wrong"}',
+            )
+        self.assertEqual(conflict.exception.payload["error_code"], "alias_conflict")
+        self.assertEqual(conflict.exception.payload["suggested_skill"], "docx")
+        self.assertEqual(conflict.exception.payload["suggested_operation"], "read")
+
+        with self.assertRaises(SkillInvocationRejection) as missing_file:
+            validate_action_document_skill("docx", '{"operation":"read"}', [])
+        self.assertEqual(missing_file.exception.payload["error_code"], "no_eligible_file")
+
+        with self.assertRaises(SkillInvocationRejection) as wrong_format:
+            validate_action_document_skill(
+                "docx",
+                '{"operation":"read"}',
+                [SimpleNamespace(name="source.pdf")],
+            )
+        self.assertEqual(wrong_format.exception.payload["error_code"], "invalid_parameters")
+
+        invalid_payloads = (
+            '{"operation":"create","filename":"../escape.docx","text":"ok"}',
+            '{"operation":"create","filename":"report.docx","title":7,"text":"ok"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":"x","extra":true}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":7}',
+            '{"operation":"create","filename":"report.docx","title":"' + ("T" * 201) + '","text":"ok"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":"' + ("x" * 20001) + '"}',
+        )
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload[:80]):
+                with self.assertRaises(SkillInvocationRejection) as invalid:
+                    validate_action_document_skill("docx", payload)
+                self.assertEqual(invalid.exception.payload["error_code"], "invalid_parameters")
+
+        with self.assertRaises(SkillInvocationRejection) as conversion:
+            validate_action_document_skill(
+                "read-docx",
+                '{"operation":"office-to-pdf"}',
+                [SimpleNamespace(name="source.docx")],
+            )
+        self.assertEqual(conversion.exception.payload["error_code"], "wrong_skill")
+        self.assertEqual(conversion.exception.payload["suggested_skill"], "convert")
+
+    def test_docx_guidance_is_operation_scoped_and_alias_safe(self):
+        from superharry.text_skills import HIDDEN_DOCUMENT_ALIASES, load_skill_operation_guidance, repository_definitions, SKILLS_DIRECTORY
+
+        read = load_skill_operation_guidance("docx", "read")
+        create = load_skill_operation_guidance("docx", "create")
+        self.assertEqual(read["operation"], "read")
+        self.assertIn("200 paragraphs", read["guidance"])
+        self.assertIn("20 tables", read["guidance"])
+        self.assertIn("title", create["guidance"].lower())
+        self.assertNotIn("UPSTREAM-SKILL", read["guidance"] + create["guidance"])
+
+        with self.assertRaises(ValueError) as conflict:
+            load_skill_operation_guidance("read-docx", "create")
+        self.assertIn("conflicts", str(conflict.exception))
+
+        names = set(repository_definitions(SKILLS_DIRECTORY))
+        self.assertIn("docx", names)
+        self.assertTrue(HIDDEN_DOCUMENT_ALIASES.isdisjoint(names))
 
     def test_turn_streams_events_in_order_and_persists_completion(self):
         calls = []

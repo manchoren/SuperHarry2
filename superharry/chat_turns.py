@@ -366,6 +366,56 @@ def validate_action_document_skill(name, input_text, selected_files=None):
                 "message": "The selected file is not a PDF.",
                 "guidance": "Select one owned file with a .pdf name.",
             })
+    if name == "docx" and operation == "create":
+        filename = request.get("filename", "document.docx")
+        title = request.get("title", "")
+        text = request.get("text")
+        if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".docx"):
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "filename",
+                "message": "filename must be a simple .docx filename at most 120 characters.",
+                "guidance": "Choose a simple DOCX filename and retry.",
+            })
+        if not isinstance(title, str) or len(title) > 200:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "title",
+                "message": "title must be a string of at most 200 characters.",
+                "guidance": "Provide a shorter plain-text title and retry.",
+            })
+        if not isinstance(text, str) or len(text) > 20000:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "text",
+                "message": "text must be a string of at most 20,000 characters.",
+                "guidance": "Provide shorter plain-text document content and retry.",
+            })
+    if name == "docx" and operation == "read":
+        if selected_files is not None and len(selected_files) != 1:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "no_eligible_file",
+                "retryable": True,
+                "field": "input_ids",
+                "message": "Select exactly one owned DOCX file.",
+                "guidance": "Choose one DOCX input or artifact and retry.",
+            })
+        if selected_files is not None and not selected_files[0].name.lower().endswith(".docx"):
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "input_ids",
+                "message": "The selected file is not a DOCX.",
+                "guidance": "Select one owned file with a .docx name.",
+            })
     elif operation == "create" and selected_files:
         raise SkillInvocationRejection({
             "status": "rejected",
