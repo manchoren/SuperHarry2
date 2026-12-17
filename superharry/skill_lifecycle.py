@@ -270,6 +270,7 @@ def request_preparation(
     if skill.operations:
         from .text_skills import (
             _guidance_text,
+            _safe_guidance_reference,
             _shared_instructions,
             _validate_operation_declaration,
             normalize_operation_declarations,
@@ -287,6 +288,7 @@ def request_preparation(
                 if reference is None and isinstance(skill.references, dict):
                     reference = skill.references.get(operation)
                 if reference is not None:
+                    _safe_guidance_reference(reference)
                     if not isinstance(reference, str) or reference not in skill.files:
                         raise ValueError(
                             f"The guidance reference for {operation} is unavailable.",

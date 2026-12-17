@@ -184,7 +184,18 @@ def validate_local_operation_dispatch(run, payload):
     declarations = skill.operations
     if not declarations:
         return
-    from .text_skills import normalize_operation_declarations
+    from .skill_lifecycle import definition_fingerprint
+    from .text_skills import (
+        _guidance_text,
+        _safe_guidance_reference,
+        _validate_operation_declaration,
+        normalize_operation_declarations,
+    )
+    preparation = getattr(skill, "preparation", None)
+    if preparation is None:
+        raise ValueError("The local skill is not prepared.")
+    if preparation.fingerprint != definition_fingerprint(skill):
+        raise ValueError("The local skill preparation is stale.")
     try:
         operations = normalize_operation_declarations(declarations)
     except ValueError as error:
@@ -202,6 +213,54 @@ def validate_local_operation_dispatch(run, payload):
         raise ValueError("The validated local operation changed during dispatch.")
     if payload.get("skill_operation") != operation or payload.get("validated_operation") != operation:
         raise ValueError("The validated local operation does not match the payload.")
+    declaration = operations[operation]
+    try:
+        _validate_operation_declaration(
+            operation,
+            declaration,
+            set(skill.files) | set(operations) | {operation},
+        )
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    reference = declaration.get("guidance")
+    if reference is None and isinstance(skill.references, dict):
+        reference = skill.references.get(operation)
+    if reference is not None:
+        try:
+            _safe_guidance_reference(reference)
+            if not isinstance(skill.files, dict) or reference not in skill.files:
+                raise ValueError("The operation guidance reference is unavailable.")
+            _guidance_text(skill.files[reference])
+        except ValueError as error:
+            raise ValueError(str(error)) from None
+    payload_declaration = declaration.get("payload", {})
+    allowed = payload_declaration.get("allowed")
+    required = payload_declaration.get("required", ["operation"])
+    if allowed is not None:
+        unknown = set(request) - set(allowed)
+        if unknown:
+            raise ValueError(f"Unknown payload field: {sorted(unknown)[0]}.")
+    missing = [field for field in required if field not in request]
+    if missing:
+        raise ValueError(f"Missing required payload field: {missing[0]}.")
+    file_selection = declaration.get("file_selection", {})
+    count = file_selection.get("count")
+    input_files = payload.get("input_files", [])
+    if count is not None and len(input_files) != count:
+        raise ValueError(f"This operation requires exactly {count} selected file(s).")
+    formats = file_selection.get("formats")
+    if formats is not None:
+        allowed_suffixes = tuple(
+            f".{value.lower().lstrip('.')}"
+            for value in formats
+        )
+        if any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not item["name"].lower().endswith(allowed_suffixes)
+            for item in input_files
+        ):
+            raise ValueError("This operation selected a file with an ineligible format.")
 
 
 def enqueue(directory, job_id, payload):

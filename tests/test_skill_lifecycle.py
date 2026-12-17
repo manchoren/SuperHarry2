@@ -292,6 +292,53 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
         self.assertIn("Unsupported operation", str(failure.exception))
         self.assertFalse(SkillRun.objects.exists())
 
+    def test_dispatch_rejects_a_skill_after_its_preparation_is_stale(self):
+        from superharry.skill_jobs import validate_local_operation_dispatch
+
+        owner = get_user_model().objects.create_user(username="dispatch-stale-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="stale-dispatch",
+            purpose="Stale dispatch",
+            instructions="Original",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "file_selection": {"count": 1, "formats": ["pdf"]},
+                },
+            ],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={"operation": "prepare", "entrypoint": "main.py"},
+            )
+            run = SkillRun.objects.create(
+                owner=owner,
+                skill=skill,
+                skill_name=skill.name,
+                operation="read",
+                execution_payload={"input": '{"operation":"read"}'},
+            )
+            payload = {
+                "input": '{"operation":"read"}',
+                "validated_operation": "read",
+                "skill_operation": "read",
+                "input_files": [{"id": 1, "name": "source.pdf", "data": "JVBERi0="}],
+            }
+            validate_local_operation_dispatch(run, payload)
+
+            skill.instructions = "Changed"
+            skill.save(update_fields=("instructions",))
+            with self.assertRaises(ValueError) as stale:
+                validate_local_operation_dispatch(run, payload)
+
+        self.assertIn("stale", str(stale.exception).lower())
+
     def test_preparation_rejects_unsafe_or_malformed_operation_declarations(self):
         owner = get_user_model().objects.create_user(username="declaration-owner")
         unsafe = VmSkill.objects.create(

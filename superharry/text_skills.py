@@ -36,6 +36,12 @@ def normalize_operation_declarations(raw):
                 declaration = {}
             elif isinstance(item, dict):
                 name = item.get("name") or item.get("operation")
+                if (
+                    isinstance(item.get("name"), str)
+                    and isinstance(item.get("operation"), str)
+                    and item["name"] != item["operation"]
+                ):
+                    raise ValueError("Operation declarations have conflicting names.")
                 declaration = dict(item)
                 declaration.pop("name", None)
                 declaration.pop("operation", None)
@@ -167,8 +173,12 @@ def _has_excluded_resource(text):
             "licensed under",
             "complete terms in license",
             "copyright",
+            "license:",
+            "licence:",
+            "bsd license",
+            "mozilla public license",
+            "creative commons",
         ))
-        or "\nlicense:" in lowered
     )
 
 
@@ -178,7 +188,8 @@ def _guidance_text(text):
     if _has_excluded_resource(text):
         raise ValueError("The declared guidance reference contains an excluded resource.")
     if len(text) > 16 * 1024:
-        text = text[:16 * 1024] + "\n[truncated]"
+        marker = "\n[truncated]"
+        text = text[:16 * 1024 - len(marker)] + marker
     return text
 
 
@@ -188,13 +199,19 @@ def _shared_instructions(text):
     if _has_excluded_resource(text):
         raise ValueError("Skill shared instructions contain an excluded resource.")
     if len(text) > 4000:
-        text = text[:4000] + "\n[truncated]"
+        marker = "\n[truncated]"
+        text = text[:4000 - len(marker)] + marker
     return text
 
 
 def _validate_operation_declaration(operation, declaration, handlers):
     if not isinstance(declaration, dict):
         raise ValueError("The requested operation declaration is invalid.")
+    if "description" in declaration and (
+        not isinstance(declaration["description"], str)
+        or not declaration["description"].strip()
+    ):
+        raise ValueError("The requested operation description is invalid.")
     handler = declaration.get("handler")
     if handler is not None and (
         not isinstance(handler, str)
@@ -216,6 +233,10 @@ def _validate_operation_declaration(operation, declaration, handlers):
         or not all(isinstance(field, str) for field in required)
     ):
         raise ValueError("The requested operation payload declaration is invalid.")
+    if allowed is not None and required is not None:
+        outside_allowed = set(required) - set(allowed)
+        if outside_allowed:
+            raise ValueError("The requested operation payload declaration is invalid.")
     file_selection = declaration.get("file_selection", {})
     if not isinstance(file_selection, dict):
         raise ValueError("The requested operation file selection declaration is invalid.")
