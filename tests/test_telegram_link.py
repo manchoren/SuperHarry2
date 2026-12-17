@@ -6,7 +6,13 @@ from django.urls import reverse
 from django.utils import timezone
 from unittest.mock import patch
 
-from superharry.models import Conversation, ModelVisibility, TelegramChatLink, TelegramLinkChallenge
+from superharry.models import (
+    Conversation,
+    ConversationWorkspace,
+    ModelVisibility,
+    TelegramChatLink,
+    TelegramLinkChallenge,
+)
 
 
 class TelegramLinkTests(TestCase):
@@ -294,6 +300,41 @@ class TelegramLinkTests(TestCase):
         })
         self.assertContains(blocked_delete, "Conversation not found.")
         self.assertTrue(Conversation.objects.filter(pk=regular_conversation.pk).exists())
+
+    def test_create_uses_saved_memory_and_delete_closes_regular_workspace(self):
+        link = self.link_account()
+        link.saved_memory_enabled = False
+        link.saved_model = "test/saved"
+        link.save(update_fields=("saved_memory_enabled", "saved_model"))
+
+        with patch("superharry.soul.available_route_catalog", return_value={
+            "test/saved": {"id": "test/saved", "name": "Saved"},
+        }):
+            created = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-create",
+            })
+        self.assertEqual(created.status_code, 200)
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertFalse(conversation.memory_enabled)
+        self.assertEqual(conversation.preferred_model, "test/saved")
+
+        workspace = ConversationWorkspace.objects.create(
+            conversation=conversation,
+            owner=self.user,
+            storage_key="test-telegram-delete-workspace",
+        )
+        with patch("superharry.soul.close_workspace_admission") as close_workspace:
+            deleted = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-delete",
+                "conversation_id": conversation.pk,
+                "confirmed": "1",
+            })
+        self.assertEqual(deleted.status_code, 200)
+        close_workspace.assert_called_once()
+        owner_arg, conversation_arg = close_workspace.call_args.args
+        self.assertEqual(owner_arg.pk, self.user.pk)
+        self.assertEqual(conversation_arg.owner_id, self.user.pk)
+        self.assertFalse(Conversation.objects.filter(pk=conversation.pk).exists())
 
     def test_create_and_model_selection_use_gateway_catalog_validation(self):
         link = self.link_account()

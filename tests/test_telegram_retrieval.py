@@ -172,7 +172,8 @@ class TelegramRetrievalTests(TestCase):
 
         self.link.active_conversation = None
         self.link.saved_model = "test/telegram-saved"
-        self.link.save(update_fields=("active_conversation", "saved_model"))
+        self.link.saved_memory_enabled = False
+        self.link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
 
         transport = SimulatedTelegramTransport(confirmed=True)
         result = handle_telegram_update({
@@ -186,6 +187,7 @@ class TelegramRetrievalTests(TestCase):
 
         fresh = Conversation.objects.get(pk=result["conversation_id"])
         self.assertEqual(fresh.preferred_model, "test/telegram-saved")
+        self.assertFalse(fresh.memory_enabled)
         self.assertTrue(fresh.telegram_managed)
 
     def test_reset_preserves_history_and_carries_model_and_memory(self):

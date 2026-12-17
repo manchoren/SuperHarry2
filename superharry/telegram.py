@@ -11,6 +11,7 @@ from django.http import HttpRequest, JsonResponse, QueryDict
 from django.utils.datastructures import MultiValueDict
 from django.shortcuts import redirect
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.views.decorators.http import require_POST
 
 from .models import (
@@ -314,9 +315,9 @@ def _clear_retrieval_match(match, intent, match_count):
 def _review_proceed_hold_cancel_keyboard(request_id):
     return {
         "inline_keyboard": [[
-            {"text": "Proceed", "callback_data": f"retrieval:{request_id}:proceed"},
-            {"text": "Hold", "callback_data": f"retrieval:{request_id}:hold"},
-            {"text": "Cancel", "callback_data": f"retrieval:{request_id}:cancel"},
+            {"text": gettext("Proceed"), "callback_data": f"retrieval:{request_id}:proceed"},
+            {"text": gettext("Hold"), "callback_data": f"retrieval:{request_id}:hold"},
+            {"text": gettext("Cancel"), "callback_data": f"retrieval:{request_id}:cancel"},
         ]]
     }
 
@@ -452,15 +453,15 @@ def telegram_delivery(request_id, transport=None):
     retrieval.save(update_fields=["delivery_outcome", "state", "retry_count", "updated_at"])
     resend_markup = {
         "inline_keyboard": [[
-            {"text": "Resend", "callback_data": f"retrieval:{retrieval.pk}:resend"},
-            {"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"},
+            {"text": gettext("Resend"), "callback_data": f"retrieval:{retrieval.pk}:resend"},
+            {"text": gettext("Cancel"), "callback_data": f"retrieval:{retrieval.pk}:cancel"},
         ]]
     }
     if retrieval.retry_count < TELEGRAM_RETRIEVAL_RECOVERY_RETRY_BOUND:
         _acknowledge(
             retrieval,
             transport,
-            "Delivery is uncertain. No delivery is confirmed. Use Resend only if you want another explicit attempt.",
+            gettext("Delivery is uncertain. No delivery is confirmed. Use Resend only if you want another explicit attempt."),
             resend_markup,
         )
     else:
@@ -499,7 +500,7 @@ def recover_telegram_retrieval_dispatch(request_id, account=None, transport=None
             _acknowledge(
                 retrieval,
                 transport,
-                "Retry limit reached. No more sends will be attempted.",
+                gettext("Retry limit reached. No more sends will be attempted."),
             )
             return {"dispatched": False, "outcome": "exhausted", "state": "uncertain"}
 
@@ -571,15 +572,15 @@ def _acknowledge(retrieval, transport, text=None, reply_markup=None):
         return
     if text is None:
         if retrieval.state == "awaiting_selection":
-            text = "Choose a file before it is delivered:"
+            text = gettext("Choose a file before it is delivered:")
         elif retrieval.state == "delivered":
-            text = "The selected document was confirmed delivered."
+            text = gettext("The selected document was confirmed delivered.")
         elif retrieval.state == "uncertain":
-            text = "Delivery is uncertain. Use explicit resend only if you want another send."
+            text = gettext("Delivery is uncertain. Use explicit resend only if you want another send.")
         elif retrieval.state == "blocked":
-            text = "The file could not be delivered."
+            text = gettext("The file could not be delivered.")
         else:
-            text = "The file retrieval request was saved."
+            text = gettext("The file retrieval request was saved.")
     _send_message(transport, link.private_chat_id, text, reply_markup)
     if retrieval.acknowledgement_sent_at is None:
         retrieval.acknowledgement_sent_at = timezone.now()
@@ -648,7 +649,7 @@ def _submit_regular_chat(account, link, text, update_id, transport):
                 if isinstance(chunk, bytes):
                     chunk.decode("utf-8", errors="replace")
     except Exception:
-        _send_message(transport, link.private_chat_id, "The chat response could not be completed.")
+        _send_message(transport, link.private_chat_id, gettext("The chat response could not be completed."))
         return {"created": False, "state": "blocked", "dispatched": False}
 
     submission = (
@@ -657,13 +658,13 @@ def _submit_regular_chat(account, link, text, update_id, transport):
         .first()
     )
     if submission is None:
-        error = "The chat request could not be admitted."
+        error = gettext("The chat request could not be admitted.")
         if getattr(response, "status_code", 200) == 403:
-            error = "This account cannot submit chat messages."
+            error = gettext("This account cannot submit chat messages.")
         elif getattr(response, "status_code", 200) == 429:
-            error = "The account chat quota has been reached."
+            error = gettext("The account chat quota has been reached.")
         elif getattr(response, "status_code", 200) == 409:
-            error = "A chat response is already active."
+            error = gettext("A chat response is already active.")
         _send_message(transport, link.private_chat_id, error)
         return {"created": False, "state": "blocked", "dispatched": False}
 
@@ -681,13 +682,14 @@ def _submit_regular_chat(account, link, text, update_id, transport):
     submission.reply.refresh_from_db()
     reply_text = (submission.reply.content or "").strip()
     if not reply_text:
-        reply_text = "The chat response is still being processed."
+        reply_text = gettext("The chat response is still being processed.")
     origin_changed = (
         (original_conversation_id is not None and link.active_conversation_id != original_conversation_id)
         or (original_conversation_id is None and link.active_conversation_id != target.pk)
     )
     if origin_changed:
-        reply_text = f"Conversation: {original_conversation_title or target.title or 'Telegram conversation'}\n\n{reply_text}"
+        origin_title = original_conversation_title or target.title or gettext("Telegram conversation")
+        reply_text = gettext("Conversation: %(title)s") % {"title": origin_title} + "\n\n" + reply_text
     _send_message(transport, link.private_chat_id, reply_text)
     return {
         "created": True,
@@ -959,7 +961,7 @@ def handle_telegram_update(update, transport=None):
             memory_enabled = previous.memory_enabled if previous is not None else link.saved_memory_enabled
             target = Conversation.objects.create(
                 owner=account,
-                title="Telegram conversation",
+                title=gettext("Telegram conversation"),
                 memory_enabled=memory_enabled,
                 preferred_model=model,
                 reasoning_effort=previous.reasoning_effort if previous is not None else "none",
@@ -969,7 +971,7 @@ def handle_telegram_update(update, transport=None):
             link.saved_model = model
             link.saved_memory_enabled = memory_enabled
             link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
-            _send_message(transport, link.private_chat_id, "New Telegram conversation created.")
+            _send_message(transport, link.private_chat_id, gettext("New Telegram conversation created."))
             inbound.update_type = "chat"
             inbound.save(update_fields=("update_type",))
             return {"created": True, "state": "reset", "conversation_id": target.pk, "dispatched": True}

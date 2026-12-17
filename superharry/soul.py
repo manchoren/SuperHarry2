@@ -18,6 +18,7 @@ from .gateway import GatewayFailure, available_route_catalog
 from .models import ChatLimits, Conversation, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile
 from .languages import SUPPORTED_INTERFACE_LANGUAGES
 from .telegram import active_telegram_link, create_telegram_challenge, revoke_telegram_link
+from .conversation_workspaces import close_workspace_admission
 
 
 class ProfileForm(forms.ModelForm):
@@ -64,6 +65,82 @@ def can_manage_models(user):
         user.is_active
         and user.groups.filter(name="Administrators").exists()
     )
+
+
+def handle_telegram_conversation_action(request, telegram_link, action):
+    if telegram_link is None:
+        return None, gettext("Link a Telegram chat first.")
+    if action == "telegram-conversation-create":
+        model = request.POST.get("model", "")
+        if not model:
+            model = (
+                telegram_link.active_conversation.preferred_model
+                if telegram_link.active_conversation_id
+                else telegram_link.saved_model
+            )
+        try:
+            route_catalog = available_route_catalog()
+        except GatewayFailure:
+            return telegram_link, gettext("The model catalog is unavailable.")
+        if len(model) > 255 or not telegram_selection_is_enabled(model, route_catalog):
+            raise ValueError(gettext("Select a configured model."))
+        conversation = Conversation.objects.create(
+            owner=request.user,
+            title=gettext("Telegram conversation"),
+            memory_enabled=telegram_link.saved_memory_enabled,
+            preferred_model=model,
+            telegram_managed=True,
+        )
+        telegram_link.active_conversation = conversation
+        telegram_link.saved_model = model
+        telegram_link.saved_memory_enabled = conversation.memory_enabled
+        telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
+        return telegram_link, gettext("Telegram conversation created.")
+
+    conversation = Conversation.objects.filter(
+        owner=request.user,
+        pk=request.POST.get("conversation_id"),
+    ).filter(Q(telegram_managed=True) | Q(pk=telegram_link.active_conversation_id)).first()
+    if conversation is None:
+        return telegram_link, gettext("Conversation not found.")
+    if action == "telegram-conversation-switch":
+        telegram_link.active_conversation = conversation
+        conversation.telegram_managed = True
+        conversation.save(update_fields=("telegram_managed",))
+        telegram_link.saved_model = conversation.preferred_model
+        telegram_link.saved_memory_enabled = conversation.memory_enabled
+        telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
+        return telegram_link, gettext("Telegram conversation switched.")
+    if action == "telegram-conversation-delete":
+        if request.POST.get("confirmed") != "1":
+            raise ValueError(gettext("Confirm the conversation deletion first."))
+        if telegram_link.active_conversation_id == conversation.pk:
+            telegram_link.saved_model = conversation.preferred_model
+            telegram_link.saved_memory_enabled = conversation.memory_enabled
+            telegram_link.active_conversation = None
+            telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
+        close_workspace_admission(request.user, conversation)
+        conversation.delete()
+        return telegram_link, gettext("Telegram conversation deleted.")
+    if action == "telegram-conversation-model":
+        model = request.POST.get("model", "auto")
+        try:
+            route_catalog = available_route_catalog()
+        except GatewayFailure:
+            raise
+        if len(model) > 255 or not telegram_selection_is_enabled(
+            model,
+            route_catalog,
+            conversation.preferred_model,
+        ):
+            raise ValueError(gettext("Select a configured model."))
+        conversation.preferred_model = model
+        conversation.telegram_managed = True
+        conversation.save(update_fields=("preferred_model", "telegram_managed"))
+        telegram_link.saved_model = model
+        telegram_link.save(update_fields=("saved_model",))
+        return telegram_link, gettext("Telegram conversation model updated.")
+    return telegram_link, gettext("Conversation not found.")
 
 
 def telegram_selection_is_enabled(selection, route_catalog, current_selection=None):
@@ -186,82 +263,16 @@ def settings(request):
         elif action in {"telegram-conversation-create", "telegram-conversation-switch", "telegram-conversation-delete", "telegram-conversation-model"}:
             active_settings_section = "telegram"
             telegram_link = active_telegram_link(request.user)
-            if telegram_link is None:
-                telegram_notice = gettext("Link a Telegram chat first.")
-            elif action == "telegram-conversation-create":
-                model = request.POST.get("model", "")
-                if not model:
-                    model = (
-                        telegram_link.active_conversation.preferred_model
-                        if telegram_link.active_conversation_id
-                        else telegram_link.saved_model
-                    )
-                try:
-                    route_catalog = available_route_catalog()
-                except GatewayFailure:
-                    telegram_notice = gettext("The model catalog is unavailable.")
-                    active_settings_section = "telegram"
-                else:
-                    if len(model) > 255 or not telegram_selection_is_enabled(model, route_catalog):
-                        return HttpResponse(gettext("Select a configured model."), status=400)
-                    conversation = Conversation.objects.create(
-                        owner=request.user,
-                        title=gettext("Telegram conversation"),
-                        memory_enabled=True,
-                        preferred_model=model,
-                        telegram_managed=True,
-                    )
-                    telegram_link.active_conversation = conversation
-                    telegram_link.saved_model = model
-                    telegram_link.saved_memory_enabled = conversation.memory_enabled
-                    telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
-                    telegram_notice = gettext("Telegram conversation created.")
-            else:
-                conversation = Conversation.objects.filter(
-                    owner=request.user,
-                    pk=request.POST.get("conversation_id"),
-                ).filter(
-                    Q(telegram_managed=True)
-                    | Q(pk=telegram_link.active_conversation_id)
-                ).first()
-                if conversation is None:
-                    telegram_notice = gettext("Conversation not found.")
-                elif action == "telegram-conversation-switch":
-                    telegram_link.active_conversation = conversation
-                    conversation.telegram_managed = True
-                    conversation.save(update_fields=("telegram_managed",))
-                    telegram_link.saved_model = conversation.preferred_model
-                    telegram_link.saved_memory_enabled = conversation.memory_enabled
-                    telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
-                    telegram_notice = gettext("Telegram conversation switched.")
-                elif action == "telegram-conversation-delete":
-                    if request.POST.get("confirmed") != "1":
-                        return HttpResponse(gettext("Confirm the conversation deletion first."), status=400)
-                    if telegram_link.active_conversation_id == conversation.pk:
-                        telegram_link.saved_model = conversation.preferred_model
-                        telegram_link.saved_memory_enabled = conversation.memory_enabled
-                        telegram_link.active_conversation = None
-                        telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
-                    conversation.delete()
-                    telegram_notice = gettext("Telegram conversation deleted.")
-                elif action == "telegram-conversation-model":
-                    model = request.POST.get("model", "auto")
-                    try:
-                        route_catalog = available_route_catalog()
-                    except GatewayFailure:
-                        return HttpResponse(gettext("The model catalog is unavailable."), status=503)
-                    if len(model) > 255 or not telegram_selection_is_enabled(
-                        model,
-                        route_catalog,
-                        conversation.preferred_model,
-                    ):
-                        return HttpResponse(gettext("Select a configured model."), status=400)
-                    conversation.preferred_model = model
-                    conversation.telegram_managed = True
-                    conversation.save(update_fields=("preferred_model", "telegram_managed"))
-                    telegram_link.saved_model = model
-                    telegram_link.save(update_fields=("saved_model",))
-                    telegram_notice = gettext("Telegram conversation model updated.")
+            try:
+                telegram_link, telegram_notice = handle_telegram_conversation_action(
+                    request,
+                    telegram_link,
+                    action,
+                )
+            except GatewayFailure:
+                return HttpResponse(gettext("The model catalog is unavailable."), status=503)
+            except ValueError as failure:
+                return HttpResponse(str(failure), status=400)
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
