@@ -344,7 +344,7 @@ def run_polling(api, lock_path, offset_path):
                 updates = api.get_updates(offset=offset, timeout=20)["result"]
                 for update in updates:
                     offset = int(update["update_id"]) + 1
-                    telegram.handle_telegram_update(update, transport=transport)
+                    telegram.dispatch_telegram_update(update, transport=transport)
                     save_polling_offset(offset_path, offset)
             except ReceiverApiError:
                 time.sleep(5)

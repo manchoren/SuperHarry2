@@ -1816,6 +1816,10 @@ def telegram_update(request):
     if not isinstance(update, dict):
         return JsonResponse({"error": "invalid update object"}, status=400)
 
+    return dispatch_telegram_update(update)
+
+
+def dispatch_telegram_update(update, transport=None):
     message = update.get("message") or update.get("edited_message") or {}
     callback = update.get("callback_query") or {}
     chat = message.get("chat") or {}
@@ -1829,9 +1833,9 @@ def telegram_update(request):
         callback_chat = (callback.get("message") or {}).get("chat") or {}
         if callback_chat.get("type") not in (None, "private"):
             return JsonResponse({"error": "private chat required"}, status=400)
-        return JsonResponse(handle_telegram_update(update))
+        return JsonResponse(handle_telegram_update(update, transport=transport))
     if not text.startswith("/start"):
-        return JsonResponse(handle_telegram_update(update))
+        return JsonResponse(handle_telegram_update(update, transport=transport))
 
     parts = text.split()
     if len(parts) != 2:

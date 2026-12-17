@@ -1,6 +1,7 @@
 """Deploy the existing SuperHarry Compose installation, optionally watching for changes."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -168,7 +169,20 @@ def deploy(env):
                        cwd=ROOT, env=env, check=True)
         subprocess.run(["docker", "build", "--target", "skill-converter-worker", "-t", "superharry-skill-converter-worker:local", "."],
                        cwd=ROOT, env=env, check=True)
-    subprocess.run(command + ["up", "--build", "-d", "--no-deps", "django", "scheduler"],
+    config = subprocess.run(
+        command + ["config", "--format", "json"],
+        cwd=ROOT, env=env, capture_output=True, text=True, check=True,
+    )
+    receiver = json.loads(config.stdout)["services"]["telegram-receiver"]
+    receiver_mode = receiver["environment"]["TELEGRAM_RECEIVER_MODE"].strip().lower()
+    services = ["django", "scheduler"]
+    if receiver_mode in {"polling", "webhook"}:
+        services.append("telegram-receiver")
+    elif receiver_mode not in {"", "disabled"}:
+        raise RuntimeError("TELEGRAM_RECEIVER_MODE must be polling, webhook, or disabled.")
+    else:
+        subprocess.run(command + ["stop", "telegram-receiver"], cwd=ROOT, env=env, check=True)
+    subprocess.run(command + ["up", "--build", "-d", "--no-deps", *services],
                    cwd=ROOT, env=env, check=True)
     probe = (
         "from urllib.request import urlopen; "
@@ -182,9 +196,9 @@ def deploy(env):
         if result.returncode == 0:
             running = subprocess.run(command + ["ps", "--status", "running", "--services"],
                                      cwd=ROOT, env=env, capture_output=True, text=True, check=True)
-            if {"django", "scheduler"}.issubset(set(running.stdout.splitlines())):
+            if set(services).issubset(running.stdout.splitlines()):
                 integrate_windows_skill_worker(env)
-                print("Deployment ready: Django and scheduler are running.", flush=True)
+                print(f"Deployment ready: {', '.join(services)} are running.", flush=True)
                 return
         time.sleep(1)
     raise RuntimeError("Django or the scheduler did not become ready; inspect the Compose logs.")

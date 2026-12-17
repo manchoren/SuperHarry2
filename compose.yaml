@@ -32,10 +32,13 @@ services:
       DJANGO_DATABASE_PATH: /data/db.sqlite3
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      TELEGRAM_RECEIVER_MODE: ${TELEGRAM_RECEIVER_MODE:-disabled}
+      TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
     volumes:
       - django_data:/data
     secrets:
       - django_secret_key
+      - telegram_bot_token
     depends_on:
       - django
   django:
@@ -100,12 +103,15 @@ services:
       TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
       TELEGRAM_WEBHOOK_SECRET_FILE: /run/secrets/telegram_webhook_secret
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
+      WORKSPACE_WORKER_URL: http://workspace-worker:8081
+      WORKSPACE_WORKER_TOKEN_FILE: /run/secrets/workspace_worker_token
     volumes:
       - django_data:/data
     secrets:
       - django_secret_key
       - telegram_bot_token
       - telegram_webhook_secret
+      - workspace_worker_token
     depends_on:
       django:
         condition: service_healthy
