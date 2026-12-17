@@ -216,6 +216,24 @@ def _validate_operation_declaration(operation, declaration, handlers):
         or not all(isinstance(field, str) for field in required)
     ):
         raise ValueError("The requested operation payload declaration is invalid.")
+    file_selection = declaration.get("file_selection", {})
+    if not isinstance(file_selection, dict):
+        raise ValueError("The requested operation file selection declaration is invalid.")
+    count = file_selection.get("count")
+    if count is not None and (
+        type(count) is not int or count < 0 or count > 5
+    ):
+        raise ValueError("The requested operation file selection declaration is invalid.")
+    formats = file_selection.get("formats")
+    if formats is not None and (
+        not isinstance(formats, list)
+        or not formats
+        or not all(isinstance(value, str) and value for value in formats)
+    ):
+        raise ValueError("The requested operation file selection declaration is invalid.")
+    guidance = declaration.get("guidance")
+    if guidance is not None:
+        _safe_guidance_reference(guidance)
 
 
 def load_skill_operation_guidance(name, operation, owner=None):
@@ -285,10 +303,9 @@ def load_skill_operation_guidance(name, operation, owner=None):
 
     if local_skill is not None:
         from .skill_lifecycle import definition_fingerprint, preparation_status
-        if owner is not None:
-            administrator = owner.is_superuser or owner.groups.filter(name="Administrators").exists()
-            if not administrator and local_skill.owner_id != owner.pk:
-                raise ValueError("The skill is not eligible for this owner.")
+        profile = getattr(local_skill.owner, "profile", None)
+        if profile is not None and profile.deletion_pending:
+            raise ValueError("The skill is not eligible because its owner is being removed.")
 
         try:
             declarations = normalize_operation_declarations(local_skill.operations)

@@ -292,6 +292,132 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
         self.assertIn("Unsupported operation", str(failure.exception))
         self.assertFalse(SkillRun.objects.exists())
 
+    def test_preparation_rejects_unsafe_or_malformed_operation_declarations(self):
+        owner = get_user_model().objects.create_user(username="declaration-owner")
+        unsafe = VmSkill.objects.create(
+            owner=owner,
+            name="unsafe-guidance",
+            purpose="Unsafe guidance",
+            instructions="Shared",
+            files={
+                "main.py": "print(input())",
+                "references/UPSTREAM-SKILL.md": "Unrelated upstream guide",
+            },
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "guidance": "references/UPSTREAM-SKILL.md",
+                    "file_selection": {"count": 1, "formats": ["pdf"]},
+                },
+            ],
+            references={"read": "references/UPSTREAM-SKILL.md"},
+        )
+        malformed = VmSkill.objects.create(
+            owner=owner,
+            name="malformed-selection",
+            purpose="Malformed selection",
+            instructions="Shared",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "file_selection": {"count": "one", "formats": ["pdf"]},
+                },
+            ],
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError) as unsafe_failure:
+                request_preparation(unsafe, owner, "main.py")
+            self.assertEqual(unsafe_failure.exception.status, 400)
+
+            with self.assertRaises(LifecycleError) as malformed_failure:
+                request_preparation(malformed, owner, "main.py")
+            self.assertEqual(malformed_failure.exception.status, 400)
+
+        self.assertFalse(SkillPreparation.objects.filter(
+            skill__in=(unsafe, malformed),
+        ).exists())
+
+    def test_local_operation_file_selection_is_checked_before_dispatch(self):
+        owner = get_user_model().objects.create_user(username="file-operation-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Files")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Choose")
+        wrong_format = ChatInput.objects.create(
+            owner=owner,
+            message=prompt,
+            conversation=conversation,
+            name="wrong.txt",
+            media_type="text/plain",
+            payload=b"wrong",
+        )
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="pdf-two-operation",
+            purpose="PDF operations",
+            instructions="Shared",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "file_selection": {"formats": ["pdf"], "count": 1},
+                },
+                {
+                    "name": "create",
+                    "handler": "create",
+                    "file_selection": {"count": 0},
+                },
+            ],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={
+                    "operation": "prepare",
+                    "files": skill.files,
+                    "entrypoint": "main.py",
+                    "input": "",
+                    "dependencies": [],
+                    "wheels": {},
+                },
+            )
+            Path(directory, f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(LifecycleError) as wrong:
+                request_execution(
+                    skill,
+                    owner,
+                    '{"operation":"read"}',
+                    selected_files=(wrong_format,),
+                )
+            self.assertEqual(wrong.exception.status, 400)
+            self.assertIn("PDF", str(wrong.exception))
+
+            with self.assertRaises(LifecycleError) as missing:
+                request_execution(skill, owner, '{"operation":"read"}')
+            self.assertEqual(missing.exception.status, 400)
+
+            with self.assertRaises(LifecycleError) as extra:
+                request_execution(
+                    skill,
+                    owner,
+                    '{"operation":"create"}',
+                    selected_files=(wrong_format,),
+                )
+            self.assertEqual(extra.exception.status, 400)
+
+        self.assertFalse(SkillRun.objects.exists())
+
     def test_stale_preparation_cannot_start_an_execution(self):
         owner = get_user_model().objects.create_user(username="owner")
         runner = get_user_model().objects.create_user(username="runner")

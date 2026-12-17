@@ -208,7 +208,7 @@ class CoordinatedTurnTests(TestCase):
                     owner=self.submission.owner,
                 )
 
-    def test_local_guidance_is_owner_scoped(self):
+    def test_local_guidance_preserves_shared_skill_visibility(self):
         from superharry.skill_lifecycle import definition_fingerprint
         from superharry.models import SkillPreparation
         from superharry.text_skills import load_skill_operation_guidance
@@ -241,8 +241,8 @@ class CoordinatedTurnTests(TestCase):
         self.assertEqual(guidance["guidance"], "Owner-only read guidance.")
 
         with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Prepared"):
-            with self.assertRaises(ValueError):
-                load_skill_operation_guidance("owner-only", "read", owner=other)
+            shared = load_skill_operation_guidance("owner-only", "read", owner=other)
+        self.assertEqual(shared["guidance"], "Owner-only read guidance.")
 
     def test_pdf_alias_and_operation_contract_rejects_invalid_calls(self):
         from superharry.chat_turns import (

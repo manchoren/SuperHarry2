@@ -267,6 +267,33 @@ def request_preparation(
         for key, value in wheels.items()
     ):
         raise LifecycleError("Choose valid wheel files.", status=400)
+    if skill.operations:
+        from .text_skills import (
+            _guidance_text,
+            _shared_instructions,
+            _validate_operation_declaration,
+            normalize_operation_declarations,
+        )
+        try:
+            declarations = normalize_operation_declarations(skill.operations)
+            _shared_instructions(skill.instructions)
+            for operation, declaration in declarations.items():
+                _validate_operation_declaration(
+                    operation,
+                    declaration,
+                    set(skill.files) | set(declarations) | {operation},
+                )
+                reference = declaration.get("guidance")
+                if reference is None and isinstance(skill.references, dict):
+                    reference = skill.references.get(operation)
+                if reference is not None:
+                    if not isinstance(reference, str) or reference not in skill.files:
+                        raise ValueError(
+                            f"The guidance reference for {operation} is unavailable.",
+                        )
+                    _guidance_text(skill.files[reference])
+        except ValueError as error:
+            raise LifecycleError(str(error), status=400) from None
     payload = {
         "operation": "prepare",
         "files": skill.files,
@@ -384,6 +411,48 @@ def request_execution(
                 ):
                     raise LifecycleError(
                         f"Unknown handler for operation {operation}.",
+                        status=400,
+                    )
+            file_selection = declaration.get("file_selection", {})
+            if not isinstance(file_selection, dict):
+                raise LifecycleError(
+                    "Invalid operation file selection declaration.",
+                    status=400,
+                )
+            count = file_selection.get("count")
+            if count is not None:
+                if type(count) is not int or count < 0 or count > 5:
+                    raise LifecycleError(
+                        "Invalid operation file selection declaration.",
+                        status=400,
+                    )
+                if len(selected_files) != count:
+                    raise LifecycleError(
+                        f"This operation requires exactly {count} selected file(s).",
+                        status=400,
+                    )
+            formats = file_selection.get("formats")
+            if formats is not None:
+                if not isinstance(formats, list) or not all(
+                    isinstance(value, str) and value
+                    for value in formats
+                ):
+                    raise LifecycleError(
+                        "Invalid operation file selection declaration.",
+                        status=400,
+                    )
+                allowed_suffixes = {f".{value.lower().lstrip('.')}" for value in formats}
+                if any(
+                    not item.name.lower().endswith(tuple(allowed_suffixes))
+                    for item in selected_files
+                ):
+                    format_labels = sorted(
+                        value.upper().lstrip(".")
+                        for value in allowed_suffixes
+                    )
+                    expected = ", ".join(format_labels)
+                    raise LifecycleError(
+                        f"This operation requires one of these file formats: {expected}.",
                         status=400,
                     )
             payload = declaration.get("payload", {})
