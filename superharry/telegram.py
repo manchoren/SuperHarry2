@@ -12,6 +12,8 @@ from django.utils.datastructures import MultiValueDict
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from django.views.decorators.csrf import csrf_exempt
+import ipaddress
 
 from .models import (
     ChatInput,
@@ -1157,11 +1159,39 @@ def revoke_link(request):
     return JsonResponse({"revoked": True})
 
 
+@csrf_exempt
 @require_POST
 def telegram_update(request):
+    receiver_mode = getattr(settings, "TELEGRAM_RECEIVER_MODE", "polling")
+    if str(receiver_mode).strip().lower() == "webhook":
+        host = request.get_host().lower().strip()
+        forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        if not request.is_secure() and forwarded_proto != "https":
+            return JsonResponse({"error": "HTTPS required"}, status=400)
+        hostname = host.split(":")[0].strip("[]").lower()
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            address = None
+        allowed_hosts = {
+            str(value).strip().strip("[]").lower()
+            for value in getattr(settings, "ALLOWED_HOSTS", [])
+            if str(value).strip()
+        }
+        if (
+            not hostname
+            or address is not None
+            or hostname in {"localhost", "localhost.localdomain"}
+            or hostname.endswith(".localhost")
+            or hostname not in allowed_hosts
+        ):
+            return JsonResponse({"error": "invalid public webhook host"}, status=400)
+
     webhook_secret = getattr(settings, "TELEGRAM_WEBHOOK_SECRET", "")
+    if str(receiver_mode).strip().lower() == "webhook" and not webhook_secret:
+        return JsonResponse({"error": "webhook secret unavailable"}, status=503)
+    supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
     if webhook_secret:
-        supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
         if not supplied or supplied != webhook_secret:
             return JsonResponse({"error": "invalid webhook secret"}, status=403)
 

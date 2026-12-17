@@ -112,6 +112,7 @@ class TelegramReceiverTests(TestCase):
             os.environ["TELEGRAM_WEBHOOK_URL"] = "https://telegram.example.com/telegram/webhook/"
             os.environ["TELEGRAM_WEBHOOK_SECRET_FILE"] = str(secret_path)
             os.environ["DJANGO_ALLOWED_HOSTS"] = "telegram.example.com"
+            os.environ["TELEGRAM_BOT_USERNAME"] = "SuperHarryBot"
             os.environ.pop("TELEGRAM_WEBHOOK_SECRET", None)
             api = RecordingApi()
             configure_webhook(api)
@@ -134,6 +135,28 @@ class TelegramReceiverTests(TestCase):
             "https://telegram.example.com/telegram/webhook/",
             allowed,
         ))
+
+    def test_webhook_setup_validates_configured_bot_identity(self):
+        from scripts.telegram_receiver import ReceiverApiError, configure_webhook
+
+        class WrongBotApi(FakeApi):
+            def get_me(self):
+                return {"ok": True, "result": {"id": 123, "username": "DifferentBot"}}
+
+            def set_webhook(self, url, secret):
+                self.configured = True
+
+        with tempfile.TemporaryDirectory() as directory:
+            secret_path = Path(directory) / "webhook_secret"
+            secret_path.write_text("private-secret\n", encoding="utf-8")
+            os.environ["TELEGRAM_BOT_USERNAME"] = "SuperHarryBot"
+            os.environ["TELEGRAM_WEBHOOK_URL"] = "https://telegram.example.com/telegram/webhook/"
+            os.environ["TELEGRAM_WEBHOOK_SECRET_FILE"] = str(secret_path)
+            os.environ["DJANGO_ALLOWED_HOSTS"] = "telegram.example.com"
+            api = WrongBotApi()
+            with self.assertRaises(ReceiverApiError):
+                configure_webhook(api)
+            self.assertFalse(getattr(api, "configured", False))
 
 
 class TelegramDeploymentTests(TestCase):

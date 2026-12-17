@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -107,6 +108,67 @@ class TelegramLinkTests(TestCase):
         self.assertIn(reused.status_code, (409, 410, 400))
         pending_reused = self.telegram_update("/start " + pending_payload["token"])
         self.assertIn(pending_reused.status_code, (409, 410, 400))
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_https_webhook_requires_csrf_exemption_exact_secret_and_public_host(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        payload = {"update_id": 295999}
+
+        missing = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            secure=True,
+        )
+        wrong = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="wrong",
+            secure=True,
+        )
+        accepted = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        evil_host = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="evil.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+
+        self.assertEqual(missing.status_code, 403)
+        self.assertEqual(wrong.status_code, 403)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(evil_host.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_https_webhook_never_starts_without_private_secret(self):
+        response = self.client.post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295998},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 503)
 
     def test_settings_controls_use_shared_buttons_and_link_requires_login(self):
         response = self.client.get(reverse("account-settings"))

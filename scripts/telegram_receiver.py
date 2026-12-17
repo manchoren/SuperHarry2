@@ -156,44 +156,61 @@ def preflight_receiver(api, expected_username=None):
 def active_receiver_lock(lock_path):
     path = Path(lock_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    acquired = False
-    try:
+    if os.name == "nt":
+        temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
         descriptor = os.open(str(temp), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.write(descriptor, str(os.getpid()).encode("ascii"))
         os.close(descriptor)
+        acquired = False
         try:
-            os.link(str(temp), str(path))
-            acquired = True
-        except FileExistsError as exc:
-            try:
-                pid = int(path.read_text(encoding="ascii").strip())
-            except (FileNotFoundError, ValueError, UnicodeDecodeError, OSError):
-                pid = None
-            stale = pid is None
-            if pid is not None:
-                stale = not process_is_alive(pid)
-            if not stale:
-                raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
-            unlink_with_retry(path)
             try:
                 os.link(str(temp), str(path))
                 acquired = True
             except FileExistsError as exc:
-                raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
-        if not acquired:
-            raise ReceiverApiError(f"Could not acquire Telegram receiver lock: {path}")
-        yield
-    finally:
-        try:
-            temp.unlink()
-        except FileNotFoundError:
-            pass
-        if acquired:
-            try:
+                try:
+                    pid = int(path.read_text(encoding="ascii").strip())
+                    stale = not process_is_alive(pid)
+                except (FileNotFoundError, ValueError, UnicodeDecodeError, OSError):
+                    stale = True
+                if not stale:
+                    raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
                 unlink_with_retry(path)
+                try:
+                    os.link(str(temp), str(path))
+                    acquired = True
+                except FileExistsError as exc:
+                    raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
+            if not acquired:
+                raise ReceiverApiError(f"Could not acquire Telegram receiver lock: {path}")
+            yield
+        finally:
+            try:
+                temp.unlink()
             except FileNotFoundError:
                 pass
+            if acquired:
+                unlink_with_retry(path)
+        return
+
+    descriptor = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600)
+    acquired = False
+    try:
+        import fcntl
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
+        acquired = True
+        os.ftruncate(descriptor, 0)
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        os.write(descriptor, str(os.getpid()).encode("ascii"))
+        os.fsync(descriptor)
+        yield
+    finally:
+        if acquired:
+            import fcntl
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
 
 
 def load_polling_offset(path):
@@ -246,6 +263,7 @@ def configure_webhook(api):
         raise ReceiverApiError("TELEGRAM_WEBHOOK_URL is required in webhook mode")
     if not secret:
         raise ReceiverApiError("TELEGRAM_WEBHOOK_SECRET is required in webhook mode")
+    validate_bot_identity(api)
     allowed_hosts = {
         host.strip().strip("[]").lower()
         for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
@@ -253,6 +271,19 @@ def configure_webhook(api):
     }
     validate_webhook_contract(url, allowed_hosts)
     api.set_webhook(url, secret)
+
+
+def validate_bot_identity(api):
+    me = (api.get_me().get("result") or {})
+    returned_username = me.get("username")
+    expected = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip()
+    if not returned_username:
+        raise ReceiverApiError("Telegram getMe returned a bot with a missing username")
+    if not expected:
+        raise ReceiverApiError("TELEGRAM_BOT_USERNAME is required in webhook mode")
+    if returned_username != expected:
+        raise ReceiverApiError("Telegram getMe returned the wrong bot")
+    return returned_username
 
 
 def validate_webhook_contract(url, allowed_hosts):

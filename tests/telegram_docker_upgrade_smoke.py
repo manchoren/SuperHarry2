@@ -92,7 +92,7 @@ def main():
     env = secret_env()
     cleanup = []
     try:
-        compose(env, "up", "-d", "--build", "--force-recreate", "django")
+        compose(env, "up", "-d", "--build", "--force-recreate", "django", "telegram-receiver")
         for _ in range(60):
             ps = docker_output("compose", "ps", "--format", "json")
             if '"State":"running"' in ps or '"State": "running"' in ps:
@@ -101,12 +101,14 @@ def main():
         compose(env, "exec", "-T", "django", "python", "-m", "django", "migrate", "--noinput")
         compose(env, "exec", "-T", "django", "python", "-m", "django", "shell", "-c", FIXTURE)
 
-        before = docker_output("compose", "ps", "-q", "django").strip()
+        before_django = docker_output("compose", "ps", "-q", "django").strip()
+        before_receiver = docker_output("compose", "ps", "-q", "telegram-receiver").strip()
 
-        compose(env, "up", "-d", "--force-recreate", "django")
+        compose(env, "up", "-d", "--force-recreate", "django", "telegram-receiver")
         time.sleep(3)
 
-        after = docker_output("compose", "ps", "-q", "django").strip()
+        after_django = docker_output("compose", "ps", "-q", "django").strip()
+        after_receiver = docker_output("compose", "ps", "-q", "telegram-receiver").strip()
         verify_output = compose(
             env, "exec", "-T", "django", "python", "-m", "django", "shell", "-c", VERIFY
         )
@@ -118,14 +120,19 @@ def main():
                 verification = json.loads(line)
         report = {
             "status": "passed" if (
-                before != after
+                before_django != after_django
+                and before_receiver != after_receiver
                 and verification
                 and verification.get("link")
                 and verification.get("pending")
             ) else "failed",
-            "container_recreated": before != after,
-            "container_before": before,
-            "container_after": after,
+            "container_recreated": before_django != after_django and before_receiver != after_receiver,
+            "django_container_recreated": before_django != after_django,
+            "django_container_before": before_django,
+            "django_container_after": after_django,
+            "receiver_container_recreated": before_receiver != after_receiver,
+            "receiver_container_before": before_receiver,
+            "receiver_container_after": after_receiver,
             "existing_link_after_recreate": bool(verification and verification.get("link")),
             "pending_retrieval_after_recreate": bool(verification and verification.get("pending")),
             "live": False,
