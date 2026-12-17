@@ -112,8 +112,8 @@ def handle_telegram_conversation_action(request, telegram_link, action):
         telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
         return telegram_link, gettext("Telegram conversation switched.")
     if action == "telegram-conversation-delete":
-        if request.POST.get("confirmed") != "1":
-            raise ValueError(gettext("Confirm the conversation deletion first."))
+        if request.POST.get("confirmation") != "DELETE":
+            raise ValueError(gettext("Confirm the conversation deletion by selecting the confirmation checkbox."))
         if telegram_link.active_conversation_id == conversation.pk:
             telegram_link.saved_model = conversation.preferred_model
             telegram_link.saved_memory_enabled = conversation.memory_enabled

@@ -18,6 +18,7 @@
 .telegram-model-form label { margin: 0; }
 .telegram-model-form select { max-width: 14rem; }
 .telegram-delete-form { margin: 0; }
+.telegram-delete-confirmation { display: inline-flex; align-items: center; gap: .4rem; margin: 0; }
 @media (max-width: 48rem) {
   .telegram-conversation { grid-template-columns: minmax(0, 1fr) auto; }
   .telegram-model-form, .telegram-delete-form { grid-column: 1 / -1; }

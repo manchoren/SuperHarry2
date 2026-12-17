@@ -229,6 +229,8 @@ class TelegramLinkTests(TestCase):
         self.assertContains(response, "Telegram one")
         self.assertContains(response, "Telegram two")
         self.assertContains(response, "Active")
+        self.assertContains(response, 'name="confirmation"')
+        self.assertContains(response, 'value="DELETE"')
 
         switched = self.client.post(reverse("account-settings"), {
             "action": "telegram-conversation-switch",
@@ -261,7 +263,7 @@ class TelegramLinkTests(TestCase):
         deleted = self.client.post(reverse("account-settings"), {
             "action": "telegram-conversation-delete",
             "conversation_id": second.pk,
-            "confirmed": "1",
+            "confirmation": "DELETE",
         })
         self.assertEqual(deleted.status_code, 200)
         link.refresh_from_db()
@@ -296,7 +298,7 @@ class TelegramLinkTests(TestCase):
         blocked_delete = self.client.post(reverse("account-settings"), {
             "action": "telegram-conversation-delete",
             "conversation_id": regular_conversation.pk,
-            "confirmed": "1",
+            "confirmation": "DELETE",
         })
         self.assertContains(blocked_delete, "Conversation not found.")
         self.assertTrue(Conversation.objects.filter(pk=regular_conversation.pk).exists())
@@ -323,11 +325,26 @@ class TelegramLinkTests(TestCase):
             owner=self.user,
             storage_key="test-telegram-delete-workspace",
         )
+        fixed_confirmed_bypass = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-delete",
+            "conversation_id": conversation.pk,
+            "confirmed": "1",
+        })
+        self.assertEqual(fixed_confirmed_bypass.status_code, 400)
+        self.assertTrue(Conversation.objects.filter(pk=conversation.pk).exists())
+
+        missing_confirmation = self.client.post(reverse("account-settings"), {
+            "action": "telegram-conversation-delete",
+            "conversation_id": conversation.pk,
+        })
+        self.assertEqual(missing_confirmation.status_code, 400)
+        self.assertTrue(Conversation.objects.filter(pk=conversation.pk).exists())
+
         with patch("superharry.soul.close_workspace_admission") as close_workspace:
             deleted = self.client.post(reverse("account-settings"), {
                 "action": "telegram-conversation-delete",
                 "conversation_id": conversation.pk,
-                "confirmed": "1",
+                "confirmation": "DELETE",
             })
         self.assertEqual(deleted.status_code, 200)
         close_workspace.assert_called_once()
