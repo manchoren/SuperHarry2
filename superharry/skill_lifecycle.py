@@ -274,6 +274,7 @@ def request_preparation(
             _safe_guidance_reference,
             _shared_instructions,
             _validate_operation_declaration,
+            executable_handler_names,
             normalize_operation_declarations,
         )
         try:
@@ -283,7 +284,7 @@ def request_preparation(
                 _validate_operation_declaration(
                     operation,
                     declaration,
-                    set(skill.files) | set(declarations) | {operation},
+                    executable_handler_names(skill.files) | set(declarations) | {operation},
                 )
                 reference = declaration.get("guidance")
                 if reference is None and isinstance(skill.references, dict):
@@ -409,8 +410,9 @@ def request_execution(
             handler = declaration.get("handler")
             if handler is not None:
                 if not isinstance(handler, str) or (
-                    handler not in skill.files and handler not in declarations
-                    and handler != operation
+                    handler != operation
+                    and handler not in declarations
+                    and handler not in executable_handler_names(skill.files)
                 ):
                     raise LifecycleError(
                         f"Unknown handler for operation {operation}.",
@@ -609,7 +611,7 @@ def request_execution(
             payload["skill_operation"] = operation
             payload["validated_operation"] = operation
             handler = declaration.get("handler")
-            if isinstance(handler, str) and handler in skill.files:
+            if isinstance(handler, str) and handler in executable_handler_names(skill.files):
                 payload["entrypoint"] = handler
         if selected_files:
             payload["input_files"] = [

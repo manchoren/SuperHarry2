@@ -139,6 +139,17 @@ def parse_definition(path):
     }
 
 
+def executable_handler_names(files):
+    if not isinstance(files, dict):
+        return set()
+    return {
+        name
+        for name in files
+        if isinstance(name, str)
+        and name.lower().endswith((".py", ".js", ".mjs"))
+    }
+
+
 def _safe_guidance_reference(reference):
     if not isinstance(reference, str) or not reference or len(reference) > 1024:
         raise ValueError("The operation has no valid declared guidance reference.")
@@ -370,7 +381,7 @@ def load_skill_operation_guidance(name, operation, owner=None):
         if preparation_status(local_skill) != "Prepared":
             raise ValueError("The skill is not eligible to run.")
         files = local_skill.files if isinstance(local_skill.files, dict) else {}
-        handlers = set(files) | set(declarations) | {operation}
+        handlers = executable_handler_names(files) | set(declarations) | {operation}
         _validate_operation_declaration(operation, declaration, handlers)
         reference = declaration.get("guidance") or (
             local_skill.references.get(operation)

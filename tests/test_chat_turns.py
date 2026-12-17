@@ -261,6 +261,8 @@ class CoordinatedTurnTests(TestCase):
             "input": '{"operation":"create","filename":"report.txt","text":"ok"}',
             "dependencies": [],
             "wheels": {},
+            "skill_operation": "create",
+            "validated_operation": "create",
         }
         with self.assertRaises(ValueError) as docx_failure:
             validate_repository_operation_dispatch(docx, docx_payload)
@@ -279,6 +281,38 @@ class CoordinatedTurnTests(TestCase):
         with self.assertRaises(ValueError) as xlsx_failure:
             validate_repository_operation_dispatch(xlsx, xlsx_payload)
         self.assertIn("sheet", str(xlsx_failure.exception).lower())
+
+    def test_repository_dispatch_requires_matching_operation_markers(self):
+        from superharry.models import SkillRun
+        from superharry.skill_jobs import validate_repository_operation_dispatch
+
+        run = SkillRun(
+            skill_name="pdf",
+            operation="read",
+            selected_input_ids=[1],
+        )
+        payload = {
+            "operation": "run",
+            "files": {
+                "main.py": Path("superharry/skills/pdf/main.py").read_text(
+                    encoding="utf-8"
+                ),
+            },
+            "entrypoint": "main.py",
+            "input": '{"operation":"read"}',
+            "dependencies": [],
+            "wheels": {},
+            "input_files": [{"id": 1, "name": "source.pdf", "data": "JVBERi0="}],
+        }
+        with self.assertRaises(ValueError) as missing:
+            validate_repository_operation_dispatch(run, payload)
+        self.assertIn("operation", str(missing.exception).lower())
+
+        payload["skill_operation"] = "read"
+        payload["validated_operation"] = "create"
+        with self.assertRaises(ValueError) as conflicting:
+            validate_repository_operation_dispatch(run, payload)
+        self.assertIn("validated", str(conflicting.exception).lower())
 
     def test_pdf_alias_and_operation_contract_rejects_invalid_calls(self):
         from superharry.chat_turns import (

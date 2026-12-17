@@ -127,9 +127,10 @@ def validate_repository_operation_dispatch(run, payload):
         raise ValueError("Missing canonical operation.")
     if run.operation and run.operation != operation:
         raise ValueError("The validated operation changed during dispatch.")
-    validated = payload.get("skill_operation") or payload.get("validated_operation") or operation
-    if validated != operation:
-        raise ValueError("The validated operation does not match the payload.")
+    if payload.get("skill_operation") != operation:
+        raise ValueError("The skill operation marker does not match the payload.")
+    if payload.get("validated_operation") != operation:
+        raise ValueError("The validated operation marker does not match the payload.")
     from .text_skills import (
         SKILLS_DIRECTORY,
         _validate_operation_declaration,
@@ -280,6 +281,7 @@ def validate_local_operation_dispatch(run, payload):
         _guidance_text,
         _safe_guidance_reference,
         _validate_operation_declaration,
+        executable_handler_names,
         normalize_operation_declarations,
     )
     preparation = getattr(skill, "preparation", None)
@@ -313,14 +315,15 @@ def validate_local_operation_dispatch(run, payload):
         _validate_operation_declaration(
             operation,
             declaration,
-            set(skill.files) | set(operations) | {operation},
+            executable_handler_names(skill.files) | set(operations) | {operation},
         )
     except ValueError as error:
         raise ValueError(str(error)) from None
     handler = declaration.get("handler")
     expected_entrypoint = (
         handler
-        if isinstance(handler, str) and handler in skill.files
+        if isinstance(handler, str)
+        and handler in executable_handler_names(skill.files)
         else payload.get("entrypoint")
     )
     if payload.get("entrypoint") != expected_entrypoint:
@@ -328,6 +331,10 @@ def validate_local_operation_dispatch(run, payload):
     payload_files = payload.get("files")
     if not isinstance(payload_files, dict) or payload.get("entrypoint") not in payload_files:
         raise ValueError("The local skill dispatch entrypoint is unavailable.")
+    if payload_files != skill.files:
+        raise ValueError("The local skill dispatch files changed from preparation.")
+    if payload.get("dependencies") != preparation.payload.get("dependencies"):
+        raise ValueError("The local skill dispatch dependencies changed from preparation.")
     reference = declaration.get("guidance")
     if reference is None and isinstance(skill.references, dict):
         reference = skill.references.get(operation)
