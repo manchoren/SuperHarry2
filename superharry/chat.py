@@ -184,7 +184,15 @@ def require_unambiguous_file_choice(prompt, selected, candidates):
         raise AmbiguousFileSelection
 
 
-def available_chat_skills(*, routing=False):
+def operation_catalog_metadata(declarations):
+    operations = list(declarations)
+    return operations, {
+        operation: declaration.get("description") or operation
+        for operation, declaration in declarations.items()
+    }
+
+
+def available_chat_skills(*, routing=False, owner=None):
     from .models import VmSkill
     from .skill_lifecycle import preparation_status
     from .skill_views import SKILLS_DIRECTORY
@@ -205,10 +213,19 @@ def available_chat_skills(*, routing=False):
                      or name == "convert" and allowed == ["isolated-office-converter"] and (path.parent / "main.py").is_file())
             )
             if name not in names and (allowed == [] or runnable):
-                item = {"name": name, "purpose": definition["purpose"], "usage": definition["instructions"][:4000], "origin": "repository"}
+                operations, operation_descriptions = operation_catalog_metadata(
+                    definition["operations"],
+                )
+                item = {
+                    "name": name,
+                    "purpose": definition["purpose"],
+                    "usage": definition["purpose"],
+                    "operations": operations,
+                    "operation_descriptions": operation_descriptions,
+                    "origin": "repository",
+                }
                 if routing:
                     item["triggers"] = definition["triggers"]
-                    item["operations"] = list(definition["operations"])
                     item["references"] = [
                         op for op, declaration in definition["operations"].items()
                         if declaration.get("guidance") or definition["references"].get(op)
@@ -222,11 +239,29 @@ def available_chat_skills(*, routing=False):
     visible_local_skills = VmSkill.objects.filter(
         Q(owner__profile__isnull=True) | Q(owner__profile__deletion_pending=False)
     )
+    repository_names = set(repository_definitions(SKILLS_DIRECTORY))
     for candidate in visible_local_skills.select_related("preparation").order_by("name"):
-        if candidate.name in HIDDEN_DOCUMENT_ALIASES:
+        if candidate.name in HIDDEN_DOCUMENT_ALIASES or candidate.name in repository_names:
             continue
         if candidate.name not in {item["name"] for item in available} and preparation_status(candidate) == "Prepared":
-            available.append({"name": candidate.name, "purpose": candidate.purpose, "usage": candidate.instructions[:4000], "origin": "vm"})
+            from .text_skills import normalize_operation_declarations
+            try:
+                declarations = normalize_operation_declarations(candidate.operations)
+            except ValueError:
+                continue
+            operations = list(declarations)
+            operation_descriptions = {
+                operation: declaration.get("description") or operation
+                for operation, declaration in declarations.items()
+            }
+            available.append({
+                "name": candidate.name,
+                "purpose": candidate.purpose,
+                "usage": candidate.purpose,
+                "operations": operations,
+                "operation_descriptions": operation_descriptions,
+                "origin": "vm",
+            })
     return available
 
 
@@ -411,11 +446,11 @@ DISCOVER_SKILLS_TOOL = {"type": "function", "function": {
     }, "additionalProperties": False},
 }}
 LOAD_SKILL_GUIDANCE_TOOL = {"type": "function", "function": {
-    "name": "load_skill_guidance", "description": "Load shared usage by name. Include operation for declared reference guidance. This lookup starts no run.",
+    "name": "load_skill_guidance", "description": "Load only shared skill instructions and the declared guidance for one operation. This lookup starts no run.",
     "parameters": {"type": "object", "properties": {
         "name": {"type": "string"},
         "operation": {"type": "string"},
-    }, "required": ["name"], "additionalProperties": False},
+    }, "required": ["name", "operation"], "additionalProperties": False},
 }}
 EXECUTE_WORKSPACE_COMMAND_TOOL = {"type": "function", "function": {
     "name": "execute_workspace_command",

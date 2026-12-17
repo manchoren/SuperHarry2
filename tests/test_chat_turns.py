@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -36,6 +38,154 @@ class CoordinatedTurnTests(TestCase):
             reply=reply,
             fingerprint="fingerprint",
         )
+
+    def test_pdf_guidance_lookup_returns_only_shared_and_selected_operation_details(self):
+        from superharry.models import SkillOutbox
+        from superharry.text_skills import load_skill_operation_guidance
+
+        read = load_skill_operation_guidance("pdf", "read")
+        create = load_skill_operation_guidance("pdf", "create")
+
+        self.assertEqual(read["status"], "guidance")
+        self.assertEqual(read["operation"], "read")
+        self.assertIn("exactly one", read["guidance"].lower())
+        self.assertNotIn("filename", read["guidance"].lower())
+        self.assertNotIn("20,000", read["guidance"])
+        self.assertNotIn("UPSTREAM-SKILL.md", read["instructions"] + read["guidance"])
+        self.assertNotIn("LICENSE.txt", read["instructions"] + read["guidance"])
+
+        self.assertEqual(create["status"], "guidance")
+        self.assertEqual(create["operation"], "create")
+        self.assertIn("filename", create["guidance"].lower())
+        self.assertNotIn("at most 30 pages", create["guidance"].lower())
+        self.assertNotIn("encrypted", create["guidance"].lower())
+        self.assertNotIn("UPSTREAM-SKILL.md", create["instructions"] + create["guidance"])
+        self.assertNotIn("LICENSE.txt", create["instructions"] + create["guidance"])
+
+        shared = read["instructions"]
+        self.assertLessEqual(len(shared), 4000)
+        self.assertLessEqual(len(read["guidance"]), 16 * 1024)
+        self.assertNotIn("Latin-1", shared)
+        self.assertFalse(SkillRun.objects.exists())
+        self.assertFalse(SkillOutbox.objects.exists())
+
+    def test_discovery_exposes_concise_pdf_operations_without_operation_guidance(self):
+        from superharry.chat import available_chat_skills
+
+        pdf = next(item for item in available_chat_skills() if item["name"] == "pdf")
+
+        self.assertEqual(pdf["operations"], ["read", "create"])
+        self.assertLess(len(pdf["usage"]), 400)
+        self.assertNotIn("UPSTREAM-SKILL.md", pdf["usage"])
+        self.assertNotIn("LICENSE.txt", pdf["usage"])
+        self.assertNotIn("exactly one", pdf["usage"].lower())
+        self.assertNotIn("20,000", pdf["usage"])
+
+    def test_guidance_lookup_rejects_unknown_missing_and_unsafe_references(self):
+        from superharry.text_skills import load_skill_operation_guidance
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill_root = root / "probe"
+            skill_root.mkdir()
+            (skill_root / "main.py").write_text("print(input())", encoding="utf-8")
+            (skill_root / "references").mkdir()
+            (skill_root / "SKILL.md").write_text(
+                "---\n"
+                "name: probe\n"
+                "description: Probe operations\n"
+                "allowed-tools: [isolated-python]\n"
+                "operations:\n"
+                "  read:\n"
+                "    handler: read\n"
+                "    guidance: references/READ.md\n"
+                "  unsafe:\n"
+                "    handler: unsafe\n"
+                "    guidance: ../UPSTREAM-SKILL.md\n"
+                "  missing:\n"
+                "    handler: missing\n"
+                "    guidance: references/MISSING.md\n"
+                "  upstream:\n"
+                "    handler: upstream\n"
+                "    guidance: references/UPSTREAM-SKILL.md\n"
+                "---\n"
+                "Shared probe constraints.\n",
+                encoding="utf-8",
+            )
+            (skill_root / "references" / "READ.md").write_text(
+                "Read exactly one owned probe file.",
+                encoding="utf-8",
+            )
+            (root / "UPSTREAM-SKILL.md").write_text("Unrelated upstream guide.", encoding="utf-8")
+            (skill_root / "references" / "UPSTREAM-SKILL.md").write_text(
+                "Unrelated upstream guide.",
+                encoding="utf-8",
+            )
+
+            with mock.patch("superharry.text_skills.SKILLS_DIRECTORY", root):
+                guidance = load_skill_operation_guidance("probe", "read")
+                self.assertEqual(guidance["guidance"], "Read exactly one owned probe file.")
+                for operation in ("merge", "missing", "unsafe", "upstream"):
+                    with self.subTest(operation=operation):
+                        with self.assertRaises(ValueError):
+                            load_skill_operation_guidance("probe", operation)
+
+    def test_local_guidance_requires_prepared_current_declaration_and_reference(self):
+        from superharry.skill_lifecycle import definition_fingerprint
+        from superharry.text_skills import load_skill_operation_guidance
+        from superharry.models import SkillPreparation
+
+        skill = VmSkill.objects.create(
+            owner=self.submission.owner,
+            name="two-operation",
+            purpose="Two operations",
+            instructions="Shared local constraints.",
+            files={
+                "main.py": "print(input())",
+                "references/READ.md": "Read exactly one local file.",
+            },
+            dependencies=[],
+            operations=[
+                {"name": "read", "handler": "read", "guidance": "references/READ.md"},
+                {"name": "create", "handler": "create", "guidance": "references/CREATE.md"},
+            ],
+            references={"read": "references/READ.md", "create": "references/CREATE.md"},
+        )
+
+        with self.assertRaises(ValueError):
+            load_skill_operation_guidance("two-operation", "read", owner=self.submission.owner)
+
+        preparation = SkillPreparation.objects.create(
+            skill=skill,
+            fingerprint=definition_fingerprint(skill),
+            payload={"operation": "prepare"},
+        )
+        with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Prepared"):
+            guidance = load_skill_operation_guidance(
+                "two-operation",
+                "read",
+                owner=self.submission.owner,
+            )
+        self.assertEqual(guidance["guidance"], "Read exactly one local file.")
+        self.assertEqual(guidance["instructions"], "Shared local constraints.")
+
+        with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Prepared"):
+            with self.assertRaises(ValueError):
+                load_skill_operation_guidance(
+                    "two-operation",
+                    "create",
+                    owner=self.submission.owner,
+                )
+
+        skill.instructions = "Changed but not freshly prepared."
+        skill.save(update_fields=("instructions",))
+        with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Needs preparation"):
+            with self.assertRaises(ValueError):
+                load_skill_operation_guidance(
+                    "two-operation",
+                    "read",
+                    owner=self.submission.owner,
+                )
 
     def test_pdf_alias_and_operation_contract_rejects_invalid_calls(self):
         from superharry.chat_turns import (

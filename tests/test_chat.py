@@ -3457,6 +3457,160 @@ class ChatTests(TestCase):
         })
         self.assertRedirects(result, "/admin/superharry/chatlimits/")
 
+    def test_direct_pdf_call_needs_no_guidance_lookup_and_executes(self):
+        from superharry.models import ChatInput, Conversation, SkillOutbox, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title="Direct PDF")
+        source = ChatInput.objects.create(
+            owner=self.user,
+            conversation=conversation,
+            name="source.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF- synthetic",
+        )
+        invoke = {
+            "name": "pdf",
+            "input": json.dumps({"operation": "read"}),
+            "input_ids": [source.pk],
+        }
+        event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "direct-pdf",
+            "function": {"name": "invoke_skill", "arguments": json.dumps(invoke)},
+        }]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Read source.pdf"},
+            )
+            list(response.streaming_content)
+
+        captured = json.dumps(self.requests, ensure_ascii=False)
+        direct_calls = [
+            call["function"]["name"]
+            for _, _, payload in self.requests
+            for message in payload["messages"]
+            for call in message.get("tool_calls", ())
+        ]
+        self.assertNotIn("load_skill_guidance", direct_calls)
+        self.assertNotIn("CREATE.md", captured)
+        self.assertNotIn("UPSTREAM-SKILL.md", captured)
+        self.assertNotIn("LICENSE.txt", captured)
+        run = SkillRun.objects.get(owner=self.user, skill_name="pdf")
+        self.assertEqual(run.operation, "read")
+        self.assertTrue(SkillOutbox.objects.filter(job_id=run.job_id).exists())
+
+    def test_guided_pdf_lookup_excludes_create_details_then_executes(self):
+        from superharry.models import ChatInput, Conversation, SkillOutbox, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title="Guided PDF")
+        source = ChatInput.objects.create(
+            owner=self.user,
+            conversation=conversation,
+            name="source.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF- synthetic",
+        )
+        lookup = {
+            "name": "pdf",
+            "operation": "read",
+        }
+        invoke = {
+            "name": "pdf",
+            "input": json.dumps({"operation": "read"}),
+            "input_ids": [source.pk],
+        }
+        lookup_event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "lookup-pdf",
+            "function": {"name": "load_skill_guidance", "arguments": json.dumps(lookup)},
+        }]}}]}
+        invoke_event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "guided-pdf",
+            "function": {"name": "invoke_skill", "arguments": json.dumps(invoke)},
+        }]}}]}
+        completion = {"choices": [{"delta": {"content": "The PDF was read."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(lookup_event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(invoke_event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {"message": "Read source.pdf"},
+            )
+            list(response.streaming_content)
+
+        guidance_messages = [
+            message["content"]
+            for _, _, payload in self.requests
+            for message in payload["messages"]
+            if message.get("role") == "tool"
+        ]
+        guidance = next(
+            content for content in guidance_messages
+            if '"status": "guidance"' in content
+        )
+        parsed = json.loads(guidance)
+        self.assertEqual(parsed["skill"], "pdf")
+        self.assertEqual(parsed["operation"], "read")
+        self.assertIn("exactly one", parsed["guidance"].lower())
+        self.assertNotIn("filename", parsed["guidance"].lower())
+        self.assertNotIn("20,000", parsed["guidance"])
+        self.assertNotIn("Latin-1", parsed["guidance"])
+        self.assertNotIn("UPSTREAM-SKILL.md", guidance)
+        self.assertNotIn("LICENSE.txt", guidance)
+        run = SkillRun.objects.get(owner=self.user, skill_name="pdf")
+        self.assertEqual(run.operation, "read")
+        self.assertTrue(SkillOutbox.objects.filter(job_id=run.job_id).exists())
+
+    def test_guidance_lookup_rejects_caller_supplied_path_and_starts_no_run(self):
+        from superharry.models import SkillOutbox, SkillRun
+
+        lookup = {
+            "name": "pdf",
+            "operation": "read",
+            "path": "references/CREATE.md",
+        }
+        lookup_event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "caller-path",
+            "function": {"name": "load_skill_guidance", "arguments": json.dumps(lookup)},
+        }]}}]}
+        completion = {"choices": [{"delta": {"content": "No guidance was accepted."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(lookup_event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+
+        response = self.client.post("/chat/send/", {"message": "Look up PDF read guidance"})
+        list(response.streaming_content)
+
+        tool_results = [
+            message["content"]
+            for _, _, payload in self.requests
+            for message in payload["messages"]
+            if message.get("role") == "tool"
+        ]
+        rejection = next(
+            content for content in tool_results
+            if '"error_code": "guidance_unavailable"' in content
+        )
+        self.assertIn("guidance_unavailable", rejection)
+        self.assertFalse(SkillRun.objects.exists())
+        self.assertFalse(SkillOutbox.objects.exists())
+
     def test_disabling_tool_discovery_omits_tools_and_survives_retry(self):
         route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
         self.gateway_responses.append((500, b"{}"))

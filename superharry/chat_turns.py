@@ -1876,16 +1876,17 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                             followup = call
                             try:
                                 args = json.loads(call["arguments"])
-                                if not isinstance(args, dict) or set(args) not in ({"name"}, {"name", "operation"}):
+                                if not isinstance(args, dict) or set(args) != {"name", "operation"}:
                                     raise ValueError
                                 from .text_skills import load_skill_operation_guidance
-                                if "operation" in args:
-                                    details = load_skill_operation_guidance(args["name"], args["operation"])
-                                else:
-                                    details = next((item for item in available_chat_skills() if item["name"] == args["name"]), None)
-                                    if details is None:
-                                        raise ValueError
-                                tool_result = json.dumps(details, ensure_ascii=False)
+                                tool_result = json.dumps(
+                                    load_skill_operation_guidance(
+                                        args["name"],
+                                        args["operation"],
+                                        owner=submission.owner,
+                                    ),
+                                    ensure_ascii=False,
+                                )
                             except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                                 tool_result = json.dumps({
                                     "status": "rejected",

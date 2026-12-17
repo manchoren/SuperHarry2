@@ -133,53 +133,184 @@ def parse_definition(path):
     }
 
 
-def load_skill_operation_guidance(name, operation):
+def _safe_guidance_reference(reference):
+    if not isinstance(reference, str) or not reference or len(reference) > 1024:
+        raise ValueError("The operation has no valid declared guidance reference.")
+    if "\\" in reference or ":" in reference or "\x00" in reference or reference.startswith("/"):
+        raise ValueError("The declared guidance reference is unsafe.")
+    parts = reference.replace("\\", "/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("The declared guidance reference is unsafe.")
+    basename = parts[-1].casefold()
+    if basename in {"license", "license.txt", "license.md", "licence", "licence.txt", "licence.md"}:
+        raise ValueError("License guidance is not available for operation lookup.")
+    if "upstream" in basename:
+        raise ValueError("Upstream guidance is not available for operation lookup.")
+    return parts
+
+
+def _guidance_text(text):
+    if not isinstance(text, str):
+        raise ValueError("The declared guidance reference is unavailable.")
+    lowered = text.casefold()
+    if any(marker in lowered for marker in (
+        "upstream-skill.md",
+        "upstream original",
+        "license.txt",
+        "license.md",
+    )) or "\nlicense:" in lowered:
+        raise ValueError("The declared guidance reference contains an excluded resource.")
+    if len(text) > 16 * 1024:
+        text = text[:16 * 1024] + "\n[truncated]"
+    return text
+
+
+def _shared_instructions(text):
+    if not isinstance(text, str):
+        raise ValueError("Skill guidance declarations are invalid.")
+    lowered = text.casefold()
+    if any(marker in lowered for marker in (
+        "upstream-skill.md",
+        "upstream original",
+        "license.txt",
+        "license.md",
+    )) or "\nlicense:" in lowered:
+        raise ValueError("Skill shared instructions contain an excluded resource.")
+    if len(text) > 4000:
+        text = text[:4000] + "\n[truncated]"
+    return text
+
+
+def _validate_operation_declaration(operation, declaration, handlers):
+    if not isinstance(declaration, dict):
+        raise ValueError("The requested operation declaration is invalid.")
+    handler = declaration.get("handler")
+    if handler is not None and (
+        not isinstance(handler, str)
+        or (handler != operation and handler not in handlers)
+    ):
+        raise ValueError("The requested operation handler is ineligible.")
+    payload = declaration.get("payload", {})
+    if not isinstance(payload, dict):
+        raise ValueError("The requested operation payload declaration is invalid.")
+    allowed = payload.get("allowed")
+    required = payload.get("required")
+    if allowed is not None and (
+        not isinstance(allowed, list)
+        or not all(isinstance(field, str) for field in allowed)
+    ):
+        raise ValueError("The requested operation payload declaration is invalid.")
+    if required is not None and (
+        not isinstance(required, list)
+        or not all(isinstance(field, str) for field in required)
+    ):
+        raise ValueError("The requested operation payload declaration is invalid.")
+
+
+def load_skill_operation_guidance(name, operation, owner=None):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
+        raise ValueError("Invalid skill name.")
     if name in HIDDEN_DOCUMENT_ALIASES:
         name, fixed_operation = DOCUMENT_FAMILY_ALIASES[name]
         if operation not in ("", fixed_operation):
             raise ValueError("The skill alias conflicts with the requested operation.")
         operation = fixed_operation
-    if not isinstance(name, str) or not re.fullmatch(r"[a-Za-z0-9_-]{1,48}", name):
-        raise ValueError("Invalid skill name.")
     if not isinstance(operation, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", operation):
         raise ValueError("Specify one declared operation.")
+
+    from django.db import DatabaseError
+    from .models import VmSkill
+
+    try:
+        local_skill = VmSkill.objects.filter(name=name).first()
+    except DatabaseError:
+        local_skill = None
+
     path = repository_path(SKILLS_DIRECTORY, name)
-    if path.name != "SKILL.md" or not path.is_file():
-        raise ValueError("Guidance is unavailable for this skill.")
-    try:
-        definition = parse_definition(path)
-    except (OSError, UnicodeError, ValueError, KeyError):
-        raise ValueError("Skill guidance declarations are invalid.") from None
-    declaration = definition["operations"].get(operation)
-    if declaration is None:
-        raise ValueError("The requested operation is not declared.")
-    reference = declaration.get("guidance") or definition["references"].get(operation)
-    if not isinstance(reference, str) or not reference:
-        raise ValueError("The operation has no declared guidance reference.")
-    if "\\" in reference or ":" in reference or "\x00" in reference:
-        raise ValueError("The declared guidance reference is unsafe.")
-    reference_path = (path.parent / reference).resolve()
-    skill_root = path.parent.resolve()
-    if reference_path.parent != skill_root and skill_root not in reference_path.parents:
-        raise ValueError("The declared guidance reference is outside the skill.")
-    if not reference_path.is_file():
-        raise ValueError("The declared guidance reference is unavailable.")
-    try:
-        text = reference_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        raise ValueError("The declared guidance reference is unavailable.") from None
-    if len(text) > 16 * 1024:
-        text = text[:16 * 1024] + "\n[truncated]"
-    shared = definition["instructions"]
-    if len(shared) > 4000:
-        shared = shared[:4000] + "\n[truncated]"
-    return {
-        "status": "guidance",
-        "skill": name,
-        "operation": operation,
-        "instructions": shared,
-        "guidance": text,
-    }
+    if path.name == "SKILL.md" and path.is_file():
+        if local_skill is not None:
+            raise ValueError("The skill name is conflicting.")
+        try:
+            definition = parse_definition(path)
+        except (OSError, UnicodeError, ValueError, KeyError):
+            raise ValueError("Skill guidance declarations are invalid.") from None
+        allowed = definition["allowed_tools"]
+        runnable = (
+            allowed == ["isolated-python"] and (path.parent / "main.py").is_file()
+            or name == "playwright" and allowed == ["isolated-browser"] and (path.parent / "main.mjs").is_file()
+            or name == "convert" and allowed == ["isolated-office-converter"] and (path.parent / "main.py").is_file()
+        )
+        if not runnable:
+            raise ValueError("The skill has no eligible operation runtime.")
+        declaration = definition["operations"].get(operation)
+        if declaration is None:
+            raise ValueError("The requested operation is not declared.")
+        _validate_operation_declaration(
+            operation,
+            declaration,
+            set(definition["handlers"]) | {operation},
+        )
+        reference = declaration.get("guidance") or definition["references"].get(operation)
+        if not isinstance(reference, str) or not reference:
+            raise ValueError("The operation has no declared guidance reference.")
+        _safe_guidance_reference(reference)
+        reference_path = (path.parent / reference).resolve()
+        skill_root = path.parent.resolve()
+        if not (reference_path == skill_root or skill_root in reference_path.parents):
+            raise ValueError("The declared guidance reference is outside the skill.")
+        if not reference_path.is_file():
+            raise ValueError("The declared guidance reference is unavailable.")
+        try:
+            text = reference_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            raise ValueError("The declared guidance reference is unavailable.") from None
+        return {
+            "status": "guidance",
+            "skill": name,
+            "operation": operation,
+            "instructions": _shared_instructions(definition["instructions"]),
+            "guidance": _guidance_text(text),
+        }
+
+    if local_skill is not None:
+        from .skill_lifecycle import definition_fingerprint, preparation_status
+
+        try:
+            declarations = normalize_operation_declarations(local_skill.operations)
+        except ValueError:
+            raise ValueError("Skill guidance declarations are invalid.") from None
+        declaration = declarations.get(operation)
+        if declaration is None:
+            raise ValueError("The requested operation is not declared.")
+        preparation = getattr(local_skill, "preparation", None)
+        if preparation is None:
+            raise ValueError("The skill is not prepared.")
+        if preparation.fingerprint != definition_fingerprint(local_skill):
+            raise ValueError("The skill preparation is stale.")
+        if preparation_status(local_skill) != "Prepared":
+            raise ValueError("The skill is not eligible to run.")
+        files = local_skill.files if isinstance(local_skill.files, dict) else {}
+        handlers = set(files) | set(declarations) | {operation}
+        _validate_operation_declaration(operation, declaration, handlers)
+        reference = declaration.get("guidance") or (
+            local_skill.references.get(operation)
+            if isinstance(local_skill.references, dict)
+            else None
+        )
+        if not isinstance(reference, str) or not reference:
+            raise ValueError("The operation has no declared guidance reference.")
+        _safe_guidance_reference(reference)
+        if reference not in files or not isinstance(files[reference], str):
+            raise ValueError("The declared guidance reference is unavailable.")
+        return {
+            "status": "guidance",
+            "skill": name,
+            "operation": operation,
+            "instructions": _shared_instructions(local_skill.instructions),
+            "guidance": _guidance_text(files[reference]),
+        }
+
+    raise ValueError("Guidance is unavailable for this skill.")
 
 
 def text_skill(prompt):
