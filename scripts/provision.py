@@ -190,18 +190,17 @@ if ($env:SUPERHARRY_QWEN4_ONLINE -ne '1' -and $task.State -ne 'Running') {
         raise RuntimeError(f"Could not start the SuperHarry2-Qwen4 task: {result.stderr.strip()}")
 
 
-def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
-    """Register the configured standalone model after verifying it from Docker."""
-    model = configured_value(env_file, "LLAMA_CPP_MODEL").strip()
-    if not model:
-        return
-    command = (compose_command or BASE) + ["exec", "-T", "omniroute", "node", "-e"]
+def llama_context_window(command, env, model):
+    """Read the live context or the configured preset for an unloaded router model."""
     probe = (
         "fetch('http://host.docker.internal:18084/v1/models', {signal: AbortSignal.timeout(3000)})"
         ".then(async r=>{if(!r.ok)throw 0;const j=await r.json();"
-        + "const m=j.data.find(m=>m.id===" + json.dumps(model) + ");"
-        "if(!Number.isSafeInteger(m?.meta?.n_ctx)||m.meta.n_ctx<=0)throw 0;"
-        "console.log(m.meta.n_ctx)}).catch(()=>process.exit(1))"
+        + "const id=" + json.dumps(model) + ";"
+        "const m=j.data.find(m=>m.id===id||m.aliases?.includes(id));"
+        "const args=m.status?.args||[];const i=args.indexOf('--ctx-size');"
+        "const n=m.meta?.n_ctx??(i>=0?Number(args[i+1]):0);"
+        "if(!Number.isSafeInteger(n)||n<=0)throw 0;"
+        "console.log(n)}).catch(()=>process.exit(1))"
     )
 
     def context_window():
@@ -212,7 +211,7 @@ def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
         return int(result.stdout.strip()) if result.returncode == 0 else None
 
     available = context_window()
-    if os.name == "nt" and model == "qwen4:35b-a3b-ud-iq1_s":
+    if os.name == "nt" and model in ("qwen4:35b-a3b-ud-iq1_s", "qwen3.5:4b"):
         local_app_data = os.getenv("LOCALAPPDATA")
         launcher = Path(local_app_data) / "SuperHarry2" / "qwen4" / "Start-Qwen4.ps1" if local_app_data else None
         if launcher and launcher.is_file():
@@ -222,9 +221,22 @@ def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
                     if available := context_window():
                         break
                     time.sleep(1)
-    if not available:
+    return available
+
+
+def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
+    command = (compose_command or BASE) + ["exec", "-T", "omniroute", "node", "-e"]
+    model = configured_value(env_file, "LLAMA_CPP_MODEL").strip()
+    fallback = configured_value(env_file, "LLAMA_CPP_FALLBACK").strip()
+    if not model and not fallback:
+        return
+    available = llama_context_window(command, env, model) if model else None
+    if model and not available:
+        if fallback:
+            raise RuntimeError(f"llama.cpp model unavailable from Docker: {model}")
         print(f"llama.cpp model unavailable from Docker: {model}", flush=True)
         return
+    fallback_config = llama_fallback_config(command, env, fallback)
 
     result = compose(command + [
         (ROOT / "scripts" / "bootstrap-gateway.cjs").read_text(encoding="utf-8"),
@@ -233,12 +245,23 @@ def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
         "inference": read(directory / "omniroute_api_key"),
         "management": read(directory / "omniroute_management_token"),
         "llamaCppModel": model,
+        "llamaOnly": True,
         "llamaCppContextWindow": available,
+        "llamaFallback": fallback_config,
     }), capture_output=True)
     route = json.loads(result.stdout)["localRoute"]
     if not route:
         raise RuntimeError(f"OmniRoute did not list the llama.cpp model: {model}")
     print(f"llama.cpp route: {route}", flush=True)
+
+
+def llama_fallback_config(command, env, fallback):
+    if not fallback:
+        return None
+    window = llama_context_window(command, env, fallback)
+    if not window:
+        raise RuntimeError(f"llama.cpp fallback unavailable from Docker: {fallback}")
+    return {"name": fallback, "contextWindow": window}
 
 
 def provision(directory, env_file, ollama_model=None):
@@ -247,7 +270,8 @@ def provision(directory, env_file, ollama_model=None):
         directory.chmod(0o700)
     upstream = provider_keys(env_file)
     ollama_model = (ollama_model or configured_value(env_file, "OLLAMA_MODEL")).strip()
-    if not ollama_model and sys.stdin.isatty():
+    fallback = configured_value(env_file, "LLAMA_CPP_FALLBACK").strip()
+    if not fallback and not ollama_model and sys.stdin.isatty():
         ollama_model = input("Ollama model to provision (blank to skip): ").strip()
     extra_models_value = configured_value(env_file, "OLLAMA_EXTRA_MODELS")
     extra_models = [
@@ -259,6 +283,8 @@ def provision(directory, env_file, ollama_model=None):
     for model in [ollama_model, *extra_models]:
         if model and model not in ollama_models:
             ollama_models.append(model)
+    if fallback and ollama_models:
+        raise ValueError("Choose either LLAMA_CPP_FALLBACK or the Ollama local routes.")
     ollama_statuses = ensure_ollama_models(ollama_models)
     env = dict(os.environ, OMNIROUTE_URL="http://omniroute:20128", COMPOSE_DISABLE_ENV_FILE="1")
     app = APP + (["-f", "compose.csv.yaml"] if env.get("CSV_SPOOL_DIRECTORY") else [])
@@ -313,6 +339,7 @@ def provision(directory, env_file, ollama_model=None):
         "inference": read(directory / "omniroute_api_key"),
         "management": read(directory / "omniroute_management_token"),
         "providers": upstream,
+        "llamaFallback": llama_fallback_config(BASE + ["exec", "-T", "omniroute", "node", "-e"], env, fallback),
         "ollama": {
             "model": ollama_model,
             "available": ollama_available.get(ollama_model, False),
@@ -360,7 +387,7 @@ def provision(directory, env_file, ollama_model=None):
         integrate_windows_skill_worker(env)
     statuses = ", ".join(f"{name}={value}" for name, value in values["provisioning"].items())
     local_route = values.get("localRoute") or "unavailable"
-    print(f"Provider configuration: {statuses}; canonical route verified: {values['verified']}; Ollama={local_route}")
+    print(f"Provider configuration: {statuses}; canonical route verified: {values['verified']}; local={local_route}")
 
 
 if __name__ == "__main__":

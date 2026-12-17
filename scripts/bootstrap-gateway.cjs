@@ -43,6 +43,15 @@ async function usableToken(path, token, tolerateUnavailable = false) {
   }
 }
 
+async function registerLlamaFallback(model, credentials) {
+  const routes = await registerLocalModels({
+    name: "SuperHarry2 llama.cpp fallback", prefix: "superharry-local",
+    baseUrl: "http://host.docker.internal:18084/v1",
+  }, [{...model, available: true, timeoutMs: 600000}], credentials);
+  if (!routes[model.name]) throw new Error("The llama.cpp fallback is missing from the gateway catalog.");
+  return routes;
+}
+
 async function registerLocalModels({name, prefix, baseUrl}, models, {cookie, inference, management}) {
   const routes = {};
   for (const model of models) {
@@ -78,6 +87,11 @@ async function registerLocalModels({name, prefix, baseUrl}, models, {cookie, inf
       connection = created.data.connection;
     }
     if (!connection?.id) throw new Error("OmniRoute did not return the local provider connection.");
+    if (prefix === "superharry-local" && model.timeoutMs && connection.name === "SuperHarry2 local Ollama") {
+      await request(`/api/providers/${encodeURIComponent(connection.id)}`, {
+        method: "PUT", cookie, payload: {name},
+      });
+    }
     if (model.timeoutMs && !(connection.providerSpecificData?.timeoutMs >= model.timeoutMs)) {
       const updated = await request(`/api/providers/${encodeURIComponent(connection.id)}`, {
         method: "PUT", cookie, payload: {providerSpecificData: {timeoutMs: model.timeoutMs}},
@@ -126,18 +140,20 @@ async function bootstrap(input) {
   const cookie = login.cookies.find((value) => value.startsWith("auth_token="))?.split(";")[0];
   if (!cookie) throw new Error("OmniRoute did not issue a bootstrap session.");
 
-  if (input.llamaCppModel) {
+  if (input.llamaOnly || input.llamaCppModel) {
     if (!input.inference || !input.management || input.inference === input.management) {
       throw new Error("Provision the gateway credentials before adding the llama.cpp model.");
     }
-    const routes = await registerLocalModels({
+    const credentials = {cookie, inference: input.inference, management: input.management};
+    const routes = input.llamaCppModel ? await registerLocalModels({
       name: "SuperHarry2 llama.cpp", prefix: "superharry-llama",
       baseUrl: "http://host.docker.internal:18084/v1",
     }, [{
       name: input.llamaCppModel, available: true, contextWindow: input.llamaCppContextWindow,
       timeoutMs: input.llamaCppModel.startsWith("qwen4:") ? 600000 : undefined,
-    }], {cookie, inference: input.inference, management: input.management});
-    return {localRoute: routes[input.llamaCppModel] || ""};
+    }], credentials) : {};
+    const fallback = input.llamaFallback ? await registerLlamaFallback(input.llamaFallback, credentials) : {};
+    return {localRoute: input.llamaCppModel ? routes[input.llamaCppModel] : fallback[input.llamaFallback.name]};
   }
 
   let inference = input.inference;
@@ -218,15 +234,16 @@ async function bootstrap(input) {
     : input.ollama?.model
       ? [{name: input.ollama.model, available: input.ollama.available}]
       : [];
-  const localRoutes = await registerLocalModels({
+  const localRoutes = input.llamaFallback ? await registerLlamaFallback(input.llamaFallback, credentials) : await registerLocalModels({
     name: "SuperHarry2 Ollama", prefix: "superharry-local",
     baseUrl: "http://host.docker.internal:11434/v1",
   }, ollamaModels, credentials);
-  const fallbackModel = input.ollama?.model || "";
+  const fallbackModel = input.llamaFallback?.name || input.ollama?.model || "";
   const localRoute = localRoutes[fallbackModel] || "";
-  provisioning.ollama = fallbackModel
+  provisioning.ollama = input.ollama?.model
     ? (localRoute ? "ready" : (input.ollama?.available ? "route-unavailable" : "unavailable"))
     : "not-configured";
+  if (input.llamaFallback) provisioning.llamaCpp = "ready";
   const autoTargets = [
     ...(verified ? [route] : []),
     ...(localRoute ? [localRoute] : []),

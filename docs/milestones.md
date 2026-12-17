@@ -4,6 +4,8 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## 1. Chat and administration
 
+- For the [Windows Qwen profile](architecture.md#model-gateway), verify a single resident model when switching Qwen 3.5 to Qwen 4 and back through Django, a 65,536-token window in the server and gateway catalog, and a provider timeout of at least 600 seconds. Check explicit selection and Auto limits independently. Exercise near-capacity recall without truncation directly and a streamed follow-up beyond 8K through Django. Record cache reuse independently of latency.
+
 - The installer-created recovery superuser can manage regular and delegated administrator accounts. Regular users cannot access privileged settings or another owner's data.
 - Chat streams and persists through OmniRoute, retains interrupted partial replies, and supports explicit retry without automatic resubmission.
 - Administrators can list, test, maintain, and select gateway routes. Inference and management credentials remain separate.
