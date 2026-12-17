@@ -326,6 +326,124 @@ class TelegramRetrievalTests(TestCase):
         prompts = Message.objects.filter(conversation=self.conversation, role=Message.Role.USER)
         self.assertGreaterEqual(prompts.count(), 2)
 
+    def test_direct_reply_recovery_cannot_exceed_retry_bound(self):
+        from superharry.telegram import recover_telegram_reply_deliveries, telegram_reply_delivery
+
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="66666666-6666-6666-6666-666666666666",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 5000,
+            state="uncertain",
+            retry_count=3,
+        )
+        transport = SimulatedTelegramTransport(confirmed=True)
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+        recovered = recover_telegram_reply_deliveries(transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "exhausted")
+        self.assertEqual(recovered["processed"], 0)
+        self.assertEqual(delivery.state, "exhausted")
+        self.assertEqual(delivery.retry_count, 3)
+        self.assertEqual(transport.messages, [])
+
+    def test_split_reply_delivery_rechecks_account_between_chunks(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class SuspendingTransport:
+            def __init__(self):
+                self.messages = []
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.messages.append(text)
+                return {"confirmed": True}
+
+        transport = SuspendingTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="88888888-8888-8888-8888-888888888888",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 5000,
+            state="pending",
+        )
+
+        original_send = transport.send_message
+        def suspend_after_first(chat_id, text, reply_markup=None):
+            result = original_send(chat_id, text, reply_markup)
+            if len(transport.messages) == 1:
+                self.owner.is_active = False
+                self.owner.save(update_fields=("is_active",))
+            return result
+        transport.send_message = suspend_after_first
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "account_suspended")
+        self.assertEqual(len(transport.messages), 1)
+
+    def test_split_reply_delivery_rechecks_link_between_chunks(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class RevokingTransport:
+            def __init__(self):
+                self.messages = []
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.messages.append(text)
+                if len(self.messages) == 1:
+                    self_owner_link_revoked = True
+                    return {"confirmed": True}
+                return {"confirmed": True}
+
+        transport = RevokingTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="77777777-7777-7777-7777-777777777777",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 5000,
+            state="pending",
+        )
+
+        original_send = transport.send_message
+        def revoke_after_first(chat_id, text, reply_markup=None):
+            result = original_send(chat_id, text, reply_markup)
+            if len(transport.messages) == 1:
+                self.link.revoked_at = timezone.now()
+                self.link.save(update_fields=("revoked_at",))
+            return result
+        transport.send_message = revoke_after_first
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "link_unavailable")
+        self.assertEqual(len(transport.messages), 1)
+
     def test_reply_delivery_splits_persists_answer_and_retries_without_new_submission(self):
         from superharry.telegram import handle_telegram_update, telegram_reply_delivery
         import superharry.chat_turns as chat_turns

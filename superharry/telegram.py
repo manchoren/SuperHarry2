@@ -39,11 +39,12 @@ _telegram_transport = None
 
 
 def active_telegram_link(account):
-    try:
-        link = account.telegram_chat_link
-    except TelegramChatLink.DoesNotExist:
-        return None
-    return link if link.revoked_at is None else None
+    return (
+        TelegramChatLink.objects.filter(
+            account=account,
+            revoked_at__isnull=True,
+        ).first()
+    )
 
 
 def create_telegram_challenge(account):
@@ -288,7 +289,7 @@ def _resolve_transport(transport):
     return configured
 
 
-def _send_message(transport, chat_id, text, reply_markup=None):
+def _send_message(transport, chat_id, text, reply_markup=None, account=None):
     resolved = _resolve_transport(transport)
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
@@ -297,6 +298,12 @@ def _send_message(transport, chat_id, text, reply_markup=None):
         result = {"confirmed": True, "status": "confirmed"}
         all_confirmed = True
         for chunk in chunks:
+            if account is not None:
+                account.refresh_from_db(fields=("is_active",))
+                if not account.is_active:
+                    return {"confirmed": False, "status": "blocked", "delivery_outcome": "account_suspended"}
+                if active_telegram_link(account) is None:
+                    return {"confirmed": False, "status": "blocked", "delivery_outcome": "link_unavailable"}
             if hasattr(resolved, "send_message"):
                 result = resolved.send_message(chat_id, chunk, reply_markup)
             elif callable(resolved):
@@ -715,6 +722,12 @@ def telegram_reply_delivery(submission_id, transport=None):
         )
     if delivery.state == "delivered":
         return {"dispatched": False, "state": "delivered"}
+    if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND:
+        delivery.state = "exhausted"
+        delivery.delivery_outcome = "exhausted"
+        delivery.last_attempt_at = timezone.now()
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "exhausted"}
     if not submission.owner.is_active:
         delivery.state = "blocked"
         delivery.delivery_outcome = "account_suspended"
@@ -732,7 +745,12 @@ def telegram_reply_delivery(submission_id, transport=None):
 
     answer = delivery.original_answer
     delivery.last_attempt_at = timezone.now()
-    result = _send_message(transport, link.private_chat_id, answer)
+    result = _send_message(transport, link.private_chat_id, answer, account=submission.owner)
+    if isinstance(result, dict) and result.get("status") == "blocked":
+        delivery.state = "blocked"
+        delivery.delivery_outcome = result.get("delivery_outcome") or "link_unavailable"
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "blocked"}
     message_confirmed = (
         isinstance(result, dict)
         and (
