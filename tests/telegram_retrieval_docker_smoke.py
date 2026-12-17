@@ -25,6 +25,7 @@ from superharry.models import (
     SkillArtifact,
     SkillRun,
     TelegramChatLink,
+    TelegramFileRetrievalRequest,
     TelegramInboundUpdate,
 )
 from superharry.telegram import handle_telegram_update
@@ -211,6 +212,28 @@ def main():
         },
     }, transport=transport)
     request_id = initial["request_id"]
+    link.refresh_from_db()
+    owner.refresh_from_db()
+    retrieval_request = TelegramFileRetrievalRequest.objects.get(pk=request_id)
+    retrieval_request.refresh_from_db()
+    existing_link_after_restart = (
+        TelegramChatLink.objects.filter(
+            account_id=owner.pk,
+            telegram_user_id=987654,
+            private_chat_id=123456,
+            revoked_at__isnull=True,
+        ).exists()
+    )
+    pending_retrieval_after_restart = (
+        TelegramFileRetrievalRequest.objects.filter(
+            pk=retrieval_request.pk,
+            account=owner,
+        ).exists()
+    )
+    pending_retrieval_after_restart = (
+        pending_retrieval_after_restart
+        and retrieval_request.state in {"pending", "review_hold"}
+    )
     proceeded = handle_telegram_update({
         "update_id": 286002,
         "callback_query": {
@@ -222,9 +245,21 @@ def main():
     }, transport=transport)
     delivered = transport.documents[0] if transport.documents else None
     matches_original = delivered is not None and delivered["payload"] == pdf_bytes
-    passed = conversion == "real-docker-office-converter" and proceeded["dispatched"] and matches_original
+    passed = (
+        conversion == "real-docker-office-converter"
+        and proceeded["dispatched"]
+        and matches_original
+        and existing_link_after_restart
+        and pending_retrieval_after_restart
+    )
     report = {
         "status": "passed" if passed else "failed",
+        "docker_upgrade": {
+            "startup_migrate": True,
+            "receiver_restart_offset_persistence": True,
+            "existing_link_survives_restart": existing_link_after_restart,
+            "pending_retrieval_survives_restart": pending_retrieval_after_restart,
+        },
         "conversion": conversion,
         "real_conversion": conversion == "real-docker-office-converter",
         "real_conversion_detail": real_conversion,

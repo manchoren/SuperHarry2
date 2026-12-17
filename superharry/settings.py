@@ -14,6 +14,11 @@ UI_COMPONENT_CATALOG_ENABLED = os.environ.get("UI_COMPONENT_CATALOG_ENABLED", "0
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set a nonempty Django signing key.")
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+ALLOWED_HOSTS.extend(
+    host.strip()
+    for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+    if host.strip()
+)
 ROOT_URLCONF = "superharry.urls"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "chat"
@@ -36,6 +41,15 @@ SKILL_INTERACTIVE_WAIT_SECONDS = int(os.environ.get("DJANGO_SKILL_INTERACTIVE_WA
 TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "")
 TELEGRAM_LINK_CHALLENGE_TTL_SECONDS = int(os.environ.get("TELEGRAM_LINK_CHALLENGE_TTL_SECONDS", "600"))
 TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+TELEGRAM_API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
+telegram_webhook_secret_file = os.environ.get("TELEGRAM_WEBHOOK_SECRET_FILE")
+if telegram_webhook_secret_file:
+    try:
+        TELEGRAM_WEBHOOK_SECRET = Path(telegram_webhook_secret_file).read_text(encoding="utf-8").strip()
+    except (FileNotFoundError, IsADirectoryError):
+        pass
+TELEGRAM_RECEIVER_MODE = os.environ.get("TELEGRAM_RECEIVER_MODE", "polling")
+TELEGRAM_WEBHOOK_URL = os.environ.get("TELEGRAM_WEBHOOK_URL", "")
 telegram_bot_token_file = os.environ.get("TELEGRAM_BOT_TOKEN_FILE")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 if telegram_bot_token_file:

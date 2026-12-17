@@ -1,13 +1,22 @@
 from datetime import timedelta
+import json
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from superharry.models import TelegramChatLink, TelegramLinkChallenge
 
 
+@override_settings(
+    TELEGRAM_RECEIVER_MODE="webhook",
+    TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+    TELEGRAM_BOT_USERNAME="SuperHarryBot",
+    TELEGRAM_WEBHOOK_URL="https://telegram.example.com/telegram/webhook/",
+    ALLOWED_HOSTS=["localhost", "127.0.0.1", "telegram.example.com", "testserver"],
+)
 class TelegramLinkTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -32,6 +41,9 @@ class TelegramLinkTests(TestCase):
                 }
             },
             content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
         )
 
     def test_authenticated_web_session_generates_short_lived_private_chat_challenge(self):
@@ -108,6 +120,169 @@ class TelegramLinkTests(TestCase):
         pending_reused = self.telegram_update("/start " + pending_payload["token"])
         self.assertIn(pending_reused.status_code, (409, 410, 400))
 
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_https_webhook_requires_csrf_exemption_exact_secret_and_public_host(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        payload = {"update_id": 295999}
+
+        missing = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            secure=True,
+        )
+        wrong = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="wrong",
+            secure=True,
+        )
+        accepted = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        evil_host = csrf_client.post(
+            reverse("telegram-webhook"),
+            data=payload,
+            content_type="application/json",
+            HTTP_HOST="evil.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+
+        self.assertEqual(missing.status_code, 403)
+        self.assertEqual(wrong.status_code, 403)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(evil_host.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_https_webhook_never_starts_without_private_secret(self):
+        response = self.client.post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295998},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 503)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        TELEGRAM_BOT_USERNAME="",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_https_webhook_never_starts_without_bot_identity(self):
+        response = self.client.post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295995},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 503)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_malformed_webhook_json_is_rejected_with_400(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data=b"{not-json",
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        TELEGRAM_BOT_USERNAME="SuperHarryBot",
+        TELEGRAM_WEBHOOK_URL="https://telegram.example.com/telegram/webhook/",
+        ALLOWED_HOSTS=["telegram.example.com", "other.example.com"],
+    )
+    def test_valid_non_object_webhook_json_is_rejected_with_400(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        for payload in ([], None, "text", 42, True):
+            response = csrf_client.post(
+                reverse("telegram-webhook"),
+                data=json.dumps(payload),
+                content_type="application/json",
+                HTTP_HOST="telegram.example.com",
+                HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+                secure=True,
+            )
+            self.assertEqual(response.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        TELEGRAM_BOT_USERNAME="SuperHarryBot",
+        TELEGRAM_WEBHOOK_URL="https://telegram.example.com/telegram/webhook/",
+        ALLOWED_HOSTS=["telegram.example.com", "other.example.com"],
+    )
+    def test_webhook_host_must_exactly_match_configured_webhook_url_hostname(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295994},
+            content_type="application/json",
+            HTTP_HOST="other.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="polling",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_polling_mode_rejects_webhook_update_injection(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295997},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 409)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="disabled",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_disabled_mode_rejects_webhook_update_injection(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295996},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 409)
+
     def test_settings_controls_use_shared_buttons_and_link_requires_login(self):
         response = self.client.get(reverse("account-settings"))
         self.assertEqual(response.status_code, 200)
@@ -163,6 +338,9 @@ class TelegramLinkTests(TestCase):
                 }
             },
             content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
         )
         self.assertEqual(conflict.status_code, 409)
 
