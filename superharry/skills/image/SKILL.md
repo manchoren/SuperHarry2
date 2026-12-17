@@ -1,6 +1,9 @@
 ---
 name: image
 description: Inspect PNG or JPEG image dimensions, resize, crop, or convert between PNG and JPEG in the isolated sandbox.
+triggers:
+  extensions: [.png, .jpg, .jpeg]
+  keywords: [resize, crop, recorta, redimensiona]
 allowed-tools: [isolated-python]
 ---
 

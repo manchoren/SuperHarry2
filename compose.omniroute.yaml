@@ -8,7 +8,10 @@ services:
     secrets:
       - omniroute_api_key
   django:
+    volumes:
+      - ./.local-router:/local-router
     environment:
+      LOCAL_ROUTER_DIRECTORY: /local-router
       OMNIROUTE_URL: ${OMNIROUTE_URL:?Set the OmniRoute base URL}
       CHAT_MODEL: ${CHAT_MODEL:?Set the canonical OmniRoute route ID}
       AUTO_CHAT_MODEL: ${AUTO_CHAT_MODEL:-${CHAT_MODEL}}

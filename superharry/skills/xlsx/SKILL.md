@@ -1,6 +1,9 @@
 ---
 name: xlsx
 description: Read an XLSX spreadsheet or create a basic workbook in the isolated sandbox.
+triggers:
+  extensions: [.xlsx]
+  keywords: [excel, xlsx, spreadsheet]
 allowed-tools: [isolated-python]
 operations:
   read:

@@ -2,5 +2,6 @@ __pycache__/
 .venv/
 .env
 .secrets/
+.local-router/
 db.sqlite3*
 staticfiles/

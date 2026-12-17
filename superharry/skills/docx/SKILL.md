@@ -1,6 +1,9 @@
 ---
 name: docx
 description: Read paragraphs and tables from DOCX or create a simple Word document in the isolated sandbox.
+triggers:
+  extensions: [.docx]
+  keywords: [word, docx]
 allowed-tools: [isolated-python]
 operations:
   read:

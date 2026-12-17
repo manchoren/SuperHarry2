@@ -1,6 +1,9 @@
 ---
 name: csv-summary
 description: Summarize an explicitly selected owned CSV file. Pass its chat input ID as the input.
+triggers:
+  extensions: [.csv]
+  keywords: [csv]
 allowed-tools: [isolated-python]
 ---
 

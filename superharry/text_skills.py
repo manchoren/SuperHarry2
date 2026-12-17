@@ -123,6 +123,7 @@ def parse_definition(path):
         if guidance is not None and not isinstance(guidance, str):
             raise ValueError("Invalid operation guidance reference.")
     return {
+        "triggers": manifest.get("triggers", {}),
         "purpose": purpose,
         "allowed_tools": allowed,
         "instructions": instructions.strip(),

@@ -109,4 +109,4 @@ RUN DJANGO_SECRET_KEY=build-only python -m django compilemessages \
     && DJANGO_SECRET_KEY=build-only python -m django collectstatic --noinput
 
 USER app
-CMD ["sh", "-ec", "python -m django migrate --noinput && python -m django bootstrap_recovery && python -m django recover_chat_attempts && exec gunicorn --no-control-socket --workers 1 --threads 4 --bind 0.0.0.0:8000 superharry.wsgi:application"]
+CMD ["sh", "-ec", "python -m django migrate --noinput && python -m django bootstrap_recovery && python -m django recover_chat_attempts && python -m django prepare_local_router && exec gunicorn --no-control-socket --workers 1 --threads 4 --bind 0.0.0.0:8000 superharry.wsgi:application"]

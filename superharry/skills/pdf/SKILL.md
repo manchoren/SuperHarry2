@@ -1,6 +1,9 @@
 ---
 name: pdf
 description: Read text from a PDF or create a simple text PDF in the isolated sandbox.
+triggers:
+  extensions: [.pdf]
+  keywords: [pdf]
 allowed-tools: [isolated-python]
 operations:
   read:

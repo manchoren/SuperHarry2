@@ -2854,6 +2854,59 @@ class ChatTests(TestCase):
         self.assertEqual("".join(json.loads(chunk).get("text", "") for chunk in response.streaming_content), "Hello there")
         self.assertIn("summarize", json.dumps(self.requests[-1][2]["messages"]))
 
+    def test_suggestion_limit_and_conversion_formats(self):
+        from superharry.chat import available_chat_skills
+        from superharry.compaction import estimate_tokens
+        from superharry.skill_discovery import suggest
+
+        catalog = available_chat_skills(routing=True)
+        self.assertIsNone(suggest(catalog, "Convert", ["old.doc"], []))
+        hint = suggest(catalog, "Convert", ["file.pdf", "a.docx", "b.xlsx", "c.csv"], [])
+        self.assertLessEqual(estimate_tokens([hint]), 300)
+        rows = [json.loads(line) for line in hint["content"].splitlines()[1:]]
+        self.assertLessEqual(len(rows), 3)
+        self.assertEqual(rows[0]["name"], "convert")
+        self.assertEqual(rows[0]["operations"], ["office-to-pdf", "pdf-to-docx"])
+        self.assertNotIn("usage", hint["content"])
+
+    def test_direct_upload_suggests_skills_only_for_relevant_turns(self):
+        from superharry.models import ChatInput, Conversation, SkillOutbox
+        from superharry.compaction import estimate_tokens
+
+        conversation = Conversation.objects.create(owner=self.user)
+        ChatInput.objects.create(owner=self.user, conversation=conversation, name="report.DOCX",
+                                 media_type="application/octet-stream", payload=b"synthetic")
+
+        def hints(prompt):
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": prompt})
+            list(response.streaming_content)
+            return [m for m in self.requests[-1][2]["messages"]
+                    if m["role"] == "system" and m["content"].startswith("Relevant skills")]
+
+        first = hints("What can I do with this?")
+        self.assertEqual(len(first), 1)
+        self.assertLessEqual(estimate_tokens(first), 300)
+        self.assertIn("office-to-pdf", first[0]["content"])
+        self.assertIn('"name":"docx"', first[0]["content"])
+        self.assertEqual(hints("Hola"), [])
+        self.assertIn("office-to-pdf", hints("Convierte el archivo anterior")[0]["content"])
+        self.assertFalse(SkillOutbox.objects.exists())
+
+    def test_skill_lookup_filters_then_loads_only_requested_usage(self):
+        for index, (name, args) in enumerate([
+            ("discover_skills", {"extension": ".docx"}),
+            ("load_skill_guidance", {"name": "convert"}),
+        ]):
+            event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": str(index),
+                     "function": {"name": name, "arguments": json.dumps(args)}}]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        response = self.client.post("/chat/send/", {"message": "Find applicable skills"})
+        list(response.streaming_content)
+        catalog, detail = [json.loads(m["content"]) for m in self.requests[-1][2]["messages"] if m["role"] == "tool"]
+        self.assertEqual({item["name"] for item in catalog}, {"convert", "docx"})
+        self.assertTrue(all("usage" not in item for item in catalog))
+        self.assertIn("office-to-pdf", detail["usage"])
+
     def test_chat_catalog_exposes_one_pdf_family_and_hides_legacy_aliases(self):
         event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "skills-1", "function": {"name": "discover_skills", "arguments": "{}"}}]}}]}
         self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
@@ -3418,6 +3471,7 @@ class ChatTests(TestCase):
             })
             list(response.streaming_content)
 
+        self.assertNotIn("Relevant skills", json.dumps(self.requests[0][2]["messages"]))
         self.assertNotIn("tools", self.requests[0][2])
         location = response["Location"]
         page = self.client.get(location)

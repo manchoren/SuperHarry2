@@ -6,6 +6,7 @@ from django.contrib.auth.admin import AdminUserCreationForm, GroupAdmin, UserAdm
 from django.contrib.auth.forms import AdminPasswordChangeForm
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
@@ -18,6 +19,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from . import route_admin  # noqa: F401  # Registers the chat route admin view.
 from .accounts import _audit, _sync_audit_target_privilege
 from .models import ChatLimits, UserChatLimits, UserProfile
+from .local_router import export_policy
 
 
 admin.site.unregister(User)
@@ -26,6 +28,11 @@ admin.site.unregister(Group)
 
 @admin.register(ChatLimits)
 class ChatLimitsAdmin(admin.ModelAdmin):
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if {"local_startup_model", "local_idle_minutes"}.intersection(form.changed_data):
+            transaction.on_commit(lambda: export_policy(obj))
+
     list_display = ("daily_messages", "max_response_characters", "max_active_schedules",
                     "response_reservation_tokens", "auto_context_window_tokens",
                     "unknown_context_window_tokens", "preserve_first_messages", "preserve_recent_messages",

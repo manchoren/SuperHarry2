@@ -32,7 +32,11 @@ Use Django gettext with full English phrases as message IDs and as the fallback 
 
 ## Model gateway
 
-The Windows Qwen profile runs one llama.cpp router at `127.0.0.1:18084`. The `SuperHarry2-Qwen4` scheduled task runs `%LOCALAPPDATA%\SuperHarry2\qwen4\Start-Qwen4.ps1` with `--models-preset router.ini --models-max 1`. First use loads a model and switching evicts the previous model. Each preset has a 65,536-token context, one slot, CUDA0 and 100 requested GPU layers.
+The Windows Qwen profile runs one llama.cpp router at `127.0.0.1:18084`. The `SuperHarry2-Qwen4` scheduled task runs `%LOCALAPPDATA%\SuperHarry2\qwen4\Start-Qwen4.ps1`, which calls the checkout's `scripts/start_local_router.ps1`. The launcher combines the host's `router.ini` and the exported preferences into `router-active.ini` and sets `--models-max 1`. Each preset has a 65,536-token context, one slot, CUDA0 and 100 requested GPU layers.
+
+In Django admin, Chat limits controls the startup model (Qwen4 by default, Qwen 3.5, or no preload) and shared idle timeout (5, 10, 15, 30, 60 minutes or never). Django exports these two values to `.local-router/policy.json` after admin saves and on application startup. Django requests preload only from an empty router. The Windows launcher applies the saved preferences on its next start and defaults to Qwen4 and 15 minutes if the file is absent. Restart only after active requests finish.
+
+The router queues a request for another local model until active inference finishes. Idle sleep releases weights and prompt cache. The next request wakes the selected model. Cloud requests and the model picker do not switch the local model. Preloading leaves Auto routing and conversation selections unchanged.
 
 - `superharry-local/qwen3.5:4b` remains the local Auto fallback and an explicit selection. The small preset uses independent, checksum-verified copies of the model and vision projector GGUFs. Run the projector on CPU to conserve VRAM.
 - `superharry-llama/qwen4:35b-a3b-ud-iq1_s` is explicit only. The large preset keeps expert weights and per-layer token embeddings on CPU with `--cpu-moe` and `-ot per_layer_token_embd=CPU`.

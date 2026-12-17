@@ -7,6 +7,8 @@ metadata:
   author: lackeyjb/playwright-skill, adapted by SuperHarry
   upstream_revision: dd47a6a023e249eb1b36e9e943eab89d0900865d
   upstream_version: 5.0.0
+triggers:
+  keywords: [internet, web, browse, website, https, http]
 allowed-tools:
   - isolated-browser
 ---

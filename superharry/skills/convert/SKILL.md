@@ -1,6 +1,9 @@
 ---
 name: convert
 description: Convert one explicitly selected office file to PDF or PDF to DOCX in the isolated converter worker.
+triggers:
+  extensions: [.docx, .xlsx, .pptx, .odt, .ods, .odp, .pdf]
+  keywords: [convert, convertir, convierte, conviertelo, conviértelo, export, exportar, exporta]
 allowed-tools: [isolated-office-converter]
 ---
 
