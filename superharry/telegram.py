@@ -980,11 +980,10 @@ def resume_telegram_reply_delivery_for_run(job_id, transport=None):
         delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
         return {"dispatched": False, "state": "awaiting_execution"}
 
-    if delivery.state == "awaiting_approval":
-        delivery.state = "awaiting_execution"
+    if delivery.state in {"awaiting_approval", "awaiting_execution"}:
+        delivery.state = "pending"
         delivery.delivery_outcome = "approved_execution_complete"
         delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
-        delivery.refresh_from_db(fields=("state",))
     return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
 
 
@@ -1026,7 +1025,10 @@ def finalize_telegram_reply_delivery_for_run(job_id, outcome, transport=None):
     final_answer = (run.reply.content or "").strip()
     if final_answer:
         delivery.original_answer = final_answer
-        delivery.save(update_fields=("original_answer", "updated_at"))
+    if delivery.state in {"awaiting_approval", "awaiting_execution"}:
+        delivery.state = "pending"
+        delivery.delivery_outcome = "approved_execution_complete"
+    delivery.save(update_fields=("original_answer", "state", "delivery_outcome", "updated_at"))
     return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
 
 
