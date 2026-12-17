@@ -9,6 +9,11 @@ from django.utils import timezone
 from superharry.models import TelegramChatLink, TelegramLinkChallenge
 
 
+@override_settings(
+    TELEGRAM_RECEIVER_MODE="webhook",
+    TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+    ALLOWED_HOSTS=["localhost", "127.0.0.1", "telegram.example.com", "testserver"],
+)
 class TelegramLinkTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -33,6 +38,9 @@ class TelegramLinkTests(TestCase):
                 }
             },
             content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
         )
 
     def test_authenticated_web_session_generates_short_lived_private_chat_challenge(self):
@@ -170,6 +178,38 @@ class TelegramLinkTests(TestCase):
         )
         self.assertEqual(response.status_code, 503)
 
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="polling",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_polling_mode_rejects_webhook_update_injection(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295997},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 409)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="disabled",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_disabled_mode_rejects_webhook_update_injection(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295996},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 409)
+
     def test_settings_controls_use_shared_buttons_and_link_requires_login(self):
         response = self.client.get(reverse("account-settings"))
         self.assertEqual(response.status_code, 200)
@@ -225,6 +265,9 @@ class TelegramLinkTests(TestCase):
                 }
             },
             content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
         )
         self.assertEqual(conflict.status_code, 409)
 

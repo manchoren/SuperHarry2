@@ -63,9 +63,13 @@ class TelegramReceiverApi:
         if not token or token.strip().lower().startswith("replace"):
             raise ReceiverApiError("A private Telegram bot token is required")
         self.token = token.strip()
+        self.api_base = os.environ.get(
+            "TELEGRAM_API_BASE",
+            "https://api.telegram.org",
+        ).rstrip("/")
 
     def api_call(self, method, payload=None, timeout=30):
-        url = f"https://api.telegram.org/bot{self.token}/{method}"
+        url = f"{self.api_base}/bot{self.token}/{method}"
         data = urllib.parse.urlencode(payload).encode("utf-8") if payload else None
         request = urllib.request.Request(url, data=data, method="POST")
         request.add_header("Content-Type", "application/x-www-form-urlencoded")
@@ -115,7 +119,7 @@ class TelegramReceiverApi:
         body = bytearray(headers)
         body.extend(bytes(payload_bytes))
         body.extend(f"\r\n--{boundary}--\r\n".encode("ascii"))
-        url = f"https://api.telegram.org/bot{self.token}/sendDocument"
+        url = f"{self.api_base}/bot{self.token}/sendDocument"
         request = urllib.request.Request(url, data=bytes(body), method="POST")
         request.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
         try:

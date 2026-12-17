@@ -76,7 +76,9 @@ services:
     command: ["python", "-m", "scripts.telegram_receiver"]
     environment:
       DJANGO_DATABASE_PATH: /data/db.sqlite3
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_RECEIVER_MODE: ${TELEGRAM_RECEIVER_MODE:-disabled}

@@ -1163,6 +1163,11 @@ def revoke_link(request):
 @require_POST
 def telegram_update(request):
     receiver_mode = getattr(settings, "TELEGRAM_RECEIVER_MODE", "polling")
+    if str(receiver_mode).strip().lower() != "webhook":
+        return JsonResponse(
+            {"error": "Telegram webhook is not enabled"},
+            status=409,
+        )
     if str(receiver_mode).strip().lower() == "webhook":
         host = request.get_host().lower().strip()
         forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()

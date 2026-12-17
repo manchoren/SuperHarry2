@@ -178,4 +178,8 @@ class TelegramDeploymentTests(TestCase):
         self.assertIn("TELEGRAM_WEBHOOK_SECRET_FILE", compose)
         self.assertIn("telegram_webhook_secret", compose)
         self.assertIn("TELEGRAM_WEBHOOK_SECRET_PATH=", env)
+        receiver_section = compose.split("telegram-receiver:", 1)[1].split("\nvolumes:", 1)[0]
+        self.assertIn("DJANGO_ALLOWED_HOSTS", receiver_section)
+        self.assertIn("TELEGRAM_WEBHOOK_URL", receiver_section)
+        self.assertIn("TELEGRAM_WEBHOOK_SECRET_FILE", receiver_section)
 
