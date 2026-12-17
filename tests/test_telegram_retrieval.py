@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -15,6 +18,7 @@ from superharry.models import (
     TelegramChatLink,
     TelegramFileRetrievalRequest,
     TelegramInboundUpdate,
+    TelegramReplyDelivery,
 )
 
 
@@ -31,7 +35,9 @@ class SimulatedTelegramTransport:
             "text": text,
             "reply_markup": reply_markup,
         })
-        return {"confirmed": True}
+        if self.confirmed:
+            return {"confirmed": True}
+        return {"confirmed": False, "status": "uncertain"}
 
     def send_document(self, chat_id, name, payload):
         self.documents.append({
@@ -319,6 +325,821 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(self.link.active_conversation, self.conversation)
         prompts = Message.objects.filter(conversation=self.conversation, role=Message.Role.USER)
         self.assertGreaterEqual(prompts.count(), 2)
+
+    def test_retry_resends_only_failed_text_chunks(self):
+        from superharry.telegram import telegram_reply_delivery
+        self.docx.delete()
+
+        class ChunkTransport:
+            def __init__(self):
+                self.sent = []
+                self.fail_index = 1
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.sent.append(text)
+                if len(self.sent) == 2 and self.fail_index:
+                    self.fail_index = 0
+                    return {"confirmed": False, "status": "uncertain"}
+                return {"confirmed": True}
+
+        transport = ChunkTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="99999999-9999-9999-9999-999999999999",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 4096 + "B" * 4096,
+            state="pending",
+        )
+
+        first = telegram_reply_delivery(submission.pk, transport=transport)
+        first_sent = list(transport.sent)
+        second = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(first["state"], "uncertain")
+        self.assertEqual(second["state"], "delivered")
+        self.assertEqual(len(first_sent), 2)
+        self.assertEqual(transport.sent[:2], first_sent)
+        self.assertEqual(len(transport.sent), 3)
+        self.assertEqual(delivery.text_chunk_outcomes[0]["state"], "confirmed")
+        self.assertEqual(delivery.text_chunk_outcomes[1]["state"], "confirmed")
+
+    def test_retry_resends_only_failed_authorized_artifact(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class ArtifactRetryTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+                self.document_attempts = 0
+
+            def send_document(self, chat_id, name, payload):
+                self.document_attempts += 1
+                if self.document_attempts == 1:
+                    return {"confirmed": False, "status": "uncertain"}
+                return {"confirmed": True, "status": "confirmed", "document": {"name": name}}
+
+        transport = ArtifactRetryTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+
+        first = telegram_reply_delivery(submission.pk, transport=transport)
+        first_text_attempts = len(transport.messages)
+        second = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(first["state"], "uncertain")
+        self.assertEqual(second["state"], "delivered")
+        self.assertEqual(first_text_attempts, 1)
+        self.assertEqual(len(transport.messages), 1)
+        self.assertEqual(transport.document_attempts, 2)
+        self.assertEqual(delivery.file_delivery_outcomes[0]["state"], "confirmed")
+
+    def test_reply_callback_resend_rejects_approval_denial_and_revocation_states(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        for index, (state, outcome) in enumerate((
+            ("awaiting_approval", "approval_required"),
+            ("denied", "approval_denied"),
+            ("blocked", "link_unavailable"),
+            ("exhausted", "exhausted"),
+        ), start=1):
+            reply = Message.objects.create(
+                conversation=self.conversation,
+                role=Message.Role.ASSISTANT,
+                content="Must not resend",
+                complete=True,
+            )
+            submission = ChatSubmission.objects.create(
+                owner=self.owner,
+                reply=reply,
+                key=f"{index:08d}-0000-0000-0000-{index:012d}",
+                fingerprint="synthetic",
+                active=False,
+            )
+            TelegramReplyDelivery.objects.create(
+                account=self.owner,
+                chat_submission=submission,
+                original_answer="Must not resend",
+                state=state,
+                delivery_outcome=outcome,
+            )
+            before = len(transport.messages)
+            result = handle_telegram_update({
+                "update_id": 700 + index,
+                "callback_query": {
+                    "id": f"reply-resend-{index}",
+                    "data": f"telegram_reply:{submission.pk}:resend",
+                    "from": {"id": 987654},
+                    "message": {"chat": {"id": 123456, "type": "private"}},
+                },
+            }, transport=transport)
+            self.assertEqual(result["state"], state if state != "blocked" else "blocked")
+            self.assertFalse(result["dispatched"])
+            self.assertEqual(len(transport.messages), before)
+
+    def test_artifact_processing_suspension_marks_delivery_blocked(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class SuspendingArtifactTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+                self.owner = None
+
+            def send_document(self, chat_id, name, payload):
+                self.documents.append({"chat_id": chat_id, "name": name, "payload": bytes(payload)})
+                self.owner.is_active = False
+                self.owner.save(update_fields=("is_active",))
+                return {"confirmed": True, "status": "confirmed", "document": {"name": name}}
+
+        transport = SuspendingArtifactTransport()
+        transport.owner = self.owner
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="cccccccc-cccc-cccc-cccc-cccccccccccc",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "account_suspended")
+        self.assertEqual(delivery.file_delivery_outcomes[-1]["state"], "blocked")
+
+    def test_artifact_processing_revocation_marks_delivery_blocked(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class RevokingArtifactTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+
+            def send_document(self, chat_id, name, payload):
+                self.documents.append({"chat_id": chat_id, "name": name, "payload": bytes(payload)})
+                self.link.revoked_at = timezone.now()
+                self.link.save(update_fields=("revoked_at",))
+                return {"confirmed": True, "status": "confirmed", "document": {"name": name}}
+
+        transport = RevokingArtifactTransport()
+        transport.link = self.link
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "link_unavailable")
+        self.assertEqual(delivery.file_delivery_outcomes[-1]["state"], "blocked")
+        self.assertNotEqual(delivery.state, "uncertain")
+
+    def test_awaiting_execution_blocks_core_callback_and_recovery_dispatch(self):
+        from superharry.telegram import (
+            handle_telegram_update,
+            recover_telegram_reply_deliveries,
+            telegram_reply_delivery,
+        )
+        import superharry.chat_turns as chat_turns
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="dddddddd-dddd-dddd-dddd-dddddddddddd",
+            fingerprint="synthetic",
+            active=False,
+        )
+        SkillArtifact.objects.create(
+            run=self.run,
+            group=self.group,
+            name="must-not-send.docx",
+            payload=b"DOCX",
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Waiting for skill execution",
+            state="awaiting_execution",
+            delivery_outcome="execution_pending",
+        )
+
+        with patch.object(chat_turns, "execute_coordinated_message") as inference:
+            core = telegram_reply_delivery(submission.pk, transport=transport)
+            recovered = recover_telegram_reply_deliveries(transport=transport)
+            callback = handle_telegram_update({
+                "update_id": 701,
+                "callback_query": {
+                    "id": "awaiting-execution-resend",
+                    "data": f"telegram_reply:{submission.pk}:resend",
+                    "from": {"id": 987654},
+                    "message": {"chat": {"id": 123456, "type": "private"}},
+                },
+            }, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(core["state"], "awaiting_execution")
+        self.assertEqual(recovered["processed"], 0)
+        self.assertEqual(callback["state"], "awaiting_execution")
+        self.assertFalse(core["dispatched"])
+        self.assertFalse(callback["dispatched"])
+        self.assertEqual(transport.messages, [])
+        self.assertEqual(transport.documents, [])
+        inference.assert_not_called()
+
+    def test_direct_reply_recovery_cannot_exceed_retry_bound(self):
+        from superharry.telegram import recover_telegram_reply_deliveries, telegram_reply_delivery
+
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="66666666-6666-6666-6666-666666666666",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 5000,
+            state="uncertain",
+            retry_count=3,
+        )
+        transport = SimulatedTelegramTransport(confirmed=True)
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+        recovered = recover_telegram_reply_deliveries(transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "exhausted")
+        self.assertEqual(recovered["processed"], 0)
+        self.assertEqual(delivery.state, "exhausted")
+        self.assertEqual(delivery.retry_count, 3)
+        self.assertEqual(transport.messages, [])
+
+    def test_split_reply_delivery_rechecks_account_between_chunks(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class SuspendingTransport:
+            def __init__(self):
+                self.messages = []
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.messages.append(text)
+                return {"confirmed": True}
+
+        transport = SuspendingTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="88888888-8888-8888-8888-888888888888",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 5000,
+            state="pending",
+        )
+
+        original_send = transport.send_message
+        def suspend_after_first(chat_id, text, reply_markup=None):
+            result = original_send(chat_id, text, reply_markup)
+            if len(transport.messages) == 1:
+                self.owner.is_active = False
+                self.owner.save(update_fields=("is_active",))
+            return result
+        transport.send_message = suspend_after_first
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "account_suspended")
+        self.assertEqual(len(transport.messages), 1)
+
+    def test_split_reply_delivery_rechecks_link_between_chunks(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class RevokingTransport:
+            def __init__(self):
+                self.messages = []
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.messages.append(text)
+                if len(self.messages) == 1:
+                    self_owner_link_revoked = True
+                    return {"confirmed": True}
+                return {"confirmed": True}
+
+        transport = RevokingTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="77777777-7777-7777-7777-777777777777",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 5000,
+            state="pending",
+        )
+
+        original_send = transport.send_message
+        def revoke_after_first(chat_id, text, reply_markup=None):
+            result = original_send(chat_id, text, reply_markup)
+            if len(transport.messages) == 1:
+                self.link.revoked_at = timezone.now()
+                self.link.save(update_fields=("revoked_at",))
+            return result
+        transport.send_message = revoke_after_first
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "link_unavailable")
+        self.assertEqual(len(transport.messages), 1)
+
+    def test_reply_delivery_splits_persists_answer_and_retries_without_new_submission(self):
+        from superharry.telegram import handle_telegram_update, telegram_reply_delivery
+        import superharry.chat_turns as chat_turns
+
+        transport = SimulatedTelegramTransport(confirmed=False)
+
+        def simulated_inference(submission, *args, **kwargs):
+            submission.reply.content = "A" * 5000
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        update = {
+            "update_id": 34,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Give me a long answer",
+            },
+        }
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update(update, transport=transport)
+            submission = ChatSubmission.objects.get(owner=self.owner)
+            delivery = submission.telegram_reply_delivery
+            delivery.state = "uncertain"
+            delivery.save(update_fields=("state", "updated_at"))
+            failed_transport = SimulatedTelegramTransport(confirmed=False)
+            retry = telegram_reply_delivery(submission.pk, transport=failed_transport)
+
+        self.assertEqual(len(transport.messages), 2)
+        self.assertEqual("".join(message["text"] for message in transport.messages), "A" * 5000)
+        self.assertEqual(retry["state"], "uncertain")
+        self.assertEqual(ChatSubmission.objects.filter(owner=self.owner).count(), 1)
+        replay = handle_telegram_update(update, transport=transport)
+        self.assertFalse(replay["created"])
+
+    def test_persisted_reply_recovery_is_reachable_without_inference(self):
+        from superharry.telegram import recover_telegram_reply_deliveries
+        import superharry.chat_turns as chat_turns
+
+        transport = SimulatedTelegramTransport(confirmed=False)
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=ChatSubmission.objects.create(
+                owner=self.owner,
+                reply=self.reply,
+                key="11111111-1111-1111-1111-111111111111",
+                fingerprint="synthetic",
+                active=False,
+            ),
+            original_answer="Original answer",
+            state="uncertain",
+        )
+        with patch.object(chat_turns, "execute_coordinated_message") as inference:
+            result = recover_telegram_reply_deliveries(transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["processed"], 1)
+        self.assertEqual(delivery.state, "uncertain")
+        self.assertEqual(delivery.retry_count, 1)
+        inference.assert_not_called()
+
+    def test_duplicate_reply_update_does_not_resend_confirmed_chunks(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        class ChunkTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+                self.fail_second = True
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.messages.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+                if len(self.messages) == 2 and self.fail_second:
+                    self.fail_second = False
+                    return {"confirmed": False, "status": "uncertain"}
+                return {"confirmed": True}
+
+        transport = ChunkTransport()
+        self.docx.delete()
+
+        def simulated_inference(submission, *args, **kwargs):
+            submission.reply.content = "A" * 4096 + "B" * 4096
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        update = {
+            "update_id": 38,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Long duplicate answer",
+            },
+        }
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            first = handle_telegram_update(update, transport=transport)
+            sent_after_first = list(transport.messages)
+            replay = handle_telegram_update(update, transport=transport)
+
+        submission = ChatSubmission.objects.get(owner=self.owner)
+        delivery = submission.telegram_reply_delivery
+        self.assertEqual(first["state"], "uncertain")
+        self.assertEqual(replay["state"], "uncertain")
+        self.assertEqual(transport.messages, sent_after_first)
+        self.assertEqual(delivery.text_chunk_outcomes[0]["state"], "confirmed")
+        self.assertEqual(delivery.text_chunk_outcomes[1]["state"], "uncertain")
+
+    def test_duplicate_reply_update_reports_persisted_delivery_outcome(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        update = {
+            "update_id": 37,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Synthetic duplicate reply",
+            },
+        }
+        transport = SimulatedTelegramTransport()
+        def simulated_inference(submission, *args, **kwargs):
+            submission.reply.content = "Synthetic duplicate reply"
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            first = handle_telegram_update(update, transport=transport)
+            submission = ChatSubmission.objects.get(owner=self.owner)
+            delivery = submission.telegram_reply_delivery
+            delivery.state = "uncertain"
+            delivery.save(update_fields=("state", "updated_at"))
+            replay = handle_telegram_update(update, transport=transport)
+
+        self.assertEqual(replay["state"], "uncertain")
+        self.assertFalse(replay["dispatched"])
+
+    def test_approval_completion_resumes_persisted_reply_delivery(self):
+        from superharry.telegram import resume_telegram_reply_delivery_for_run
+        from superharry.models import SkillOutbox
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="22222222-2222-2222-2222-222222222222",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved final answer",
+            state="awaiting_approval",
+        )
+        run = SkillRun.objects.exclude(pk=self.run.pk).first()
+        if run is None:
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=self.reply,
+            )
+        SkillOutbox.objects.update_or_create(
+            job_id=run.job_id,
+            defaults={"requested_by": self.owner, "execution": run, "payload": {}, "state": "pending"},
+        )
+
+        result = resume_telegram_reply_delivery_for_run(run.job_id, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "delivered")
+        self.assertEqual(delivery.state, "delivered")
+
+    def test_file_delivery_outcomes_are_persisted_with_retry_state(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="33333333-3333-3333-3333-333333333333",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+        transport.document_result = {"confirmed": False, "status": "uncertain"}
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "uncertain")
+        self.assertEqual(delivery.state, "uncertain")
+        self.assertEqual(delivery.file_delivery_outcomes[0]["name"], self.docx.name)
+        self.assertEqual(delivery.file_delivery_outcomes[0]["state"], "uncertain")
+
+    def test_reply_delivery_rechecks_suspension_and_link_revocation(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        def suspended_inference(submission, *args, **kwargs):
+            submission.owner.is_active = False
+            submission.owner.save(update_fields=("is_active",))
+            submission.reply.content = "This must not be delivered"
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        transport = SimulatedTelegramTransport()
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=suspended_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update({
+                "update_id": 35,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "Suspend during inference",
+                },
+            }, transport=transport)
+
+        self.assertEqual(result["state"], "blocked")
+        self.assertFalse(transport.messages)
+
+    def test_tool_approval_link_uses_existing_web_action_and_waits(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+        from superharry.models import SkillOutbox, SkillRun
+        from django.urls import reverse
+
+        transport = SimulatedTelegramTransport()
+
+        def approval_inference(submission, *args, **kwargs):
+            submission.reply.content = "An external action needs your approval."
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=submission.reply,
+            )
+            SkillOutbox.objects.create(
+                job_id=run.job_id,
+                requested_by=self.owner,
+                execution=run,
+                payload={"action_request": "Submit synthetic form"},
+                state="awaiting_consent",
+            )
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=approval_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update({
+                "update_id": 36,
+                "message": {
+                    "chat": {"id": 123456, "type": "private"},
+                    "from": {"id": 987654},
+                    "text": "Submit the external action",
+                },
+            }, transport=transport)
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).get(owner=self.owner)
+        approval_url = reverse("skill-run-detail", args=(run.job_id,))
+        self.assertEqual(result["state"], "awaiting_approval")
+        self.assertIn(approval_url, transport.messages[-1]["text"])
+
+    def test_web_only_external_approval_does_not_require_telegram_link(self):
+        from superharry.models import SkillOutbox
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).first()
+        if run is None:
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=self.reply,
+            )
+        outbox = SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=self.owner,
+            execution=run,
+            payload={},
+            state="awaiting_consent",
+        )
+        self.link.revoked_at = timezone.now()
+        self.link.save(update_fields=("revoked_at",))
+        self.client.force_login(self.owner)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("superharry.skill_views.spool", return_value=Path(directory)):
+                response = self.client.post(
+                    reverse("browser-task-decision", args=(run.job_id,)),
+                    {"decision": "approve"},
+                )
+
+        self.assertNotEqual(response.status_code, 409)
+        outbox.refresh_from_db()
+        self.assertNotEqual(outbox.state, "blocked")
+
+    def test_skill_finalization_hooks_telegram_delivery_in_production(self):
+        from superharry.skill_lifecycle import execution_outcome
+        from superharry.models import TelegramReplyDelivery
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).first()
+        if run is None:
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=self.reply,
+            )
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=run.reply,
+            key="55555555-5555-5555-5555-555555555555",
+            fingerprint="synthetic",
+            active=False,
+        )
+        TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Awaiting approved result",
+            state="awaiting_execution",
+        )
+        run.reply.content = "Approved final Telegram answer"
+        run.reply.save(update_fields=("content",))
+        with patch("superharry.skill_lifecycle.run_result", return_value={"status": "complete", "output": "Approved result"}), patch(
+            "superharry.telegram.telegram_reply_delivery",
+            return_value={"dispatched": True, "confirmed": True, "state": "delivered"},
+        ) as deliver:
+            outcome = execution_outcome(run)
+
+        self.assertEqual(outcome["status"], "complete")
+        deliver.assert_called_once_with(submission.pk, transport=None)
+
+    def test_revoked_link_blocks_web_approval_execution(self):
+        from superharry.models import SkillOutbox, TelegramReplyDelivery
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).first()
+        if run is None:
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=self.reply,
+            )
+        outbox = SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=self.owner,
+            execution=run,
+            payload={},
+            state="awaiting_consent",
+        )
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="44444444-4444-4444-4444-444444444444",
+            fingerprint="synthetic",
+            active=False,
+        )
+        TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Telegram answer",
+            state="awaiting_approval",
+        )
+        self.link.revoked_at = timezone.now()
+        self.link.save(update_fields=("revoked_at",))
+        self.client.force_login(self.owner)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("superharry.skill_views.spool", return_value=Path(directory)):
+                response = self.client.post(
+                    reverse("browser-task-decision", args=(run.job_id,)),
+                    {"decision": "approve"},
+                )
+
+        outbox.refresh_from_db()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(outbox.state, "blocked")
 
     def test_unique_pdf_match_requires_public_proceed_callback_before_confirmation(self):
         import superharry.telegram as telegram_module

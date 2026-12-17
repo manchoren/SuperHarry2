@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import json
 import secrets
 import urllib.parse
@@ -16,7 +17,7 @@ from django.utils import timezone
 from django.utils.translation import gettext
 from django.views.decorators.http import require_POST
 from django.views.decorators.csrf import csrf_exempt
-import ipaddress
+from django.urls import reverse
 
 from .models import (
     ChatInput,
@@ -28,6 +29,8 @@ from .models import (
     TelegramFileRetrievalRequest,
     TelegramInboundUpdate,
     TelegramLinkChallenge,
+    TelegramReplyDelivery,
+    SkillOutbox,
 )
 
 
@@ -36,11 +39,12 @@ _telegram_transport = None
 
 
 def active_telegram_link(account):
-    try:
-        link = account.telegram_chat_link
-    except TelegramChatLink.DoesNotExist:
-        return None
-    return link if link.revoked_at is None else None
+    return (
+        TelegramChatLink.objects.filter(
+            account=account,
+            revoked_at__isnull=True,
+        ).first()
+    )
 
 
 def create_telegram_challenge(account):
@@ -285,22 +289,35 @@ def _resolve_transport(transport):
     return configured
 
 
-def _send_message(transport, chat_id, text, reply_markup=None):
+def _send_message(transport, chat_id, text, reply_markup=None, account=None):
     resolved = _resolve_transport(transport)
     if resolved is None:
         return {"confirmed": False, "status": "uncertain"}
     try:
         chunks = [text[index:index + 4096] for index in range(0, max(len(text), 1), 4096)]
         result = {"confirmed": True, "status": "confirmed"}
+        all_confirmed = True
         for chunk in chunks:
+            if account is not None:
+                account.refresh_from_db(fields=("is_active",))
+                if not account.is_active:
+                    return {"confirmed": False, "status": "blocked", "delivery_outcome": "account_suspended"}
+                if active_telegram_link(account) is None:
+                    return {"confirmed": False, "status": "blocked", "delivery_outcome": "link_unavailable"}
             if hasattr(resolved, "send_message"):
                 result = resolved.send_message(chat_id, chunk, reply_markup)
             elif callable(resolved):
                 result = resolved(chat_id=chat_id, text=chunk, reply_markup=reply_markup)
             else:
                 return {"confirmed": False, "status": "uncertain"}
-            if isinstance(result, dict) and not result.get("confirmed"):
-                break
+            if not isinstance(result, dict) or not (
+                result.get("confirmed") is True
+                or result.get("ok") is True
+                or result.get("success") is True
+            ):
+                all_confirmed = False
+        if not all_confirmed:
+            return {"confirmed": False, "status": "uncertain"}
         return result
     except Exception:
         return {"confirmed": False, "status": "uncertain"}
@@ -435,6 +452,13 @@ def telegram_delivery(request_id, transport=None):
     if not retrieval.selected_kind or retrieval.selected_id is None:
         return {"dispatched": False, "state": retrieval.state or "awaiting_selection"}
 
+    retrieval.account.refresh_from_db(fields=("is_active",))
+    if not retrieval.account.is_active:
+        retrieval.state = "blocked"
+        retrieval.delivery_outcome = "account_suspended"
+        retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+        return {"dispatched": False, "state": "blocked"}
+
     link = (
         TelegramChatLink.objects.select_for_update()
         .filter(account=retrieval.account, revoked_at__isnull=True)
@@ -476,6 +500,13 @@ def telegram_delivery(request_id, transport=None):
             retrieval.delivery_outcome = "cancelled"
             retrieval.save(update_fields=["cancelled_at", "state", "delivery_outcome", "updated_at"])
         return {"dispatched": False, "state": retrieval.state}
+
+    retrieval.account.refresh_from_db(fields=("is_active",))
+    if not retrieval.account.is_active:
+        retrieval.state = "blocked"
+        retrieval.delivery_outcome = "account_suspended"
+        retrieval.save(update_fields=["state", "delivery_outcome", "updated_at"])
+        return {"dispatched": False, "state": "blocked"}
 
     link = (
         TelegramChatLink.objects.select_for_update()
@@ -670,6 +701,337 @@ def _is_retrieval_intent(text):
     return has_file_type and has_action
 
 
+TELEGRAM_REPLY_RETRY_BOUND = 3
+TELEGRAM_REPLY_BLOCKED_STATES = frozenset({
+    "awaiting_approval",
+    "awaiting_execution",
+    "denied",
+    "blocked",
+    "exhausted",
+})
+
+
+def telegram_reply_delivery_may_dispatch(delivery):
+    return (
+        delivery is not None
+        and delivery.state not in TELEGRAM_REPLY_BLOCKED_STATES
+        and delivery.state != "delivered"
+        and delivery.retry_count < TELEGRAM_REPLY_RETRY_BOUND
+    )
+
+
+def telegram_reply_delivery(submission_id, transport=None):
+    submission = (
+        ChatSubmission.objects.select_related("reply", "reply__conversation", "owner")
+        .filter(pk=submission_id)
+        .first()
+    )
+    if submission is None:
+        return {"dispatched": False, "state": "blocked"}
+
+    delivery = TelegramReplyDelivery.objects.filter(chat_submission=submission).first()
+    if delivery is None:
+        delivery = TelegramReplyDelivery.objects.create(
+            account=submission.owner,
+            chat_submission=submission,
+            original_answer=submission.reply.content if submission.reply else "",
+        )
+    if delivery.state == "delivered":
+        return {"dispatched": False, "state": "delivered"}
+    if delivery.state in TELEGRAM_REPLY_BLOCKED_STATES:
+        return {"dispatched": False, "state": delivery.state}
+    if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND:
+        delivery.state = "exhausted"
+        delivery.delivery_outcome = "exhausted"
+        delivery.last_attempt_at = timezone.now()
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "exhausted"}
+    if not submission.owner.is_active:
+        delivery.state = "blocked"
+        delivery.delivery_outcome = "account_suspended"
+        delivery.last_attempt_at = timezone.now()
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "blocked"}
+
+    link = active_telegram_link(submission.owner)
+    if link is None:
+        delivery.state = "blocked"
+        delivery.delivery_outcome = "link_unavailable"
+        delivery.last_attempt_at = timezone.now()
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "blocked"}
+
+    answer = delivery.original_answer
+    delivery.last_attempt_at = timezone.now()
+    chunks = [answer[index:index + 4096] for index in range(0, max(len(answer), 1), 4096)]
+    chunk_outcomes = list(delivery.text_chunk_outcomes or [])
+    chunk_outcomes_by_index = {
+        item.get("index"): item
+        for item in chunk_outcomes
+        if isinstance(item, dict) and isinstance(item.get("index"), int)
+    }
+    all_chunks_confirmed = True
+    blocked_outcome = ""
+    resolved = _resolve_transport(transport)
+    for index, chunk in enumerate(chunks):
+        existing = chunk_outcomes_by_index.get(index)
+        if existing is not None and existing.get("state") == "confirmed":
+            continue
+        submission.owner.refresh_from_db(fields=("is_active",))
+        if not submission.owner.is_active:
+            outcome = {"index": index, "state": "blocked", "retry_count": delivery.retry_count + 1}
+            chunk_outcomes_by_index[index] = outcome
+            delivery.text_chunk_outcomes = [
+                chunk_outcomes_by_index[i]
+                for i in sorted(chunk_outcomes_by_index)
+            ]
+            blocked_outcome = "account_suspended"
+            all_chunks_confirmed = False
+            break
+        active_link = active_telegram_link(submission.owner)
+        if active_link is None:
+            outcome = {"index": index, "state": "blocked", "retry_count": delivery.retry_count + 1}
+            chunk_outcomes_by_index[index] = outcome
+            delivery.text_chunk_outcomes = [
+                chunk_outcomes_by_index[i]
+                for i in sorted(chunk_outcomes_by_index)
+            ]
+            blocked_outcome = "link_unavailable"
+            all_chunks_confirmed = False
+            break
+        if hasattr(resolved, "send_message"):
+            result = resolved.send_message(active_link.private_chat_id, chunk, None)
+        elif callable(resolved):
+            result = resolved(chat_id=active_link.private_chat_id, text=chunk, reply_markup=None)
+        else:
+            result = {"confirmed": False, "status": "uncertain"}
+        confirmed = (
+            isinstance(result, dict)
+            and (
+                result.get("confirmed") is True
+                or result.get("ok") is True
+                or result.get("success") is True
+            )
+        )
+        outcome = {
+            "index": index,
+            "state": "confirmed" if confirmed else "uncertain",
+            "retry_count": delivery.retry_count + 1,
+        }
+        chunk_outcomes_by_index[index] = outcome
+        delivery.text_chunk_outcomes = [
+            chunk_outcomes_by_index[i]
+            for i in sorted(chunk_outcomes_by_index)
+        ]
+        delivery.save(update_fields=("text_chunk_outcomes", "last_attempt_at", "updated_at"))
+        if not confirmed:
+            all_chunks_confirmed = False
+
+    if blocked_outcome:
+        delivery.state = "blocked"
+        delivery.delivery_outcome = blocked_outcome
+        delivery.save(update_fields=("state", "delivery_outcome", "text_chunk_outcomes", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "blocked"}
+
+    file_outcomes = list(delivery.file_delivery_outcomes or [])
+    file_outcomes_by_id = {
+        item.get("artifact_id"): item
+        for item in file_outcomes
+        if isinstance(item, dict) and isinstance(item.get("artifact_id"), int)
+    }
+    if not file_outcomes_by_id:
+        file_outcomes_by_id = {
+            item.get("name"): item
+            for item in file_outcomes
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
+    all_files_confirmed = True
+    artifacts = SkillArtifact.objects.filter(
+        run__owner=submission.owner,
+        run__reply=submission.reply,
+    ).exclude(payload=b"")
+    for artifact in artifacts:
+        existing = file_outcomes_by_id.get(artifact.pk) or file_outcomes_by_id.get(artifact.name)
+        if existing is not None and existing.get("state") == "confirmed":
+            continue
+        submission.owner.refresh_from_db(fields=("is_active",))
+        active_link = active_telegram_link(submission.owner)
+        if not submission.owner.is_active or active_link is None:
+            outcome = {
+                "name": artifact.name,
+                "artifact_id": artifact.pk,
+                "state": "blocked",
+                "retry_count": delivery.retry_count + 1,
+            }
+            file_outcomes_by_id[artifact.pk] = outcome
+            all_files_confirmed = False
+            continue
+        file_result = _send_document(
+            transport,
+            active_link.private_chat_id,
+            artifact.name,
+            bytes(artifact.payload or b""),
+        )
+        submission.owner.refresh_from_db(fields=("is_active",))
+        active_link_after = active_telegram_link(submission.owner)
+        if not submission.owner.is_active or active_link_after is None:
+            outcome = {
+                "name": artifact.name,
+                "artifact_id": artifact.pk,
+                "state": "blocked",
+                "retry_count": delivery.retry_count + 1,
+            }
+            file_outcomes_by_id[artifact.pk] = outcome
+            delivery.file_delivery_outcomes = [
+                file_outcomes_by_id[key]
+                for key in sorted(file_outcomes_by_id, key=lambda value: str(value))
+            ]
+            delivery.state = "blocked"
+            delivery.delivery_outcome = (
+                "account_suspended"
+                if not submission.owner.is_active
+                else "link_unavailable"
+            )
+            delivery.save(update_fields=("state", "delivery_outcome", "file_delivery_outcomes", "last_attempt_at", "updated_at"))
+            return {"dispatched": False, "state": "blocked"}
+        confirmed = _confirmed(file_result)
+        outcome = {
+            "name": artifact.name,
+            "artifact_id": artifact.pk,
+            "state": "confirmed" if confirmed else "uncertain",
+            "retry_count": delivery.retry_count + 1,
+        }
+        file_outcomes_by_id[artifact.pk] = outcome
+        if not confirmed:
+            all_files_confirmed = False
+    delivery.file_delivery_outcomes = [
+        file_outcomes_by_id[key]
+        for key in sorted(file_outcomes_by_id, key=lambda value: str(value))
+    ]
+    delivery.save(update_fields=("file_delivery_outcomes", "last_attempt_at", "updated_at"))
+
+    if all_chunks_confirmed and all_files_confirmed:
+        delivery.delivered_at = timezone.now()
+        delivery.state = "delivered"
+        delivery.delivery_outcome = "confirmed"
+        delivery.save(update_fields=("delivered_at", "state", "delivery_outcome", "last_attempt_at", "file_delivery_outcomes", "updated_at"))
+        return {"dispatched": True, "confirmed": True, "state": "delivered"}
+
+    delivery.retry_count += 1
+    delivery.state = "uncertain"
+    delivery.delivery_outcome = "uncertain"
+    delivery.save(update_fields=("retry_count", "state", "delivery_outcome", "last_attempt_at", "file_delivery_outcomes", "updated_at"))
+    return {"dispatched": True, "confirmed": False, "state": "uncertain"}
+
+
+TELEGRAM_REPLY_RECOVERY_LIMIT = 25
+
+
+def recover_telegram_reply_deliveries(limit=None, transport=None):
+    try:
+        limit = TELEGRAM_REPLY_RECOVERY_LIMIT if limit is None else int(limit)
+    except (TypeError, ValueError):
+        limit = TELEGRAM_REPLY_RECOVERY_LIMIT
+    limit = max(0, min(limit, TELEGRAM_REPLY_RECOVERY_LIMIT))
+    ids = list(
+        TelegramReplyDelivery.objects.filter(
+            state__in={"pending", "uncertain"},
+            retry_count__lt=TELEGRAM_REPLY_RETRY_BOUND,
+        ).order_by("created_at", "pk").values_list("chat_submission_id", flat=True)[:limit]
+    )
+    results = []
+    for submission_id in ids:
+        results.append(telegram_reply_delivery(submission_id, transport=transport))
+    return {"processed": len(results), "results": results}
+
+
+def resume_telegram_reply_delivery_for_run(job_id, transport=None):
+    run = SkillRun.objects.select_related("reply").filter(job_id=job_id).first()
+    if run is None or run.reply_id is None:
+        return {"dispatched": False, "state": "blocked"}
+    delivery = (
+        TelegramReplyDelivery.objects.select_related("chat_submission", "account")
+        .filter(chat_submission__reply=run.reply)
+        .first()
+    )
+    if delivery is None:
+        return {"dispatched": False, "state": "not_found"}
+    if delivery.state == "delivered":
+        return {"dispatched": False, "state": "delivered"}
+    if delivery.state == "denied":
+        return {"dispatched": False, "state": "denied"}
+    if delivery.state == "blocked":
+        return {"dispatched": False, "state": "blocked"}
+
+    pending = SkillOutbox.objects.filter(
+        job_id=job_id,
+        execution=run,
+        state="awaiting_consent",
+    ).exists()
+    if pending:
+        delivery.state = "awaiting_approval"
+        delivery.delivery_outcome = "approval_required"
+        delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+        return {"dispatched": False, "state": "awaiting_approval"}
+
+    if not run.reply.complete:
+        delivery.state = "awaiting_execution"
+        delivery.delivery_outcome = "execution_pending"
+        delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+        return {"dispatched": False, "state": "awaiting_execution"}
+
+    if delivery.state in {"awaiting_approval", "awaiting_execution"}:
+        delivery.state = "pending"
+        delivery.delivery_outcome = "approved_execution_complete"
+        delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+    return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
+
+
+def deny_telegram_reply_delivery_for_run(job_id):
+    run = SkillRun.objects.filter(job_id=job_id).first()
+    if run is None or run.reply_id is None:
+        return {"dispatched": False, "state": "not_found"}
+    delivery = TelegramReplyDelivery.objects.filter(chat_submission__reply=run.reply).first()
+    if delivery is None:
+        return {"dispatched": False, "state": "not_found"}
+    delivery.state = "denied"
+    delivery.delivery_outcome = "approval_denied"
+    delivery.last_attempt_at = timezone.now()
+    delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+    return {"dispatched": False, "state": "denied"}
+
+
+def finalize_telegram_reply_delivery_for_run(job_id, outcome, transport=None):
+    run = SkillRun.objects.select_related("reply", "owner").filter(job_id=job_id).first()
+    if run is None or run.reply_id is None:
+        return {"dispatched": False, "state": "not_found"}
+    delivery = (
+        TelegramReplyDelivery.objects.select_related("chat_submission", "account")
+        .filter(chat_submission__reply_id=run.reply_id)
+        .first()
+    )
+    if delivery is None:
+        return {"dispatched": False, "state": "not_found"}
+    if delivery.state in {"delivered", "denied", "blocked"}:
+        return {"dispatched": False, "state": delivery.state}
+    if not isinstance(outcome, dict) or outcome.get("status") != "complete":
+        delivery.state = "uncertain"
+        delivery.delivery_outcome = "skill_not_complete"
+        delivery.last_attempt_at = timezone.now()
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "uncertain"}
+
+    run.reply.refresh_from_db(fields=("content",))
+    final_answer = (run.reply.content or "").strip()
+    if final_answer:
+        delivery.original_answer = final_answer
+    if delivery.state in {"awaiting_approval", "awaiting_execution"}:
+        delivery.state = "pending"
+        delivery.delivery_outcome = "approved_execution_complete"
+    delivery.save(update_fields=("original_answer", "state", "delivery_outcome", "updated_at"))
+    return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
+
+
 def _submit_regular_chat(account, link, text, update_id, transport):
     from .chat import send
     from .models import ChatSubmission, Conversation
@@ -735,6 +1097,16 @@ def _submit_regular_chat(account, link, text, update_id, transport):
         link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
 
     submission.reply.refresh_from_db()
+    account.refresh_from_db(fields=("is_active",))
+    active_link = active_telegram_link(account)
+    if not account.is_active or active_link is None:
+        return {
+            "created": False,
+            "state": "blocked",
+            "submission_id": str(submission.key),
+            "dispatched": False,
+        }
+
     reply_text = (submission.reply.content or "").strip()
     if not reply_text:
         reply_text = gettext("The chat response is still being processed.")
@@ -745,13 +1117,57 @@ def _submit_regular_chat(account, link, text, update_id, transport):
     if origin_changed:
         origin_title = original_conversation_title or target.title or gettext("Telegram conversation")
         reply_text = gettext("Conversation: %(title)s") % {"title": origin_title} + "\n\n" + reply_text
-    _send_message(transport, link.private_chat_id, reply_text)
+
+    pending_approval = (
+        SkillOutbox.objects.select_related("execution")
+        .filter(
+            execution__owner=account,
+            execution__reply=submission.reply,
+            state="awaiting_consent",
+        )
+        .first()
+    )
+    if pending_approval is not None:
+        delivery, _ = TelegramReplyDelivery.objects.get_or_create(
+            account=account,
+            chat_submission=submission,
+            defaults={"original_answer": reply_text, "state": "awaiting_approval"},
+        )
+        if delivery.state != "awaiting_approval":
+            delivery.original_answer = reply_text
+            delivery.state = "awaiting_approval"
+            delivery.save(update_fields=("original_answer", "state", "updated_at"))
+        approval_url = reverse("skill-run-detail", args=(pending_approval.job_id,))
+        _send_message(
+            transport,
+            active_link.private_chat_id,
+            f"Tool approval required. Review and approve or deny the existing web action: {approval_url}",
+        )
+        return {
+            "created": True,
+            "state": "awaiting_approval",
+            "submission_id": str(submission.key),
+            "conversation_id": target.pk,
+            "dispatched": False,
+            "approval_url": approval_url,
+        }
+
+    delivery, _ = TelegramReplyDelivery.objects.get_or_create(
+        account=account,
+        chat_submission=submission,
+        defaults={"original_answer": reply_text, "state": "pending"},
+    )
+    if not delivery.original_answer:
+        delivery.original_answer = reply_text
+        delivery.save(update_fields=("original_answer", "updated_at"))
+    reply_result = telegram_reply_delivery(submission.pk, transport=transport)
+
     return {
         "created": True,
-        "state": "delivered" if submission.reply.complete else "pending",
+        "state": reply_result["state"],
         "submission_id": str(submission.key),
         "conversation_id": target.pk,
-        "dispatched": True,
+        "dispatched": reply_result["dispatched"],
     }
 
 
@@ -793,6 +1209,17 @@ def handle_telegram_update(update, transport=None):
                     "dispatched": False,
                 }
             if inbound.chat_submission_id is not None:
+                delivery = TelegramReplyDelivery.objects.filter(
+                    chat_submission=inbound.chat_submission
+                ).first()
+                if delivery is not None:
+                    return {
+                        "created": False,
+                        "state": delivery.state,
+                        "submission_id": str(inbound.chat_submission.key),
+                        "conversation_id": inbound.chat_submission.reply.conversation_id,
+                        "dispatched": False,
+                    }
                 return {
                     "created": False,
                     "state": "delivered" if inbound.chat_submission.reply.complete else "pending",
@@ -812,6 +1239,48 @@ def handle_telegram_update(update, transport=None):
             inbound.save(update_fields=["update_type"])
             if link is not None:
                 if callback:
+                    callback_data = callback.get("data")
+                    if isinstance(callback_data, str) and callback_data.startswith("telegram_reply:"):
+                        callback_parts = callback_data.split(":")
+                        if len(callback_parts) >= 3:
+                            try:
+                                submission_id = int(callback_parts[1])
+                            except (TypeError, ValueError):
+                                submission_id = None
+                            action = callback_parts[2]
+                            if submission_id is not None and action == "resend":
+                                submission = ChatSubmission.objects.filter(
+                                    pk=submission_id,
+                                    owner=link.account,
+                                ).first()
+                                if submission is not None:
+                                    inbound.chat_submission = submission
+                                    inbound.save(update_fields=("chat_submission",))
+                                    delivery = TelegramReplyDelivery.objects.filter(
+                                        chat_submission=submission
+                                    ).first()
+                                    if delivery is not None and not telegram_reply_delivery_may_dispatch(delivery):
+                                        state = (
+                                            "exhausted"
+                                            if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND
+                                            else delivery.state
+                                        )
+                                        return {
+                                            "created": False,
+                                            "state": state,
+                                            "submission_id": str(submission.key),
+                                            "dispatched": False,
+                                        }
+                                    if telegram_reply_delivery_may_dispatch(delivery):
+                                        result = telegram_reply_delivery(submission.pk, transport=transport)
+                                    else:
+                                        result = {"dispatched": False, "state": "exhausted"}
+                                    return {
+                                        "created": False,
+                                        "state": result["state"],
+                                        "submission_id": str(submission.key),
+                                        "dispatched": result["dispatched"],
+                                    }
                     parts = _callback_parts(callback.get("data"))
                     if parts:
                         try:
@@ -843,8 +1312,55 @@ def handle_telegram_update(update, transport=None):
             return {"created": False, "state": "blocked", "dispatched": False}
 
         account = link.account
+        account.refresh_from_db(fields=("is_active",))
+        if not account.is_active:
+            inbound.update_type = "blocked"
+            inbound.save(update_fields=("update_type",))
+            return {"created": False, "state": "blocked", "dispatched": False}
 
         if callback:
+            callback_data = callback.get("data")
+            if isinstance(callback_data, str) and callback_data.startswith("telegram_reply:"):
+                callback_parts = callback_data.split(":")
+                if len(callback_parts) >= 3:
+                    try:
+                        submission_id = int(callback_parts[1])
+                    except (TypeError, ValueError):
+                        submission_id = None
+                    action = callback_parts[2]
+                    if submission_id is not None and action == "resend":
+                        submission = ChatSubmission.objects.filter(
+                            pk=submission_id,
+                            owner=account,
+                        ).first()
+                        if submission is not None:
+                            inbound.chat_submission = submission
+                            inbound.save(update_fields=("chat_submission",))
+                            delivery = TelegramReplyDelivery.objects.filter(
+                                chat_submission=submission
+                            ).first()
+                            if delivery is not None and not telegram_reply_delivery_may_dispatch(delivery):
+                                state = (
+                                    "exhausted"
+                                    if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND
+                                    else delivery.state
+                                )
+                                return {
+                                    "created": False,
+                                    "state": state,
+                                    "submission_id": str(submission.key),
+                                    "dispatched": False,
+                                }
+                            if telegram_reply_delivery_may_dispatch(delivery):
+                                result = telegram_reply_delivery(submission.pk, transport=transport)
+                            else:
+                                result = {"dispatched": False, "state": "exhausted"}
+                            return {
+                                "created": False,
+                                "state": result["state"],
+                                "submission_id": str(submission.key),
+                                "dispatched": result["dispatched"],
+                            }
             parts = _callback_parts(callback.get("data"))
             if not parts:
                 return {"created": False, "state": "blocked", "dispatched": False}

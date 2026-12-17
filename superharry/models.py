@@ -112,6 +112,28 @@ class TelegramInboundUpdate(models.Model):
     payload = models.JSONField(default=dict)
     processed_at = models.DateTimeField(default=timezone.now)
 
+class TelegramReplyDelivery(models.Model):
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="telegram_reply_deliveries",
+    )
+    chat_submission = models.OneToOneField(
+        "ChatSubmission",
+        on_delete=models.CASCADE,
+        related_name="telegram_reply_delivery",
+    )
+    original_answer = models.TextField()
+    state = models.CharField(max_length=32, default="pending")
+    delivery_outcome = models.CharField(max_length=32, blank=True, default="")
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    text_chunk_outcomes = models.JSONField(default=list, blank=True)
+    file_delivery_outcomes = models.JSONField(default=list, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
 
 
 class ModelVisibility(models.Model):
