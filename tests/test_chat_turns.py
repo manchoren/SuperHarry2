@@ -108,6 +108,9 @@ class CoordinatedTurnTests(TestCase):
                 "  upstream:\n"
                 "    handler: upstream\n"
                 "    guidance: references/UPSTREAM-SKILL.md\n"
+                "  notice:\n"
+                "    handler: notice\n"
+                "    guidance: references/NOTICES.md\n"
                 "---\n"
                 "Shared probe constraints.\n",
                 encoding="utf-8",
@@ -121,14 +124,32 @@ class CoordinatedTurnTests(TestCase):
                 "Unrelated upstream guide.",
                 encoding="utf-8",
             )
+            (skill_root / "references" / "NOTICES.md").write_text(
+                "MIT License notice.",
+                encoding="utf-8",
+            )
 
             with mock.patch("superharry.text_skills.SKILLS_DIRECTORY", root):
                 guidance = load_skill_operation_guidance("probe", "read")
                 self.assertEqual(guidance["guidance"], "Read exactly one owned probe file.")
-                for operation in ("merge", "missing", "unsafe", "upstream"):
+                for operation in ("merge", "missing", "unsafe", "upstream", "notice"):
                     with self.subTest(operation=operation):
                         with self.assertRaises(ValueError):
                             load_skill_operation_guidance("probe", operation)
+
+    def test_migrated_docx_and_xlsx_operations_have_bounded_guidance(self):
+        from superharry.text_skills import load_skill_operation_guidance
+
+        for name in ("docx", "xlsx"):
+            for operation in ("read", "create"):
+                with self.subTest(name=name, operation=operation):
+                    guidance = load_skill_operation_guidance(name, operation)
+                    self.assertEqual(guidance["skill"], name)
+                    self.assertEqual(guidance["operation"], operation)
+                    self.assertLessEqual(len(guidance["instructions"]), 4000)
+                    self.assertLessEqual(len(guidance["guidance"]), 16 * 1024)
+                    self.assertNotIn("UPSTREAM-SKILL.md", guidance["instructions"] + guidance["guidance"])
+                    self.assertNotIn("LICENSE.txt", guidance["instructions"] + guidance["guidance"])
 
     def test_local_guidance_requires_prepared_current_declaration_and_reference(self):
         from superharry.skill_lifecycle import definition_fingerprint
@@ -187,6 +208,42 @@ class CoordinatedTurnTests(TestCase):
                     owner=self.submission.owner,
                 )
 
+    def test_local_guidance_is_owner_scoped(self):
+        from superharry.skill_lifecycle import definition_fingerprint
+        from superharry.models import SkillPreparation
+        from superharry.text_skills import load_skill_operation_guidance
+
+        owner = get_user_model().objects.create_user(username="local-owner")
+        other = get_user_model().objects.create_user(username="other-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="owner-only",
+            purpose="Owner only",
+            instructions="Shared owner instructions.",
+            files={
+                "main.py": "print(input())",
+                "references/READ.md": "Owner-only read guidance.",
+            },
+            dependencies=[],
+            operations=[
+                {"name": "read", "handler": "read", "guidance": "references/READ.md"},
+            ],
+            references={"read": "references/READ.md"},
+        )
+        SkillPreparation.objects.create(
+            skill=skill,
+            fingerprint=definition_fingerprint(skill),
+            payload={"operation": "prepare"},
+        )
+
+        with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Prepared"):
+            guidance = load_skill_operation_guidance("owner-only", "read", owner=owner)
+        self.assertEqual(guidance["guidance"], "Owner-only read guidance.")
+
+        with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Prepared"):
+            with self.assertRaises(ValueError):
+                load_skill_operation_guidance("owner-only", "read", owner=other)
+
     def test_pdf_alias_and_operation_contract_rejects_invalid_calls(self):
         from superharry.chat_turns import (
             normalize_document_skill_invocation,
@@ -221,6 +278,20 @@ class CoordinatedTurnTests(TestCase):
         with self.assertRaises(SkillInvocationRejection) as invalid:
             validate_action_document_skill("pdf", '{"operation":"create","filename":"report.txt","text":"ok"}')
         self.assertEqual(invalid.exception.payload["error_code"], "invalid_parameters")
+
+        with self.assertRaises(SkillInvocationRejection) as docx_invalid:
+            validate_action_document_skill(
+                "docx",
+                '{"operation":"create","filename":"report.txt","text":"ok"}',
+            )
+        self.assertEqual(docx_invalid.exception.payload["field"], "filename")
+
+        with self.assertRaises(SkillInvocationRejection) as xlsx_invalid:
+            validate_action_document_skill(
+                "xlsx",
+                '{"operation":"create","filename":"table.xlsx","sheets":[]}',
+            )
+        self.assertEqual(xlsx_invalid.exception.payload["field"], "sheets")
 
     def test_turn_streams_events_in_order_and_persists_completion(self):
         calls = []

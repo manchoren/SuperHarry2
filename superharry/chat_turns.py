@@ -367,6 +367,128 @@ def validate_action_document_skill(name, input_text, selected_files=None):
                 "message": "The selected file is not a PDF.",
                 "guidance": "Select one owned file with a .pdf name.",
             })
+    if name == "docx" and operation == "read":
+        if selected_files is not None and len(selected_files) != 1:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "no_eligible_file",
+                "retryable": True,
+                "field": "input_ids",
+                "message": "Select exactly one owned DOCX file.",
+                "guidance": "Choose one DOCX input or artifact and retry.",
+            })
+        if selected_files is not None and not selected_files[0].name.lower().endswith(".docx"):
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "input_ids",
+                "message": "The selected file is not a DOCX.",
+                "guidance": "Select one owned file with a .docx name.",
+            })
+    if name == "docx" and operation == "create":
+        filename = request.get("filename", "document.docx")
+        text = request.get("text")
+        title = request.get("title", "")
+        if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".docx"):
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "filename",
+                "message": "filename must be a simple .docx filename at most 120 characters.",
+                "guidance": "Choose a simple DOCX filename and retry.",
+            })
+        if not isinstance(text, str) or len(text) > 20000:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "text",
+                "message": "text must be a string of at most 20,000 characters.",
+                "guidance": "Provide shorter DOCX text and retry.",
+            })
+        if not isinstance(title, str) or len(title) > 200:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "title",
+                "message": "title must be a string of at most 200 characters.",
+                "guidance": "Provide a shorter DOCX title and retry.",
+            })
+    if name == "xlsx" and operation == "read":
+        if selected_files is not None and len(selected_files) != 1:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "no_eligible_file",
+                "retryable": True,
+                "field": "input_ids",
+                "message": "Select exactly one owned XLSX file.",
+                "guidance": "Choose one XLSX input or artifact and retry.",
+            })
+        if selected_files is not None and not selected_files[0].name.lower().endswith(".xlsx"):
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "input_ids",
+                "message": "The selected file is not an XLSX.",
+                "guidance": "Select one owned file with a .xlsx name.",
+            })
+    if name == "xlsx" and operation == "create":
+        filename = request.get("filename", "workbook.xlsx")
+        sheets = request.get("sheets")
+        if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".xlsx"):
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "filename",
+                "message": "filename must be a simple .xlsx filename at most 120 characters.",
+                "guidance": "Choose a simple XLSX filename and retry.",
+            })
+        if not isinstance(sheets, list) or not 1 <= len(sheets) <= 5:
+            raise SkillInvocationRejection({
+                "status": "rejected",
+                "error_code": "invalid_parameters",
+                "retryable": True,
+                "field": "sheets",
+                "message": "Provide between one and five sheets.",
+                "guidance": "Provide a bounded list of workbook sheets.",
+            })
+        names = set()
+        for sheet in sheets:
+            if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str) or not isinstance(sheet.get("rows"), list) or len(sheet["rows"]) > 1000:
+                raise SkillInvocationRejection({
+                    "status": "rejected",
+                    "error_code": "invalid_parameters",
+                    "retryable": True,
+                    "field": "sheets",
+                    "message": "Provide sheet names and at most 1,000 rows.",
+                    "guidance": "Use valid sheet names and bounded rows.",
+                })
+            sheet_name = sheet["name"]
+            if not 1 <= len(sheet_name) <= 31 or any(char in sheet_name for char in r'\/*?:[]') or sheet_name.casefold() in names:
+                raise SkillInvocationRejection({
+                    "status": "rejected",
+                    "error_code": "invalid_parameters",
+                    "retryable": True,
+                    "field": "sheets",
+                    "message": "Sheet names must be unique, valid and at most 31 characters.",
+                    "guidance": "Use unique valid XLSX sheet names.",
+                })
+            names.add(sheet_name.casefold())
+            for row in sheet["rows"]:
+                if not isinstance(row, list) or len(row) > 30 or any(not isinstance(value, (str, int, float, bool, type(None))) for value in row):
+                    raise SkillInvocationRejection({
+                        "status": "rejected",
+                        "error_code": "invalid_parameters",
+                        "retryable": True,
+                        "field": "sheets",
+                        "message": "Rows may contain up to 30 scalar values.",
+                        "guidance": "Use bounded rows of scalar XLSX values.",
+                    })
     elif operation == "create" and selected_files:
         raise SkillInvocationRejection({
             "status": "rejected",

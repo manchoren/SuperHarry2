@@ -192,7 +192,7 @@ def operation_catalog_metadata(declarations):
     }
 
 
-def available_chat_skills(*, routing=False, owner=None):
+def available_chat_skills(owner=None, *, routing=False):
     from .models import VmSkill
     from .skill_lifecycle import preparation_status
     from .skill_views import SKILLS_DIRECTORY
@@ -249,11 +249,9 @@ def available_chat_skills(*, routing=False, owner=None):
                 declarations = normalize_operation_declarations(candidate.operations)
             except ValueError:
                 continue
-            operations = list(declarations)
-            operation_descriptions = {
-                operation: declaration.get("description") or operation
-                for operation, declaration in declarations.items()
-            }
+            operations, operation_descriptions = operation_catalog_metadata(
+                declarations,
+            )
             available.append({
                 "name": candidate.name,
                 "purpose": candidate.purpose,
@@ -312,8 +310,8 @@ def skill_mentions_in_text(text):
     return names
 
 
-def describe_skill_mentions(names):
-    available = {item["name"].casefold(): item for item in available_chat_skills()}
+def describe_skill_mentions(names, owner=None):
+    available = {item["name"].casefold(): item for item in available_chat_skills(owner)}
     descriptions = []
     for name in names:
         skill = available.get(name.casefold())
@@ -1005,7 +1003,7 @@ def page(request, conversation_id=None):
                 ]
             except OSError:
                 working_files = []
-    available_skills = available_chat_skills()
+    available_skills = available_chat_skills(request.user)
     try:
         route_catalog = available_route_catalog()
     except GatewayFailure:
@@ -1646,13 +1644,13 @@ def send(request, conversation_id=None):
     from .text_skills import DOCUMENT_FAMILY_ALIASES
     if selected_name.casefold() in DOCUMENT_FAMILY_ALIASES:
         selected_name = DOCUMENT_FAMILY_ALIASES[selected_name.casefold()][0]
-    selected_skill = next((item for item in available_chat_skills() if item["name"] == selected_name), None) if selected_name else None
+    selected_skill = next((item for item in available_chat_skills(request.user) if item["name"] == selected_name), None) if selected_name else None
     if selected_name and not selected_skill:
         return _record_early_rejection(request, "skill_unavailable", "The selected skill is unavailable.")
     mention_names = skill_mentions_in_text(text)
     if selected_name and selected_name.casefold() not in {name.casefold() for name in mention_names}:
         mention_names.append(selected_name)
-    skill_mentions = describe_skill_mentions(mention_names) if mention_names else None
+    skill_mentions = describe_skill_mentions(mention_names, request.user) if mention_names else None
     attachments = request.FILES.getlist("attachment")
     if len(attachments) > settings.CHAT_ATTACHMENT_MAX_COUNT:
         return _record_early_rejection(request, "malformed_request", "Too many attachments.")
@@ -1737,9 +1735,9 @@ def retry(request, conversation_id, reply_id):
         mention_names = skill_mentions_in_text(attempt.prompt.content)
     if selected_name and selected_name.casefold() not in {name.casefold() for name in mention_names}:
         mention_names.append(selected_name)
-    skills = available_chat_skills()
+    skills = available_chat_skills(attempt.owner)
     selected_skill = next((item for item in skills if item["name"] == selected_name), None) if selected_name else None
-    skill_mentions = describe_skill_mentions(mention_names) if mention_names else None
+    skill_mentions = describe_skill_mentions(mention_names, attempt.owner) if mention_names else None
     def create_reply():
         if attempt.complete or attempt.in_progress or attempt.prompt.replies.filter(pk__gt=attempt.pk).exists():
             raise AdmissionDenied("Reload the conversation for the latest reply.", 409)

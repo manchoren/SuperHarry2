@@ -141,24 +141,41 @@ def _safe_guidance_reference(reference):
     parts = reference.replace("\\", "/").split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise ValueError("The declared guidance reference is unsafe.")
-    basename = parts[-1].casefold()
-    if basename in {"license", "license.txt", "license.md", "licence", "licence.txt", "licence.md"}:
-        raise ValueError("License guidance is not available for operation lookup.")
-    if "upstream" in basename:
-        raise ValueError("Upstream guidance is not available for operation lookup.")
+    if any(
+        "license" in part.casefold()
+        or "licence" in part.casefold()
+        or "upstream" in part.casefold()
+        or "notice" in part.casefold()
+        or "copyright" in part.casefold()
+        for part in parts
+    ):
+        raise ValueError("Excluded guidance resource.")
     return parts
+
+
+def _has_excluded_resource(text):
+    lowered = text.casefold()
+    return (
+        any(marker in lowered for marker in (
+            "upstream-skill.md",
+            "upstream original",
+            "license.txt",
+            "license.md",
+            "mit license",
+            "apache license",
+            "gnu general public license",
+            "licensed under",
+            "complete terms in license",
+            "copyright",
+        ))
+        or "\nlicense:" in lowered
+    )
 
 
 def _guidance_text(text):
     if not isinstance(text, str):
         raise ValueError("The declared guidance reference is unavailable.")
-    lowered = text.casefold()
-    if any(marker in lowered for marker in (
-        "upstream-skill.md",
-        "upstream original",
-        "license.txt",
-        "license.md",
-    )) or "\nlicense:" in lowered:
+    if _has_excluded_resource(text):
         raise ValueError("The declared guidance reference contains an excluded resource.")
     if len(text) > 16 * 1024:
         text = text[:16 * 1024] + "\n[truncated]"
@@ -168,13 +185,7 @@ def _guidance_text(text):
 def _shared_instructions(text):
     if not isinstance(text, str):
         raise ValueError("Skill guidance declarations are invalid.")
-    lowered = text.casefold()
-    if any(marker in lowered for marker in (
-        "upstream-skill.md",
-        "upstream original",
-        "license.txt",
-        "license.md",
-    )) or "\nlicense:" in lowered:
+    if _has_excluded_resource(text):
         raise ValueError("Skill shared instructions contain an excluded resource.")
     if len(text) > 4000:
         text = text[:4000] + "\n[truncated]"
@@ -274,6 +285,10 @@ def load_skill_operation_guidance(name, operation, owner=None):
 
     if local_skill is not None:
         from .skill_lifecycle import definition_fingerprint, preparation_status
+        if owner is not None:
+            administrator = owner.is_superuser or owner.groups.filter(name="Administrators").exists()
+            if not administrator and local_skill.owner_id != owner.pk:
+                raise ValueError("The skill is not eligible for this owner.")
 
         try:
             declarations = normalize_operation_declarations(local_skill.operations)
