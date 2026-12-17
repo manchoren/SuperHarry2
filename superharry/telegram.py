@@ -964,6 +964,11 @@ def resume_telegram_reply_delivery_for_run(job_id, transport=None):
         delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
         return {"dispatched": False, "state": "awaiting_execution"}
 
+    if delivery.state == "awaiting_approval":
+        delivery.state = "awaiting_execution"
+        delivery.delivery_outcome = "approved_execution_complete"
+        delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+        delivery.refresh_from_db(fields=("state",))
     return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
 
 
