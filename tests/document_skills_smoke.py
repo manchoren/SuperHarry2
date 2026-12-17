@@ -6,6 +6,8 @@ import os
 import zipfile
 from pathlib import Path
 
+from reportlab.pdfgen import canvas
+
 from scripts.skill_sandbox import run_skill
 
 
@@ -49,6 +51,16 @@ def main():
     for name in ("docx", "xlsx"):
         result = invoke(name, {"operation": "read"}, [(f"large.{name}", oversized_archive.getvalue())])
         assert result["status"] == "failed" and "expands beyond" in result.get("message", ""), result
+    thirty_one_pages = io.BytesIO()
+    document = canvas.Canvas(thirty_one_pages)
+    for page_number in range(1, 32):
+        document.drawString(72, 720, f"Synthetic page {page_number}")
+        document.showPage()
+    document.save()
+    limited = invoke("pdf", {"operation": "read"}, [("limit.pdf", thirty_one_pages.getvalue())])
+    assert limited["status"] == "complete", limited
+    assert "Synthetic page 30" in limited["output"], limited
+    assert "Synthetic page 31" not in limited["output"], limited
     print("Document skill Docker smoke passed")
 
 
