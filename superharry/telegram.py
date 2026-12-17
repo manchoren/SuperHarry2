@@ -1236,6 +1236,22 @@ def telegram_update(request):
             for value in getattr(settings, "ALLOWED_HOSTS", [])
             if str(value).strip()
         }
+        configured_url = getattr(settings, "TELEGRAM_WEBHOOK_URL", "").strip()
+        try:
+            configured_hostname = urllib.parse.urlparse(configured_url).hostname
+        except ValueError:
+            configured_hostname = None
+        configured_hostname = (
+            configured_hostname.lower().rstrip(".")
+            if configured_hostname
+            else None
+        )
+        if (
+            not configured_url
+            or configured_hostname is None
+            or hostname != configured_hostname
+        ):
+            return JsonResponse({"error": "webhook host does not match configured URL"}, status=400)
         if (
             not hostname
             or address is not None
@@ -1260,6 +1276,8 @@ def telegram_update(request):
         update = json.loads(request.body or b"{}")
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"error": "invalid update"}, status=400)
+    if not isinstance(update, dict):
+        return JsonResponse({"error": "invalid update object"}, status=400)
 
     message = update.get("message") or update.get("edited_message") or {}
     callback = update.get("callback_query") or {}

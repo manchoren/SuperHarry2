@@ -80,6 +80,12 @@ services:
   telegram-receiver:
     build: .
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,pathlib; p=pathlib.Path('/data/telegram_receiver.lock'); m=os.environ.get('TELEGRAM_RECEIVER_MODE','disabled').lower(); raise SystemExit(0 if m!='polling' else (0 if p.exists() and pathlib.Path('/proc',p.read_text().strip(),'cmdline').exists() and b'telegram_receiver' in pathlib.Path('/proc',p.read_text().strip(),'cmdline').read_bytes() else 1))\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
     command: ["python", "-m", "scripts.telegram_receiver"]
     environment:
       DJANGO_DATABASE_PATH: /data/db.sqlite3

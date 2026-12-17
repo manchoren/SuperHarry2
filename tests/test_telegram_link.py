@@ -1,4 +1,5 @@
 from datetime import timedelta
+import json
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -13,6 +14,7 @@ from superharry.models import TelegramChatLink, TelegramLinkChallenge
     TELEGRAM_RECEIVER_MODE="webhook",
     TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
     TELEGRAM_BOT_USERNAME="SuperHarryBot",
+    TELEGRAM_WEBHOOK_URL="https://telegram.example.com/telegram/webhook/",
     ALLOWED_HOSTS=["localhost", "127.0.0.1", "telegram.example.com", "testserver"],
 )
 class TelegramLinkTests(TestCase):
@@ -206,6 +208,44 @@ class TelegramLinkTests(TestCase):
             data=b"{not-json",
             content_type="application/json",
             HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        TELEGRAM_BOT_USERNAME="SuperHarryBot",
+        TELEGRAM_WEBHOOK_URL="https://telegram.example.com/telegram/webhook/",
+        ALLOWED_HOSTS=["telegram.example.com", "other.example.com"],
+    )
+    def test_valid_non_object_webhook_json_is_rejected_with_400(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        for payload in ([], None, "text", 42, True):
+            response = csrf_client.post(
+                reverse("telegram-webhook"),
+                data=json.dumps(payload),
+                content_type="application/json",
+                HTTP_HOST="telegram.example.com",
+                HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+                secure=True,
+            )
+            self.assertEqual(response.status_code, 400)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        TELEGRAM_BOT_USERNAME="SuperHarryBot",
+        TELEGRAM_WEBHOOK_URL="https://telegram.example.com/telegram/webhook/",
+        ALLOWED_HOSTS=["telegram.example.com", "other.example.com"],
+    )
+    def test_webhook_host_must_exactly_match_configured_webhook_url_hostname(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295994},
+            content_type="application/json",
+            HTTP_HOST="other.example.com",
             HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
             secure=True,
         )

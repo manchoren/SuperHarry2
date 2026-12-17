@@ -169,6 +169,35 @@ def main():
         poll_env["TELEGRAM_WEBHOOK_URL"] = ""
         compose(poll_env, "up", "-d", "--force-recreate", "django", "telegram-receiver")
         time.sleep(3)
+        polling_receiver_id = docker_output("compose", "ps", "-q", "telegram-receiver").strip()
+        polling_state = ""
+        polling_health = ""
+        for _ in range(30):
+            polling_state = docker_output(
+                "inspect",
+                "--format={{.State.Status}}",
+                polling_receiver_id,
+            ).strip()
+            polling_health = docker_output(
+                "inspect",
+                "--format={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+                polling_receiver_id,
+            ).strip()
+            if polling_state == "running" and polling_health == "healthy":
+                break
+            time.sleep(1)
+        lock_owner_output = compose(
+            poll_env,
+            "exec",
+            "-T",
+            "telegram-receiver",
+            "python",
+            "-c",
+            "import pathlib; p=pathlib.Path('/data/telegram_receiver.lock'); pid=int(p.read_text().strip()); c=pathlib.Path('/proc',str(pid),'cmdline').read_bytes(); print(str(pid)+'|'+str(b'telegram_receiver' in c))",
+        ).strip()
+        polling_receiver_running = polling_state == "running"
+        polling_receiver_healthy = polling_health == "healthy"
+        polling_lock_owner = lock_owner_output.endswith("|True")
         competing = subprocess.run(
             ["docker", "compose", "-p", PROJECT, "run", "--rm", "telegram-receiver"],
             cwd=ROOT,
@@ -193,10 +222,9 @@ def main():
                 and webhook_calls_after_start >= 1
                 and webhook_calls_after_recreate >= webhook_calls_after_start + 1
                 and polling_competition_blocked
-                and (
-                    '"State":"running"' in docker_output("compose", "ps", "--format", "json")
-                    or '"State": "running"' in docker_output("compose", "ps", "--format", "json")
-                )
+                and polling_receiver_running
+                and polling_receiver_healthy
+                and polling_lock_owner
                 and verification
                 and verification.get("link")
                 and verification.get("pending")
@@ -214,7 +242,10 @@ def main():
             "webhook_restart_configured": webhook_calls_after_recreate >= webhook_calls_after_start + 1,
             "webhook_set_calls_after_start": webhook_calls_after_start,
             "webhook_set_calls_after_recreate": webhook_calls_after_recreate,
-            "polling_startup_configured": '"State":"running"' in docker_output("compose", "ps", "--format", "json") or '"State": "running"' in docker_output("compose", "ps", "--format", "json"),
+            "polling_startup_configured": polling_receiver_running and polling_receiver_healthy and polling_lock_owner,
+            "polling_receiver_state": polling_state,
+            "polling_receiver_health": polling_health,
+            "polling_receiver_lock_owner": polling_lock_owner,
             "polling_competing_receiver_blocked": polling_competition_blocked,
             "polling_competing_receiver_output": (
                 "One active Telegram receiver lock blocked competing startup"
@@ -233,7 +264,6 @@ def main():
         except Exception:
             pass
         shutil.rmtree(STATE_DIR, ignore_errors=True)
-        shutil.rmtree(STATE_DIR.parent, ignore_errors=True)
 
 
 if __name__ == "__main__":

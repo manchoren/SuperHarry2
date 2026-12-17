@@ -172,6 +172,13 @@ class TelegramReceiverTests(TestCase):
 
 
 class TelegramDeploymentTests(TestCase):
+    def test_docker_smoke_cleanup_is_scoped_to_named_project_directory(self):
+        root = Path(__file__).resolve().parent.parent
+        smoke = (root / "tests" / "telegram_docker_upgrade_smoke.py").read_text(encoding="utf-8")
+        self.assertIn("PROJECT = f\"issue295-", smoke)
+        self.assertIn("STATE_DIR = ROOT / \".docker-smoke\" / PROJECT", smoke)
+        self.assertIn("shutil.rmtree(STATE_DIR, ignore_errors=True)", smoke)
+        self.assertNotIn("shutil.rmtree(STATE_DIR.parent", smoke)
     def test_compose_manages_a_restartable_private_receiver_service(self):
         root = Path(__file__).resolve().parent.parent
         compose = (root / "compose.yaml").read_text(encoding="utf-8")
@@ -194,6 +201,8 @@ class TelegramDeploymentTests(TestCase):
         self.assertIn("DJANGO_ALLOWED_HOSTS", receiver_section)
         self.assertIn("TELEGRAM_WEBHOOK_URL", receiver_section)
         self.assertIn("TELEGRAM_WEBHOOK_SECRET_FILE", receiver_section)
+        self.assertIn("healthcheck:", compose)
+        self.assertIn("service_healthy", compose)
 
     def test_django_webhook_resolves_bot_api_reply_and_file_transport(self):
         from django.test import override_settings
