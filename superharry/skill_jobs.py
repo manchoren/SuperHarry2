@@ -104,17 +104,16 @@ def validate_repository_operation_dispatch(run, payload):
     files = payload.get("files")
     if not isinstance(files, dict) or set(files) != {"main.py"} or not isinstance(files["main.py"], str):
         raise ValueError("This repository skill declaration has unknown handlers.")
-    if fixed_operation is None:
-        from .text_skills import SKILLS_DIRECTORY, repository_path
-        try:
-            approved_source = repository_path(SKILLS_DIRECTORY, name)
-            if approved_source.name != "SKILL.md":
-                raise ValueError("The repository skill executable is unavailable.")
-            approved_source = (approved_source.parent / "main.py").read_text(encoding="utf-8")
-        except (OSError, UnicodeError, ValueError):
-            raise ValueError("The repository skill executable is unavailable.") from None
-        if files["main.py"] != approved_source:
-            raise ValueError("This repository skill declaration has an unknown handler.")
+    from .text_skills import SKILLS_DIRECTORY, repository_path
+    try:
+        approved_source = repository_path(SKILLS_DIRECTORY, name)
+        if approved_source.name != "SKILL.md":
+            raise ValueError("The repository skill executable is unavailable.")
+        approved_source = (approved_source.parent / "main.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("The repository skill executable is unavailable.") from None
+    if files["main.py"] != approved_source:
+        raise ValueError("This repository skill declaration has an unknown handler.")
     try:
         request = json.loads(payload.get("input", ""))
     except (json.JSONDecodeError, TypeError):
@@ -276,7 +275,7 @@ def validate_local_operation_dispatch(run, payload):
     declarations = skill.operations
     if not declarations:
         return
-    from .skill_lifecycle import definition_fingerprint
+    from .skill_lifecycle import definition_fingerprint, preparation_status
     from .text_skills import (
         _guidance_text,
         _safe_guidance_reference,
@@ -288,6 +287,10 @@ def validate_local_operation_dispatch(run, payload):
         raise ValueError("The local skill is not prepared.")
     if preparation.fingerprint != definition_fingerprint(skill):
         raise ValueError("The local skill preparation is stale.")
+    if preparation_status(skill) != "Prepared":
+        raise ValueError("The local skill preparation is not eligible for dispatch.")
+    if payload.get("operation") != "run":
+        raise ValueError("The dispatch must invoke the local skill run entrypoint.")
     try:
         operations = normalize_operation_declarations(declarations)
     except ValueError as error:
@@ -314,6 +317,17 @@ def validate_local_operation_dispatch(run, payload):
         )
     except ValueError as error:
         raise ValueError(str(error)) from None
+    handler = declaration.get("handler")
+    expected_entrypoint = (
+        handler
+        if isinstance(handler, str) and handler in skill.files
+        else payload.get("entrypoint")
+    )
+    if payload.get("entrypoint") != expected_entrypoint:
+        raise ValueError("The validated operation handler changed during dispatch.")
+    payload_files = payload.get("files")
+    if not isinstance(payload_files, dict) or payload.get("entrypoint") not in payload_files:
+        raise ValueError("The local skill dispatch entrypoint is unavailable.")
     reference = declaration.get("guidance")
     if reference is None and isinstance(skill.references, dict):
         reference = skill.references.get(operation)
@@ -401,6 +415,20 @@ def validate_local_operation_dispatch(run, payload):
             for item in input_files
         ):
             raise ValueError("This operation selected a file with an ineligible format.")
+    for item in input_files:
+        item_id = item.get("id")
+        if isinstance(item_id, int):
+            if item_id not in (run.selected_input_ids or []):
+                raise ValueError("The selected input is not authorized for this run.")
+        elif isinstance(item_id, str) and item_id.startswith("artifact-"):
+            try:
+                artifact_id = int(item_id.removeprefix("artifact-"))
+            except ValueError:
+                raise ValueError("The selected artifact is invalid.") from None
+            if artifact_id not in (run.selected_artifact_ids or []):
+                raise ValueError("The selected artifact is not authorized for this run.")
+        else:
+            raise ValueError("The selected file ID is invalid.")
 
 
 def enqueue(directory, job_id, payload):

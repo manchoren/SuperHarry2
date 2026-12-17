@@ -317,14 +317,22 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
                 fingerprint=definition_fingerprint(skill),
                 payload={"operation": "prepare", "entrypoint": "main.py"},
             )
+            (Path(directory) / f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
             run = SkillRun.objects.create(
                 owner=owner,
                 skill=skill,
                 skill_name=skill.name,
                 operation="read",
                 execution_payload={"input": '{"operation":"read"}'},
+                selected_input_ids=[1],
             )
             payload = {
+                "operation": "run",
+                "entrypoint": "main.py",
+                "files": {"main.py": "print(input())"},
                 "input": '{"operation":"read"}',
                 "validated_operation": "read",
                 "skill_operation": "read",

@@ -241,16 +241,18 @@ def _validate_operation_declaration(operation, declaration, handlers):
         outside_allowed = set(required) - set(allowed)
         if outside_allowed:
             raise ValueError("The requested operation payload declaration is invalid.")
-    integer_limits = (
-        "text_max_length",
-        "title_max_length",
-        "sheets_max_count",
-        "rows_max_count",
-        "values_max_count",
-    )
-    for key in integer_limits:
+    integer_limits = {
+        "text_max_length": 20000,
+        "title_max_length": 200,
+        "sheets_max_count": 5,
+        "rows_max_count": 1000,
+        "values_max_count": 30,
+    }
+    for key, maximum in integer_limits.items():
         if key in payload and (
-            type(payload[key]) is not int or payload[key] < 0
+            type(payload[key]) is not int
+            or payload[key] < 0
+            or payload[key] > maximum
         ):
             raise ValueError("The requested operation payload declaration is invalid.")
     if "text_encoding" in payload and not isinstance(payload["text_encoding"], str):

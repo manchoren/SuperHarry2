@@ -608,6 +608,9 @@ def request_execution(
         if operation:
             payload["skill_operation"] = operation
             payload["validated_operation"] = operation
+            handler = declaration.get("handler")
+            if isinstance(handler, str) and handler in skill.files:
+                payload["entrypoint"] = handler
         if selected_files:
             payload["input_files"] = [
                 {
