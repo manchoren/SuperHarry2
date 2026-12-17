@@ -745,35 +745,107 @@ def telegram_reply_delivery(submission_id, transport=None):
 
     answer = delivery.original_answer
     delivery.last_attempt_at = timezone.now()
-    result = _send_message(transport, link.private_chat_id, answer, account=submission.owner)
-    if isinstance(result, dict) and result.get("status") == "blocked":
-        delivery.state = "blocked"
-        delivery.delivery_outcome = result.get("delivery_outcome") or "link_unavailable"
-        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
-        return {"dispatched": False, "state": "blocked"}
-    message_confirmed = (
-        isinstance(result, dict)
-        and (
-            result.get("confirmed") is True
-            or result.get("ok") is True
-            or result.get("success") is True
+    chunks = [answer[index:index + 4096] for index in range(0, max(len(answer), 1), 4096)]
+    chunk_outcomes = list(delivery.text_chunk_outcomes or [])
+    chunk_outcomes_by_index = {
+        item.get("index"): item
+        for item in chunk_outcomes
+        if isinstance(item, dict) and isinstance(item.get("index"), int)
+    }
+    all_chunks_confirmed = True
+    blocked_outcome = ""
+    resolved = _resolve_transport(transport)
+    for index, chunk in enumerate(chunks):
+        existing = chunk_outcomes_by_index.get(index)
+        if existing is not None and existing.get("state") == "confirmed":
+            continue
+        submission.owner.refresh_from_db(fields=("is_active",))
+        if not submission.owner.is_active:
+            outcome = {"index": index, "state": "blocked", "retry_count": delivery.retry_count + 1}
+            chunk_outcomes_by_index[index] = outcome
+            delivery.text_chunk_outcomes = [
+                chunk_outcomes_by_index[i]
+                for i in sorted(chunk_outcomes_by_index)
+            ]
+            blocked_outcome = "account_suspended"
+            all_chunks_confirmed = False
+            break
+        active_link = active_telegram_link(submission.owner)
+        if active_link is None:
+            outcome = {"index": index, "state": "blocked", "retry_count": delivery.retry_count + 1}
+            chunk_outcomes_by_index[index] = outcome
+            delivery.text_chunk_outcomes = [
+                chunk_outcomes_by_index[i]
+                for i in sorted(chunk_outcomes_by_index)
+            ]
+            blocked_outcome = "link_unavailable"
+            all_chunks_confirmed = False
+            break
+        if hasattr(resolved, "send_message"):
+            result = resolved.send_message(active_link.private_chat_id, chunk, None)
+        elif callable(resolved):
+            result = resolved(chat_id=active_link.private_chat_id, text=chunk, reply_markup=None)
+        else:
+            result = {"confirmed": False, "status": "uncertain"}
+        confirmed = (
+            isinstance(result, dict)
+            and (
+                result.get("confirmed") is True
+                or result.get("ok") is True
+                or result.get("success") is True
+            )
         )
-    )
-    file_outcomes = []
+        outcome = {
+            "index": index,
+            "state": "confirmed" if confirmed else "uncertain",
+            "retry_count": delivery.retry_count + 1,
+        }
+        chunk_outcomes_by_index[index] = outcome
+        delivery.text_chunk_outcomes = [
+            chunk_outcomes_by_index[i]
+            for i in sorted(chunk_outcomes_by_index)
+        ]
+        delivery.save(update_fields=("text_chunk_outcomes", "last_attempt_at", "updated_at"))
+        if not confirmed:
+            all_chunks_confirmed = False
+
+    if blocked_outcome:
+        delivery.state = "blocked"
+        delivery.delivery_outcome = blocked_outcome
+        delivery.save(update_fields=("state", "delivery_outcome", "text_chunk_outcomes", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "blocked"}
+
+    file_outcomes = list(delivery.file_delivery_outcomes or [])
+    file_outcomes_by_id = {
+        item.get("artifact_id"): item
+        for item in file_outcomes
+        if isinstance(item, dict) and isinstance(item.get("artifact_id"), int)
+    }
+    if not file_outcomes_by_id:
+        file_outcomes_by_id = {
+            item.get("name"): item
+            for item in file_outcomes
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
     all_files_confirmed = True
     artifacts = SkillArtifact.objects.filter(
         run__owner=submission.owner,
         run__reply=submission.reply,
     ).exclude(payload=b"")
     for artifact in artifacts:
+        existing = file_outcomes_by_id.get(artifact.pk) or file_outcomes_by_id.get(artifact.name)
+        if existing is not None and existing.get("state") == "confirmed":
+            continue
         submission.owner.refresh_from_db(fields=("is_active",))
         active_link = active_telegram_link(submission.owner)
         if not submission.owner.is_active or active_link is None:
-            file_outcomes.append({
+            outcome = {
                 "name": artifact.name,
+                "artifact_id": artifact.pk,
                 "state": "blocked",
                 "retry_count": delivery.retry_count + 1,
-            })
+            }
+            file_outcomes_by_id[artifact.pk] = outcome
             all_files_confirmed = False
             continue
         file_result = _send_document(
@@ -783,16 +855,22 @@ def telegram_reply_delivery(submission_id, transport=None):
             bytes(artifact.payload or b""),
         )
         confirmed = _confirmed(file_result)
-        file_outcomes.append({
+        outcome = {
             "name": artifact.name,
+            "artifact_id": artifact.pk,
             "state": "confirmed" if confirmed else "uncertain",
             "retry_count": delivery.retry_count + 1,
-        })
+        }
+        file_outcomes_by_id[artifact.pk] = outcome
         if not confirmed:
             all_files_confirmed = False
+    delivery.file_delivery_outcomes = [
+        file_outcomes_by_id[key]
+        for key in sorted(file_outcomes_by_id, key=lambda value: str(value))
+    ]
+    delivery.save(update_fields=("file_delivery_outcomes", "last_attempt_at", "updated_at"))
 
-    delivery.file_delivery_outcomes = file_outcomes
-    if message_confirmed and all_files_confirmed:
+    if all_chunks_confirmed and all_files_confirmed:
         delivery.delivered_at = timezone.now()
         delivery.state = "delivered"
         delivery.delivery_outcome = "confirmed"

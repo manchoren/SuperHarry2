@@ -326,6 +326,91 @@ class TelegramRetrievalTests(TestCase):
         prompts = Message.objects.filter(conversation=self.conversation, role=Message.Role.USER)
         self.assertGreaterEqual(prompts.count(), 2)
 
+    def test_retry_resends_only_failed_text_chunks(self):
+        from superharry.telegram import telegram_reply_delivery
+        self.docx.delete()
+
+        class ChunkTransport:
+            def __init__(self):
+                self.sent = []
+                self.fail_index = 1
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.sent.append(text)
+                if len(self.sent) == 2 and self.fail_index:
+                    self.fail_index = 0
+                    return {"confirmed": False, "status": "uncertain"}
+                return {"confirmed": True}
+
+        transport = ChunkTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="99999999-9999-9999-9999-999999999999",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="A" * 4096 + "B" * 4096,
+            state="pending",
+        )
+
+        first = telegram_reply_delivery(submission.pk, transport=transport)
+        first_sent = list(transport.sent)
+        second = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(first["state"], "uncertain")
+        self.assertEqual(second["state"], "delivered")
+        self.assertEqual(len(first_sent), 2)
+        self.assertEqual(transport.sent[:2], first_sent)
+        self.assertEqual(len(transport.sent), 3)
+        self.assertEqual(delivery.text_chunk_outcomes[0]["state"], "confirmed")
+        self.assertEqual(delivery.text_chunk_outcomes[1]["state"], "confirmed")
+
+    def test_retry_resends_only_failed_authorized_artifact(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class ArtifactRetryTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+                self.document_attempts = 0
+
+            def send_document(self, chat_id, name, payload):
+                self.document_attempts += 1
+                if self.document_attempts == 1:
+                    return {"confirmed": False, "status": "uncertain"}
+                return {"confirmed": True, "status": "confirmed", "document": {"name": name}}
+
+        transport = ArtifactRetryTransport()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+
+        first = telegram_reply_delivery(submission.pk, transport=transport)
+        first_text_attempts = len(transport.messages)
+        second = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(first["state"], "uncertain")
+        self.assertEqual(second["state"], "delivered")
+        self.assertEqual(first_text_attempts, 1)
+        self.assertEqual(len(transport.messages), 1)
+        self.assertEqual(transport.document_attempts, 2)
+        self.assertEqual(delivery.file_delivery_outcomes[0]["state"], "confirmed")
+
     def test_direct_reply_recovery_cannot_exceed_retry_bound(self):
         from superharry.telegram import recover_telegram_reply_deliveries, telegram_reply_delivery
 
@@ -516,6 +601,63 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(delivery.state, "uncertain")
         self.assertEqual(delivery.retry_count, 1)
         inference.assert_not_called()
+
+    def test_duplicate_reply_update_does_not_resend_confirmed_chunks(self):
+        from superharry.telegram import handle_telegram_update
+        import superharry.chat_turns as chat_turns
+
+        class ChunkTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+                self.fail_second = True
+
+            def send_message(self, chat_id, text, reply_markup=None):
+                self.messages.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+                if len(self.messages) == 2 and self.fail_second:
+                    self.fail_second = False
+                    return {"confirmed": False, "status": "uncertain"}
+                return {"confirmed": True}
+
+        transport = ChunkTransport()
+        self.docx.delete()
+
+        def simulated_inference(submission, *args, **kwargs):
+            submission.reply.content = "A" * 4096 + "B" * 4096
+            submission.reply.complete = True
+            submission.reply.in_progress = False
+            submission.reply.save(update_fields=("content", "complete", "in_progress"))
+            class Execution(list):
+                def close(self):
+                    return None
+            return Execution([{"done": True}])
+
+        update = {
+            "update_id": 38,
+            "message": {
+                "chat": {"id": 123456, "type": "private"},
+                "from": {"id": 987654},
+                "text": "Long duplicate answer",
+            },
+        }
+        with patch.object(chat_turns, "execute_coordinated_message", side_effect=simulated_inference), patch(
+            "superharry.chat.available_route_catalog",
+            return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid",
+            OMNIROUTE_API_KEY="synthetic-key",
+            CHAT_MODEL="test/free",
+        ):
+            first = handle_telegram_update(update, transport=transport)
+            sent_after_first = list(transport.messages)
+            replay = handle_telegram_update(update, transport=transport)
+
+        submission = ChatSubmission.objects.get(owner=self.owner)
+        delivery = submission.telegram_reply_delivery
+        self.assertEqual(first["state"], "uncertain")
+        self.assertEqual(replay["state"], "uncertain")
+        self.assertEqual(transport.messages, sent_after_first)
+        self.assertEqual(delivery.text_chunk_outcomes[0]["state"], "confirmed")
+        self.assertEqual(delivery.text_chunk_outcomes[1]["state"], "uncertain")
 
     def test_duplicate_reply_update_reports_persisted_delivery_outcome(self):
         from superharry.telegram import handle_telegram_update
