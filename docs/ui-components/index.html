@@ -22,6 +22,7 @@
     <symbol id="icon-send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8-3-8Zm3 8h15"/></symbol>
     <symbol id="icon-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="icon-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5-2 3 3 0 0 0-4 4 3 3 0 0 0 0 5 3 3 0 0 0 1 5 3 3 0 0 0 5 3h3Zm0 0a3 3 0 0 1 5-2 3 3 0 0 1 4 4 3 3 0 0 1 0 5 3 3 0 0 1-1 5 3 3 0 0 1-5 3h-3ZM8 7v3m0 4v3m8-10v3m0 4v3M8 12h4m4 0h-4"/></symbol>
+    <symbol id="icon-telegram" viewBox="0 0 24 24"><path d="m3 10 17-7-4 17-5-5-3 3v-5l9-7-11 6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
   <a class="sh-skip" href="#content">Skip to examples</a>
@@ -68,8 +69,23 @@
             </div>
             <a class="sh-button sh-button-secondary sh-new-chat" href="#new-chat-example"><svg class="sh-icon"><use href="#icon-plus"/></svg> New chat</a>
             <nav class="sh-history-list" aria-label="Conversations">
-              <a href="#conversation" aria-current="page">Weekly inventory report</a>
-              <a href="#monthly-transcript">Monthly handoff notes</a>
+              <details class="conversation-group" open>
+                <summary>Today</summary>
+                <a href="#conversation" aria-current="page">
+                  <span class="conversation-row-heading">
+                    <span class="conversation-title">Weekly inventory report</span>
+                    <span class="conversation-telegram" role="img" aria-label="Telegram" title="Telegram"><svg class="sh-icon" aria-hidden="true"><use href="#icon-telegram"/></svg></span>
+                  </span>
+                </a>
+              </details>
+              <details class="conversation-group">
+                <summary>Yesterday</summary>
+                <a href="#monthly-transcript">Monthly handoff notes</a>
+              </details>
+              <details class="conversation-group">
+                <summary>Older</summary>
+                <a href="#conversation">Quarterly inventory review</a>
+              </details>
             </nav>
           </div>
         </details>
@@ -489,6 +505,17 @@
       </div>
       <details class="catalog-code catalog-layout-code">
         <summary>HTML for navigation, layout, composer and tables</summary>
+        <pre><code>&lt;details class="conversation-group" open&gt;
+  &lt;summary&gt;Today&lt;/summary&gt;
+  &lt;a href="/chat/1/" aria-current="page"&gt;
+    &lt;span class="conversation-row-heading"&gt;
+      &lt;span class="conversation-title"&gt;Weekly inventory report&lt;/span&gt;
+      &lt;span class="conversation-telegram" role="img" aria-label="Telegram" title="Telegram"&gt;
+        &lt;svg class="sh-icon" aria-hidden="true"&gt;&lt;use href="/static/superharry/components-icons.svg#icon-telegram"&gt;&lt;/use&gt;&lt;/svg&gt;
+      &lt;/span&gt;
+    &lt;/span&gt;
+  &lt;/a&gt;
+&lt;/details&gt;</code></pre>
         <pre><code>&lt;!-- Outside Chat, use .sh-screen and omit .sh-history. --&gt;
 &lt;div class="sh-screen sh-chat-screen"&gt;
   &lt;nav class="sh-rail" aria-label="Main navigation"&gt;

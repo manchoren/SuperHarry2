@@ -10,7 +10,7 @@ from hashlib import sha256
 from http.client import HTTPException
 from pathlib import Path
 from uuid import UUID, uuid4
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
@@ -31,7 +31,7 @@ from .gateway_worker import read_gateway_stream
 from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
-from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, UserProfile
+from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile
 from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
@@ -1008,7 +1008,7 @@ def page(request, conversation_id=None):
             owner=request.user, active=True, reply__conversation=conversation,
         ).first()
     return render(request, "chat.html", {
-        "conversations": conversations,
+        "conversation_groups": conversation_groups(request.user, conversation),
         "conversation": conversation,
         "history": history,
         "chat_attachments": chat_attachments,
@@ -1178,23 +1178,64 @@ def compact_conversation_context(request, conversation_id):
     return JsonResponse({"compacted": False, "message": "There are not enough older messages to compact.", "context": context})
 
 
+def sidebar_conversations(owner):
+    active = Message.objects.filter(conversation_id=OuterRef("pk"), role=Message.Role.ASSISTANT, in_progress=True)
+    telegram = TelegramChatLink.objects.filter(
+        account=owner, active_conversation_id=OuterRef("pk"), revoked_at__isnull=True,
+    )
+    conversations = Conversation.objects.filter(owner=owner).annotate(
+        thinking=Exists(active),
+        telegram_linked=Exists(telegram),
+        latest_message=Max("messages__created_at"),
+        latest_completed=Max("messages__completed_at", filter=Q(messages__role=Message.Role.ASSISTANT, messages__complete=True)),
+    )
+    today = timezone.localdate()
+    yesterday = today - timedelta(days=1)
+    items = []
+    for conversation in conversations:
+        activity = max(
+            (stamp for stamp in (conversation.latest_message, conversation.latest_completed) if stamp is not None),
+            default=conversation.created_at,
+        )
+        date = timezone.localdate(activity) if activity else None
+        unread = conversation.latest_completed and (
+            not conversation.seen_through or conversation.latest_completed > conversation.seen_through
+        )
+        items.append({
+            "id": conversation.pk,
+            "title": conversation.title,
+            "url": reverse("chat-history", args=(conversation.pk,)),
+            "state": "thinking" if conversation.thinking else "unread" if unread else "seen",
+            "last_opened": conversation.last_opened_at.isoformat() if conversation.last_opened_at else None,
+            "telegram_linked": conversation.telegram_linked,
+            "group": "today" if date == today else "yesterday" if date == yesterday else "older",
+            "activity": activity,
+        })
+    items.sort(key=lambda item: (item["activity"] is not None, item["activity"], item["id"]), reverse=True)
+    for item in items:
+        del item["activity"]
+    return items
+
+
+def conversation_groups(owner, active):
+    groups = {
+        "today": {"label": gettext("Today"), "open": True, "rows": []},
+        "yesterday": {"label": gettext("Yesterday"), "open": False, "rows": []},
+        "older": {"label": gettext("Older"), "open": False, "rows": []},
+    }
+    for item in sidebar_conversations(owner):
+        group = groups[item["group"]]
+        group["rows"].append(item)
+        if active and active.pk == item["id"]:
+            group["open"] = True
+    return groups
+
+
 @never_cache
 @login_required
 @require_GET
 def conversation_status(request):
-    active = Message.objects.filter(conversation_id=OuterRef("pk"), role=Message.Role.ASSISTANT, in_progress=True)
-    conversations = Conversation.objects.filter(owner=request.user).annotate(
-        thinking=Exists(active),
-        latest_completed=Max("messages__completed_at", filter=Q(messages__role=Message.Role.ASSISTANT, messages__complete=True)),
-    ).order_by("-pk")
-    items = []
-    for conversation in conversations:
-        unread = conversation.latest_completed and (not conversation.seen_through or conversation.latest_completed > conversation.seen_through)
-        items.append({"id": conversation.pk, "title": conversation.title,
-                      "url": reverse("chat-history", args=(conversation.pk,)),
-                      "state": "thinking" if conversation.thinking else "unread" if unread else "seen",
-                      "last_opened": conversation.last_opened_at.isoformat() if conversation.last_opened_at else None})
-    return JsonResponse({"conversations": items})
+    return JsonResponse({"conversations": sidebar_conversations(request.user)})
 
 
 @never_cache

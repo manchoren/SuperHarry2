@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
     from django.core.wsgi import get_wsgi_application
     from django.db import connections
     from django.utils import timezone
-    from superharry.models import ChatSubmission, Conversation, Message
+    from superharry.models import ChatSubmission, Conversation, Message, TelegramChatLink
 
     call_command("migrate", verbosity=0)
     user = get_user_model().objects.create_user(username="status-user", password="synthetic-password-32")
@@ -35,6 +35,11 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
         )
         for days in (1, 2)
     ]
+    for days, chat in enumerate(older_chats, start=1):
+        Message.objects.create(conversation=chat, role="user", created_at=timezone.now() - timedelta(days=days))
+    link = TelegramChatLink.objects.create(
+        account=user, telegram_user_id=42, private_chat_id=42, active_conversation=target,
+    )
     server = make_server("127.0.0.1", 0, StaticFilesHandler(get_wsgi_application()))
 
     def serve():
@@ -65,6 +70,16 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
             page.get_by_label("Password:").fill("synthetic-password-32")
             page.get_by_role("button", name="Sign in").click()
             expect(page.locator("#composer").get_by_role("button", name="Send", exact=True)).to_be_visible()
+            today = page.locator('.conversation-group[data-group="today"]')
+            yesterday = page.locator('.conversation-group[data-group="yesterday"]')
+            older = page.locator('.conversation-group[data-group="older"]')
+            assert today.evaluate("(group) => group.open")
+            assert not yesterday.evaluate("(group) => group.open")
+            assert not older.evaluate("(group) => group.open")
+            expect(today.get_by_role("img", name="Telegram")).to_be_visible()
+            yesterday.locator("summary").focus()
+            yesterday.locator("summary").press("Enter")
+            expect(yesterday.get_by_role("link", name="Opened 1 days ago", exact=False)).to_be_visible()
             active_chat = context.new_page()
             active_chat.goto(f"http://127.0.0.1:{server.server_port}/chat/{target.pk}/")
             expect(active_chat.locator("#composer").get_by_role("button", name="Cancel", exact=True)).to_be_visible()
@@ -74,7 +89,7 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
             page.get_by_text("Thinking…").wait_for()
             database(lambda: Message.objects.filter(pk=reply.pk).update(complete=True, in_progress=False, completed_at=timezone.now()))
             page.get_by_text("New response").wait_for(timeout=10000)
-            page.get_by_role("link", name="Target chat ● New response").click()
+            today.get_by_role("link", name="Target chat", exact=False).click()
             page.get_by_text("Seen just now").wait_for()
             completed = timezone.now()
             database(lambda: Message.objects.create(conversation_id=target.pk, role="assistant", complete=True, completed_at=completed))
@@ -93,6 +108,27 @@ with tempfile.TemporaryDirectory(prefix="superharry-status-") as directory:
             for chat, expected in zip(older_chats, ("Visto hace 1 día", "Visto hace 2 días")):
                 seen_label = page.locator(f'[data-conversation-id="{chat.pk}"]')
                 expect(seen_label).to_have_text(f"✓ {expected}")
+            page.goto(f"http://127.0.0.1:{server.server_port}/chat/{older_chats[1].pk}/")
+            assert older.evaluate("(group) => group.open")
+            assert not yesterday.evaluate("(group) => group.open")
+            active_row = page.locator(f'[data-row-conversation-id="{older_chats[1].pk}"]')
+            expect(active_row.get_by_role("link")).to_have_attribute("aria-current", "page")
+            today.locator("summary").click()
+            assert not today.evaluate("(group) => group.open")
+            database(lambda: TelegramChatLink.objects.filter(pk=link.pk).update(active_conversation=older_chats[1]))
+            database(lambda: Message.objects.create(conversation=older_chats[1], role="user"))
+            expect(today.locator(f'[data-row-conversation-id="{older_chats[1].pk}"]')).to_be_visible(timeout=10000)
+            expect(active_row.get_by_role("img", name="Telegram")).to_be_visible()
+            expect(today.get_by_role("img", name="Telegram")).to_have_count(1)
+            page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+            page.set_viewport_size({"width": 390, "height": 844})
+            toggle = page.locator(".menu-toggle")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            toggle.click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            expect(active_row.get_by_role("img", name="Telegram")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(toggle).to_be_focused()
             browser.close()
         print("Conversation status browser smoke passed")
     finally:

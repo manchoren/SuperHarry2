@@ -974,30 +974,23 @@ composer?.querySelectorAll("#attachment, #auto-tool-discovery").forEach((field) 
   });
 });
 
-function ensureConversationSidebarRow(item) {
-  const nav = document.querySelector(".conversation-nav");
-  if (!nav) return;
-  const list = nav.querySelector("ul");
-  if (!list) return;
-  list.querySelector(".muted")?.remove();
+function ensureConversationSidebarRow(nav, item) {
   let row = nav.querySelector(`[data-row-conversation-id="${item.id}"]`);
-  if (!row) {
-    row = Array.from(nav.querySelectorAll(".conversation-row")).find((candidate) =>
-      candidate.querySelector("a")?.getAttribute("href") === item.url
-    ) || null;
-  }
   if (!row) {
     row = document.createElement("li");
     row.className = "conversation-row";
     row.dataset.rowConversationId = String(item.id);
     const link = document.createElement("a");
-    link.dataset.conversationId = String(item.id);
+    const heading = document.createElement("span");
+    heading.className = "conversation-row-heading";
+    const title = document.createElement("span");
+    title.className = "conversation-title";
+    heading.append(title, nav.querySelector(".conversation-telegram-template").content.cloneNode(true));
     const state = document.createElement("small");
     state.className = "conversation-state";
     state.dataset.conversationId = String(item.id);
     state.setAttribute("aria-live", "polite");
-    link.append(document.createTextNode(item.title || ""));
-    link.append(" ", state);
+    link.append(heading, state);
     const deleteForm = document.createElement("form");
     deleteForm.method = "post";
     deleteForm.action = `/chat/${item.id}/delete/`;
@@ -1015,14 +1008,6 @@ function ensureConversationSidebarRow(item) {
       csrf.value = token;
       deleteForm.append(csrf);
     }
-    const activeId = nav.dataset.activeId;
-    if (activeId && activeId !== String(item.id)) {
-      const returnTo = document.createElement("input");
-      returnTo.type = "hidden";
-      returnTo.name = "return_to_conversation";
-      returnTo.value = activeId;
-      deleteForm.append(returnTo);
-    }
     const remove = document.createElement("button");
     remove.type = "submit";
     remove.className = "conversation-delete";
@@ -1038,52 +1023,51 @@ function ensureConversationSidebarRow(item) {
     remove.append(icon);
     deleteForm.append(remove);
     row.append(link, deleteForm);
-    list.prepend(row);
-  } else {
-    const link = row.querySelector("a");
-    if (link) {
-      link.firstChild && (link.firstChild.textContent = item.title || "");
-    }
   }
+  const title = row.querySelector(".conversation-title");
+  if (title.textContent !== item.title) title.textContent = item.title;
+  row.querySelector(".conversation-telegram").hidden = !item.telegram_linked;
   const link = row.querySelector("a");
-  if (link) {
-    link.href = item.url;
-    if (String(nav.dataset.activeId) === String(item.id)) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+  link.href = item.url;
+  const selected = nav.dataset.activeId === String(item.id);
+  if (selected) link.setAttribute("aria-current", "page");
+  else link.removeAttribute("aria-current");
+
+  const form = row.querySelector(".conversation-delete-form");
+  let returnTo = form.elements.namedItem("return_to_conversation");
+  if (!nav.dataset.activeId || selected) {
+    returnTo?.remove();
+  } else {
+    if (!returnTo) {
+      returnTo = document.createElement("input");
+      returnTo.type = "hidden";
+      returnTo.name = "return_to_conversation";
+      form.append(returnTo);
+    }
+    returnTo.value = nav.dataset.activeId;
   }
   return row;
-}
-
-async function refreshConversationSidebar(location) {
-  const nav = document.querySelector(".conversation-nav");
-  if (!nav || !location) return;
-  const conversationId = location.match(/\/chat\/(\d+)\/?$/)?.[1];
-  if (conversationId) nav.dataset.activeId = conversationId;
-  const title = nav.dataset.savedTitle;
-  if (conversationId && title) {
-    ensureConversationSidebarRow({id: conversationId, title, url: location, state: "seen", last_opened: null});
-  }
-  try {
-    const response = await fetch(nav.dataset.statusUrl, {cache: "no-store"});
-    if (!response.ok) return;
-    const data = await response.json();
-    const list = nav.querySelector("ul");
-    [...data.conversations].reverse().forEach((item) => {
-      const row = ensureConversationSidebarRow(item);
-      if (row && list) list.prepend(row);
-    });
-  } catch { /* Retry on the next poll. */ }
 }
 
 function continueWithFirstConversation(location, title) {
   if (!location) return;
   window.history.replaceState({}, "", location);
-  const nav = document.querySelector(".conversation-nav");
-  if (nav && title) nav.dataset.savedTitle = title;
-  refreshConversationSidebar(location);
   composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
   const conversationId = location.match(/\/chat\/(\d+)\/?$/)?.[1];
   if (conversationId) {
+    if (conversationNav) {
+      conversationNav.dataset.activeId = conversationId;
+      conversationNav.dataset.seenUrl = new URL("seen/", new URL(location, window.location.href)).pathname;
+      if (title) {
+        const group = conversationNav.querySelector('[data-group="today"]');
+        group.querySelector("ul").prepend(
+          ensureConversationSidebarRow(conversationNav, {id: conversationId, title, url: location})
+        );
+        group.open = true;
+        conversationNav.querySelector(".conversation-empty").hidden = true;
+      }
+      updateConversationStates();
+    }
     conversationModel.dataset.endpoint = `/chat/${conversationId}/model/`;
     if (contextCapacity) contextCapacity.dataset.contextUrl = `/chat/${conversationId}/context/`;
     if (compactContext) compactContext.dataset.endpoint = `/chat/${conversationId}/compact/`;
@@ -1275,59 +1259,80 @@ async function submitChat(event) {
 chatForms.forEach((form) => form.addEventListener("submit", submitChat));
 
 const conversationNav = document.querySelector(".conversation-nav");
-if (conversationNav) {
-  let busy = false;
-  let visibleOpenRecorded = false;
-  const relative = (timestamp) => {
-    if (!timestamp) return gettext("Seen");
-    const seconds = Math.max(0, (Date.now() - Date.parse(timestamp)) / 1000);
-    if (seconds < 60) return gettext("Seen just now");
-    const units = [
-      [31536000, "Seen %(count)s y ago"],
-      [604800, "Seen %(count)s wk ago"],
-      [86400, "Seen %(count)s d ago"],
-      [3600, "Seen %(count)s h ago"],
-      [60, "Seen %(count)s min ago"],
-    ];
-    const [size, template] = units.find(([length]) => seconds >= length);
-    const count = Math.floor(seconds / size);
-    return interpolate(ngettext(template, template, count), {count});
-  };
-  async function updateConversationStates() {
-    if (busy) return;
-    busy = true;
-    try {
-      let response = await fetch(conversationNav.dataset.statusUrl, {cache: "no-store"});
-      if (!response.ok) return;
-      let data = await response.json();
-      const current = data.conversations.find((item) => String(item.id) === conversationNav.dataset.activeId);
-      if (document.visibilityState === "visible" && current && (!visibleOpenRecorded || current.state === "unread")) {
-        const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value;
-        if (token) {
-          const body = new URLSearchParams();
-          if (!visibleOpenRecorded) body.set("opened", "1");
-          const marked = await fetch(conversationNav.dataset.seenUrl, {method: "POST", headers: {"X-CSRFToken": token}, body});
-          if (marked.ok) {
-            visibleOpenRecorded = true;
-            response = await fetch(conversationNav.dataset.statusUrl, {cache: "no-store"});
-            if (response.ok) data = await response.json();
-          }
+let sidebarBusy = false;
+let sidebarOpenedId;
+function conversationSeenLabel(timestamp) {
+  if (!timestamp) return gettext("Seen");
+  const seconds = Math.max(0, (Date.now() - Date.parse(timestamp)) / 1000);
+  if (seconds < 60) return gettext("Seen just now");
+  const units = [
+    [31536000, "Seen %(count)s y ago"],
+    [604800, "Seen %(count)s wk ago"],
+    [86400, "Seen %(count)s d ago"],
+    [3600, "Seen %(count)s h ago"],
+    [60, "Seen %(count)s min ago"],
+  ];
+  const [size, template] = units.find(([length]) => seconds >= length);
+  const count = Math.floor(seconds / size);
+  return interpolate(ngettext(template, template, count), {count});
+}
+
+async function updateConversationStates() {
+  if (!conversationNav || sidebarBusy) return;
+  sidebarBusy = true;
+  const activeId = conversationNav.dataset.activeId;
+  try {
+    let response = await fetch(conversationNav.dataset.statusUrl, {cache: "no-store"});
+    if (!response.ok) return;
+    let data = await response.json();
+    const current = data.conversations.find((item) => String(item.id) === activeId);
+    const opened = activeId !== sidebarOpenedId;
+    if (activeId !== conversationNav.dataset.activeId) return;
+    if (document.visibilityState === "visible" && current && (opened || current.state === "unread")) {
+      const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value;
+      if (token) {
+        const body = new URLSearchParams();
+        if (opened) body.set("opened", "1");
+        const marked = await fetch(conversationNav.dataset.seenUrl, {method: "POST", headers: {"X-CSRFToken": token}, body});
+        if (marked.ok) {
+          sidebarOpenedId = activeId;
+          response = await fetch(conversationNav.dataset.statusUrl, {cache: "no-store"});
+          if (response.ok) data = await response.json();
         }
       }
-      const list = conversationNav.querySelector("ul");
-      [...data.conversations].reverse().forEach((item) => {
-        const row = ensureConversationSidebarRow(item);
-        if (row && list) list.prepend(row);
-        const label = conversationNav.querySelector(`[data-conversation-id="${item.id}"]`);
-        if (label) label.textContent = item.state === "thinking"
-          ? `◌ ${gettext("Thinking…")}`
-          : item.state === "unread"
-            ? `● ${gettext("New response")}`
-            : `✓ ${relative(item.last_opened)}`;
-      });
-    } catch { /* Retry on the next poll. */ }
-    finally { busy = false; }
+    }
+    if (activeId !== conversationNav.dataset.activeId) return;
+
+    const ids = new Set(data.conversations.map((item) => String(item.id)));
+    conversationNav.querySelectorAll(".conversation-row").forEach((row) => {
+      if (!ids.has(row.dataset.rowConversationId)) row.remove();
+    });
+    conversationNav.querySelector(".conversation-empty").hidden = ids.size > 0;
+    const nextRows = new Map();
+    for (const item of [...data.conversations].reverse()) {
+      const row = ensureConversationSidebarRow(conversationNav, item);
+      const group = conversationNav.querySelector(`[data-group="${item.group}"]`);
+      const list = group.querySelector("ul");
+      const next = nextRows.get(item.group) || null;
+      if (row.parentElement !== list && String(item.id) === activeId) group.open = true;
+      if (row.parentElement !== list || row.nextElementSibling !== next) list.insertBefore(row, next);
+      nextRows.set(item.group, row);
+      const label = row.querySelector(".conversation-state");
+      const status = item.state === "thinking"
+        ? `◌ ${gettext("Thinking…")}`
+        : item.state === "unread"
+          ? `● ${gettext("New response")}`
+          : `✓ ${conversationSeenLabel(item.last_opened)}`;
+      if (label.textContent !== status) label.textContent = status;
+    }
+  } catch { /* Retry on the next poll. */ }
+  finally {
+    sidebarBusy = false;
+    if (activeId !== conversationNav.dataset.activeId) updateConversationStates();
   }
+}
+
+if (conversationNav) {
   updateConversationStates();
   window.setInterval(updateConversationStates, 5000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") updateConversationStates(); });
@@ -1506,14 +1511,8 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
         return;
       }
       if (payload.redirect_url) {
-        window.history.replaceState({}, "", payload.redirect_url);
         continueWithFirstConversation(payload.redirect_url, payload.title);
-        form.action = new URL(`sources/upload/`, new URL(payload.redirect_url, window.location.href)).pathname;
-        const composerForm = document.querySelector("#composer");
-        if (composerForm) {
-          composerForm.action = new URL("send/", new URL(payload.redirect_url, window.location.href)).pathname;
-        }
-        refreshConversationSidebar(payload.redirect_url);
+        form.action = new URL("sources/upload/", new URL(payload.redirect_url, window.location.href)).pathname;
         payload.sources.forEach((source) => {
           const list = document.querySelector("#files-sources-list");
           list?.querySelector(".sh-empty")?.remove();

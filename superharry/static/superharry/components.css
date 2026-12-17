@@ -272,12 +272,19 @@
   overflow-wrap: anywhere;
 }
 .sh-history-list a:is(:hover, [aria-current]) { background: var(--sh-selected); }
+.conversation-group { margin-bottom: .25rem; }
+.conversation-group summary { padding: .35rem .6rem; color: var(--sh-muted); font-size: .8rem; cursor: pointer; }
+.conversation-group summary:focus-visible { outline-offset: -2px; }
+.conversation-row-heading { display: flex; width: 100%; align-items: start; justify-content: space-between; gap: .4rem; }
+.conversation-title { min-width: 0; }
+.conversation-telegram { flex: none; color: var(--sh-accent); }
+.conversation-telegram .sh-icon { width: .95rem; height: .95rem; vertical-align: middle; }
 .sh-new-chat { justify-self: stretch; }
 .sh-chat-content { display: flex; flex-direction: column; align-items: stretch; }
 .sh-chat-content .sh-heading { margin-bottom: .45rem; }
 .sh-schedule-line { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; color: var(--sh-muted); font-size: .86rem; }
 .sh-transcript { display: grid; gap: 1rem; margin: 1.2rem 0; padding-top: 1.2rem; border-top: 1px solid var(--sh-line); }
-.sh-message { max-width: 65ch; padding: .15rem .65rem; overflow-wrap: anywhere; }
+.sh-message { max-width: 300ch; padding: .15rem .65rem; overflow-wrap: anywhere; }
 .sh-message-user { padding: .65rem .8rem; border-radius: var(--sh-radius); background: var(--sh-panel); }
 .sh .sh-message-label { margin-bottom: .15rem; color: var(--sh-muted); font-size: .8rem; font-weight: 650; }
 .sh-composer { padding: .65rem; border: 1px solid var(--sh-control-line); border-radius: .85rem; background: var(--sh-surface); }

@@ -1,5 +1,6 @@
 """Verify the first chat send renders and reconciles optimistically."""
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 import tempfile
 import threading
@@ -27,7 +28,7 @@ from django.core.management import call_command
 from django.core.wsgi import get_wsgi_application
 from django.db import connections
 
-from superharry.models import ChatLimits
+from superharry.models import ChatLimits, Conversation, Message
 
 call_command("migrate", verbosity=0)
 ChatLimits.objects.get_or_create(pk=1)
@@ -72,8 +73,17 @@ if __name__ == "__main__":
             page.wait_for_url(base + "/")
 
             page.locator("#message").fill("First delayed message")
+            def persist_first_message():
+                try:
+                    conversation = Conversation.objects.create(owner=user, title="First delayed message")
+                    Message.objects.create(conversation=conversation, role=Message.Role.USER, content=conversation.title)
+                finally:
+                    connections.close_all()
+
             def accept_after_delay(route):
                 time.sleep(3.0)
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    executor.submit(persist_first_message).result()
                 route.fulfill(
                     status=204,
                     headers={

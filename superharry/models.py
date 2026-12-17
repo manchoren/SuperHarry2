@@ -164,6 +164,7 @@ class Conversation(models.Model):
     preferred_model = models.CharField(max_length=255, default="auto")
     reasoning_effort = models.CharField(max_length=16, default="none")
     telegram_managed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now, null=True, blank=True)
     last_opened_at = models.DateTimeField(null=True, blank=True)
     seen_through = models.DateTimeField(null=True, blank=True)
 
@@ -653,6 +654,7 @@ class Message(models.Model):
     activity = models.JSONField(default=list, blank=True)
     complete = models.BooleanField(default=True)
     in_progress = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now, null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

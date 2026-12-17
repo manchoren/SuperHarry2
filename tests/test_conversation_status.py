@@ -1,10 +1,11 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.utils import timezone
 
-from superharry.models import Conversation, Message
+from superharry.models import Conversation, Message, TelegramChatLink
 
 
 class ConversationStatusTests(TestCase):
@@ -45,3 +46,48 @@ class ConversationStatusTests(TestCase):
         other.force_login(get_user_model().objects.create_user(username='status-other'))
         self.assertEqual(other.get('/chat/status/').json()['conversations'], [])
         self.assertEqual(other.post(f'/chat/{self.conversation.pk}/seen/').status_code, 404)
+
+    def test_activity_groups_and_active_group_ignore_last_opened(self):
+        now = timezone.make_aware(datetime(2026, 12, 17, 12))
+        yesterday = now - timedelta(days=1)
+        older = Conversation.objects.create(owner=self.owner, title="Older")
+        recent = Conversation.objects.create(owner=self.owner, title="Yesterday")
+        legacy = Conversation.objects.create(owner=self.owner, title="Legacy")
+        Message.objects.create(conversation=self.conversation, role="user", created_at=now - timedelta(days=730))
+        Message.objects.create(conversation=self.conversation, role="user", created_at=now)
+        Message.objects.create(conversation=recent, role="user", created_at=yesterday)
+        Message.objects.create(conversation=older, role="user", created_at=yesterday - timedelta(days=1))
+        Message.objects.create(
+            conversation=legacy, role="assistant", created_at=None,
+            completed_at=now - timedelta(hours=1),
+        )
+        with patch("django.utils.timezone.now", return_value=now):
+            self.client.post(f"/chat/{older.pk}/seen/", {"opened": "1"})
+            items = self.client.get("/chat/status/").json()["conversations"]
+            self.assertEqual(
+                [(item["id"], item["group"]) for item in items],
+                [(self.conversation.pk, "today"), (legacy.pk, "today"), (recent.pk, "yesterday"), (older.pk, "older")],
+            )
+            new_chat = self.client.get("/").context["conversation_groups"]
+            active_chat = self.client.get(f"/chat/{older.pk}/").context["conversation_groups"]
+        self.assertEqual([key for key, group in new_chat.items() if group["open"]], ["today"])
+        self.assertEqual([key for key, group in active_chat.items() if group["open"]], ["today", "older"])
+
+    def test_telegram_indicator_follows_live_link(self):
+        other_chat = Conversation.objects.create(owner=self.owner, title="Other", telegram_managed=True)
+        link = TelegramChatLink.objects.create(
+            account=self.owner, telegram_user_id=42, private_chat_id=42,
+            active_conversation=self.conversation,
+        )
+
+        def linked_ids():
+            items = self.client.get("/chat/status/").json()["conversations"]
+            return [item["id"] for item in items if item["telegram_linked"]]
+
+        self.assertEqual(linked_ids(), [self.conversation.pk])
+        link.active_conversation = other_chat
+        link.save(update_fields=("active_conversation",))
+        self.assertEqual(linked_ids(), [other_chat.pk])
+        link.revoked_at = timezone.now()
+        link.save(update_fields=("revoked_at",))
+        self.assertEqual(linked_ids(), [])

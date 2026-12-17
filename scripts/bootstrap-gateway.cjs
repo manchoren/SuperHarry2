@@ -135,7 +135,7 @@ async function bootstrap(input) {
       baseUrl: "http://host.docker.internal:18084/v1",
     }, [{
       name: input.llamaCppModel, available: true, contextWindow: input.llamaCppContextWindow,
-      timeoutMs: input.llamaCppModel.startsWith("qwen4:") ? 240000 : undefined,
+      timeoutMs: input.llamaCppModel.startsWith("qwen4:") ? 600000 : undefined,
     }], {cookie, inference: input.inference, management: input.management});
     return {localRoute: routes[input.llamaCppModel] || ""};
   }

@@ -1783,3 +1783,15 @@ msgstr "En espera"
 
 msgid "Discover tools automatically"
 msgstr "Buscar herramientas automáticamente"
+
+#: superharry/chat.py superharry/templates/includes/navigation.html
+msgid "Yesterday"
+msgstr "Ayer"
+
+#: superharry/chat.py superharry/templates/includes/navigation.html
+msgid "Older"
+msgstr "Anteriores"
+
+#: superharry/chat.py superharry/templates/includes/navigation.html
+msgid "Telegram"
+msgstr "Telegram"

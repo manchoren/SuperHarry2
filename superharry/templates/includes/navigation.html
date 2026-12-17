@@ -31,7 +31,32 @@
   {% if show_conversations %}
   <nav class="conversation-nav" aria-label="{% translate 'Conversations' %}" data-status-url="{% url 'conversation-status' %}"{% if conversation %} data-active-id="{{ conversation.pk }}" data-seen-url="{% url 'conversation-seen' conversation.pk %}"{% endif %}>
     <h2>{% translate "Conversations" %}</h2>
-    <ul>{% for item in conversations %}<li class="conversation-row"><a href="{% url 'chat-history' item.pk %}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }} <small class="conversation-state" data-conversation-id="{{ item.pk }}" aria-live="polite"></small></a><form method="post" action="{% url 'conversation-delete' item.pk %}" class="conversation-delete-form">{% csrf_token %}<input type="hidden" name="confirmed" value="1">{% if conversation and item.pk != conversation.pk %}<input type="hidden" name="return_to_conversation" value="{{ conversation.pk }}">{% endif %}<button type="submit" class="conversation-delete" aria-label="{% blocktranslate with title=item.title %}Delete conversation: {{ title }}{% endblocktranslate %}" title="{% translate 'Delete conversation' %}" onclick="return confirm('{% translate "Permanently delete this conversation?" %}')"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-trash"></use></svg></button></form></li>{% empty %}<li class="muted">{% translate "No conversations yet" %}</li>{% endfor %}</ul>
+    {% for key, group in conversation_groups.items %}
+      <details class="conversation-group" data-group="{{ key }}"{% if group.open %} open{% endif %}>
+        <summary>{{ group.label }}</summary>
+        <ul>
+          {% for item in group.rows %}
+            <li class="conversation-row" data-row-conversation-id="{{ item.id }}">
+              <a href="{{ item.url }}"{% if item.id == conversation.pk %} aria-current="page"{% endif %}>
+                <span class="conversation-row-heading">
+                  <span class="conversation-title">{{ item.title }}</span>
+                  <span class="conversation-telegram" role="img" aria-label="{% translate 'Telegram' %}" title="{% translate 'Telegram' %}"{% if not item.telegram_linked %} hidden{% endif %}><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-telegram"></use></svg></span>
+                </span>
+                <small class="conversation-state" data-conversation-id="{{ item.id }}" aria-live="polite"></small>
+              </a>
+              <form method="post" action="{% url 'conversation-delete' item.id %}" class="conversation-delete-form">
+                {% csrf_token %}
+                <input type="hidden" name="confirmed" value="1">
+                {% if conversation and item.id != conversation.pk %}<input type="hidden" name="return_to_conversation" value="{{ conversation.pk }}">{% endif %}
+                <button type="submit" class="conversation-delete" aria-label="{% blocktranslate with title=item.title %}Delete conversation: {{ title }}{% endblocktranslate %}" title="{% translate 'Delete conversation' %}" onclick="return confirm('{% translate "Permanently delete this conversation?" %}')"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-trash"></use></svg></button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endfor %}
+    <p class="muted conversation-empty"{% if conversation_groups.today.rows or conversation_groups.yesterday.rows or conversation_groups.older.rows %} hidden{% endif %}>{% translate "No conversations yet" %}</p>
+    <template class="conversation-telegram-template"><span class="conversation-telegram" role="img" aria-label="{% translate 'Telegram' %}" title="{% translate 'Telegram' %}" hidden><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-telegram"></use></svg></span></template>
   </nav>
   {% endif %}
 </aside>{% endif %}

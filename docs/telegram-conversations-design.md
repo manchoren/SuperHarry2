@@ -17,6 +17,7 @@ SuperHarry2 selects the conversation's model route and calls OmniRoute. Telegram
 ## Conversation settings
 
 - Telegram Settings lists the account's Telegram conversations, identifies the active conversation, and allows the user to create, open, switch, and delete conversations. Each opens as a regular conversation in the web app.
+- The web sidebar shows a Telegram icon on the right of the conversation currently selected by the account's verified private Telegram chat. The icon follows the active selection and disappears after revocation. The existing status poll refreshes it after a switch, reset, or unlink.
 - Use the regular model catalog and selection validation. The Telegram settings picker changes the active conversation's saved model. Switching conversations restores that conversation's model. A new conversation uses the current Telegram selection.
 - `/reset` creates and activates a conversation with empty history. It carries forward the selected model and saved-memory setting, keeps the old conversation available, and confirms the switch in Telegram.
 - Apply the regular conversation deletion confirmation and behavior. Deleting the active conversation clears the selection. The next ordinary message creates a conversation unless the user has selected one.

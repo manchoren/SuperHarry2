@@ -132,6 +132,7 @@ pre { overflow-x: auto; }
 .conversation-nav::-webkit-scrollbar { display: none; }
 .conversation-nav h2 { margin: 0 .6rem .45rem; }
 .conversation-nav a { min-height: 2.25rem; padding: .3rem .6rem; font-size: .875rem; }
+.conversation-empty { margin: .4rem .6rem; }
 .conversation-state { display: block; font-size: .7rem; }
 .chat-welcome { text-align: center; margin: clamp(3rem, 12vh, 8rem) 0 2rem; font-size: clamp(1.35rem, 2vw, 1.8rem); font-weight: 600; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }

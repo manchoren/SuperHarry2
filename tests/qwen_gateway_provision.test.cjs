@@ -10,12 +10,13 @@ test("Qwen provisioning requests a longer timeout only on its llama.cpp connecti
     id: "local-node", name: "SuperHarry2 llama.cpp", prefix: "superharry-llama",
     apiType: "chat", baseUrl: "http://host.docker.internal:18084/v1",
   };
-  const input = { password: "test", inference: "inference", management: "management", llamaCppModel: model };
+  const input = { password: "test", inference: "inference", management: "management", llamaCppModel: model, llamaCppContextWindow: 65536 };
   const responses = new Map([
     ["/api/auth/login", {}],
     ["/api/provider-nodes", { nodes: [provider] }],
-    ["/api/providers", { connections: [{ id: "local-connection", provider: provider.id }] }],
-    ["/api/providers/local-connection", { connection: { providerSpecificData: { timeoutMs: 240000 } } }],
+    ["/api/providers", { connections: [{ id: "local-connection", provider: provider.id, providerSpecificData: { timeoutMs: 240000 } }] }],
+    ["/api/providers/local-connection", { connection: { providerSpecificData: { timeoutMs: 600000 } } }],
+    ["/api/provider-models", {}],
     ["/api/provider-models?provider=local-node", { models: [{ id: model }] }],
     ["/v1/models", { data: [{ id: `superharry-llama/${model}` }] }],
   ]);
@@ -42,6 +43,7 @@ test("Qwen provisioning requests a longer timeout only on its llama.cpp connecti
   });
   assert.equal(result.localRoute, `superharry-llama/${model}`);
   assert.deepEqual(writes, [
-    ["/api/providers/local-connection", { providerSpecificData: { timeoutMs: 240000 } }],
+    ["/api/providers/local-connection", { providerSpecificData: { timeoutMs: 600000 } }],
+    ["/api/provider-models", { provider: provider.id, modelId: model, contextWindowOverride: 65536 }],
   ]);
 });
