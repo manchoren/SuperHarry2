@@ -24,7 +24,7 @@ Users can explicitly ask the agent to convert selected office files to PDF or un
 
 ## Implementation decisions
 
-- Advertise `read-docx`, `create-docx`, `read-pdf`, `create-pdf`, `read-xlsx`, and `create-xlsx` as separate capabilities. Resolve legacy `docx`, `pdf`, and `xlsx` references according to their existing read or create operation. Keep those aliases out of agent discovery.
+- Advertise `docx`, `pdf` and `xlsx` with `read` and `create` operations. Keep former action names as hidden aliases under the [operation contract](skill-operations-spec.md).
 - Include `convert` in discovery with the explicit `office-to-pdf` and `pdf-to-docx` operations and their bounded options. Configure the queue and converter worker in the supported Docker Desktop runtime. Discovery reports when a required worker is unavailable.
 - Return skill invocation rejections to the agent as structured tool results with a stable error code, retryability, and safe corrective guidance. For example, a DOCX conversion requested through `read-docx` identifies `convert` and `office-to-pdf`, while an invalid conversion option identifies the field to correct. An unavailable worker is a runtime blocker. Ask the user only when required input is missing or ambiguous.
 - Allow bounded recovery in the same Chat submission using the same authorized attachment. Reject identical retries within the turn. Once a job is accepted, track it by its job ID and avoid duplicate dispatch or output. Apply existing file authorization, limits, and worker isolation to every attempt.

@@ -20,6 +20,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 ## 3. Skills and isolated execution
 
 - Repository and locally managed skills are discovered dynamically. Local skill management, preparation, execution, transition, cancellation, and recovery use one skill lifecycle boundary.
+- Verify [skill operations](skill-operations-spec.md) across discovery, selective guidance, authorization and isolated execution. Cover document aliases, local preparation and single-purpose compatibility.
 - Jobs run in disposable containers without direct network, application credentials, or a Docker socket. Resource limits, bounded outputs, cleanup, owner-scoped results, and approved network mediation are required.
 - CSV summary, document, image, conversion, and browser skills run only from an explicit eligible user request with the selected owned inputs.
 - Browser runtime and consent boundaries follow [the Playwright runtime contract](playwright-browser.md).

@@ -1,5 +1,7 @@
 # Document skills
 
+The [operation contract](skill-operations-spec.md) defines discovery, invocation and compatibility for these three families.
+
 The bundled `pdf`, `docx`, and `xlsx` skills adapt the corresponding Anthropic Agent Skills from commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` of [anthropics/skills](https://github.com/anthropics/skills). The original `SKILL.md` for each is retained in its `references` directory along with the upstream Apache-2.0 license. The local `SKILL.md` and Python entrypoint deliberately narrow and adapt the upstream workflows to SuperHarry's fixed isolated worker; the upstream instructions assume tools such as Node, Pandoc, LibreOffice, pandas, or unrestricted command execution that this worker does not provide.
 
 The worker image installs the pinned packages in `requirements-skill.txt` at image build time. The tested primary dependencies are pypdf 7.2.0 (BSD-3-Clause), ReportLab 5.1.2 (BSD), python-docx 1.2.0 (MIT), openpyxl 3.1.5 (MIT), and Pillow 13.0.0 (MIT-CMU). The pinned transitive dependencies are charset-normalizer 3.5.3 (MIT), lxml 6.1.3 (BSD-3-Clause), typing-extensions 4.16.0 (PSF-2.0), et-xmlfile 2.0.0 (MIT), and defusedxml 0.7.1 (PSFL). License information was inspected from the installed distribution metadata; upstream package licenses remain included in the installed distributions.

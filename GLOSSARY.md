@@ -42,6 +42,9 @@ _Avoid_: Provider health, route configuration
 
 ## Skills and files
 
+**Skill operation**
+A named action selected within a skill, such as reading or creating a PDF. Each operation has its own input and authorization requirements.
+
 **Conversation workspace**:
 Owner-scoped persistent storage for files associated with a Conversation, bounded by conversation and account byte and file-count limits.
 
