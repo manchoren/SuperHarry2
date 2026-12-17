@@ -411,6 +411,126 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(transport.document_attempts, 2)
         self.assertEqual(delivery.file_delivery_outcomes[0]["state"], "confirmed")
 
+    def test_reply_callback_resend_rejects_approval_denial_and_revocation_states(self):
+        from superharry.telegram import handle_telegram_update
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        for index, (state, outcome) in enumerate((
+            ("awaiting_approval", "approval_required"),
+            ("denied", "approval_denied"),
+            ("blocked", "link_unavailable"),
+            ("exhausted", "exhausted"),
+        ), start=1):
+            reply = Message.objects.create(
+                conversation=self.conversation,
+                role=Message.Role.ASSISTANT,
+                content="Must not resend",
+                complete=True,
+            )
+            submission = ChatSubmission.objects.create(
+                owner=self.owner,
+                reply=reply,
+                key=f"{index:08d}-0000-0000-0000-{index:012d}",
+                fingerprint="synthetic",
+                active=False,
+            )
+            TelegramReplyDelivery.objects.create(
+                account=self.owner,
+                chat_submission=submission,
+                original_answer="Must not resend",
+                state=state,
+                delivery_outcome=outcome,
+            )
+            before = len(transport.messages)
+            result = handle_telegram_update({
+                "update_id": 700 + index,
+                "callback_query": {
+                    "id": f"reply-resend-{index}",
+                    "data": f"telegram_reply:{submission.pk}:resend",
+                    "from": {"id": 987654},
+                    "message": {"chat": {"id": 123456, "type": "private"}},
+                },
+            }, transport=transport)
+            self.assertEqual(result["state"], state if state != "blocked" else "blocked")
+            self.assertFalse(result["dispatched"])
+            self.assertEqual(len(transport.messages), before)
+
+    def test_artifact_processing_suspension_marks_delivery_blocked(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class SuspendingArtifactTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+                self.owner = None
+
+            def send_document(self, chat_id, name, payload):
+                self.documents.append({"chat_id": chat_id, "name": name, "payload": bytes(payload)})
+                self.owner.is_active = False
+                self.owner.save(update_fields=("is_active",))
+                return {"confirmed": True, "status": "confirmed", "document": {"name": name}}
+
+        transport = SuspendingArtifactTransport()
+        transport.owner = self.owner
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="cccccccc-cccc-cccc-cccc-cccccccccccc",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "account_suspended")
+        self.assertEqual(delivery.file_delivery_outcomes[-1]["state"], "blocked")
+
+    def test_artifact_processing_revocation_marks_delivery_blocked(self):
+        from superharry.telegram import telegram_reply_delivery
+
+        class RevokingArtifactTransport(SimulatedTelegramTransport):
+            def __init__(self):
+                super().__init__(confirmed=True)
+
+            def send_document(self, chat_id, name, payload):
+                self.documents.append({"chat_id": chat_id, "name": name, "payload": bytes(payload)})
+                self.link.revoked_at = timezone.now()
+                self.link.save(update_fields=("revoked_at",))
+                return {"confirmed": True, "status": "confirmed", "document": {"name": name}}
+
+        transport = RevokingArtifactTransport()
+        transport.link = self.link
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            fingerprint="synthetic",
+            active=False,
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Approved answer",
+            state="pending",
+        )
+
+        result = telegram_reply_delivery(submission.pk, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(delivery.state, "blocked")
+        self.assertEqual(delivery.delivery_outcome, "link_unavailable")
+        self.assertEqual(delivery.file_delivery_outcomes[-1]["state"], "blocked")
+        self.assertNotEqual(delivery.state, "uncertain")
+
     def test_direct_reply_recovery_cannot_exceed_retry_bound(self):
         from superharry.telegram import recover_telegram_reply_deliveries, telegram_reply_delivery
 
