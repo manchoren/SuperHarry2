@@ -251,6 +251,12 @@ class DeploymentTelegramTransport:
     def __init__(self, api):
         self.api = api
 
+    def download_document(self, file_id, limit):
+        from superharry.telegram import BotApiTransport
+        transport = BotApiTransport(self.api.token)
+        transport.api_base = self.api.api_base
+        return transport.download_document(file_id, limit)
+
     def send_message(self, chat_id, text, reply_markup=None):
         return self.api.send_message(chat_id, text, reply_markup)
 

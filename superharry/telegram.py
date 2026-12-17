@@ -1,6 +1,7 @@
 import hashlib
 import ipaddress
 import json
+import re
 import secrets
 import urllib.parse
 import urllib.request
@@ -10,6 +11,7 @@ from uuid import UUID
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import models, transaction
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpRequest, JsonResponse, QueryDict
 from django.utils.datastructures import MultiValueDict
 from django.shortcuts import redirect
@@ -231,6 +233,19 @@ class BotApiTransport:
             raise RuntimeError("Telegram bot token unavailable")
         self.token = token
         self.api_base = getattr(settings, "TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
+
+    def download_document(self, file_id, limit):
+        request = urllib.request.Request(
+            f"{self.api_base}/bot{self.token}/getFile",
+            data=urllib.parse.urlencode({"file_id": file_id}).encode(),
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            metadata = json.load(response)["result"]
+        path = metadata["file_path"]
+        if not re.fullmatch(r"[A-Za-z0-9_/-]+[.][A-Za-z0-9]+", path) or metadata.get("file_size", 0) > limit:
+            raise ValueError("Invalid Telegram file metadata")
+        with urllib.request.urlopen(f"{self.api_base}/file/bot{self.token}/{path}", timeout=30) as response:
+            return response.read(limit + 1)
 
     def send_message(self, chat_id, text, reply_markup=None):
         payload = {"chat_id": chat_id, "text": text}
@@ -684,6 +699,8 @@ def _callback_parts(data):
 
 def _is_retrieval_intent(text):
     normalized = (text or "").casefold()
+    if re.search(r"\b(generate|create|make|write|compose|convert|produce)\b", normalized):
+        return False
     has_file_type = any(
         term in normalized
         for term in (
@@ -718,6 +735,27 @@ def telegram_reply_delivery_may_dispatch(delivery):
         and delivery.state != "delivered"
         and delivery.retry_count < TELEGRAM_REPLY_RETRY_BOUND
     )
+
+
+def _reply_chunks(answer, reply):
+    # Keep the original answer immutable so retries reproduce the same chunk indexes.
+    boundaries = {0, len(answer)}
+    if reply and answer == reply.content.strip():
+        leading = len(reply.content) - len(reply.content.lstrip())
+        for row in reply.activity:
+            if row.get("kind") == "text":
+                offset = row.get("offset", 0) - leading
+                if 0 < offset < len(answer):
+                    boundaries.add(offset)
+    # Some gateways flatten multiple sentences into one streamed text segment.
+    boundaries.update(match.start() for match in re.finditer(
+        r"(?<=[.!?])(?=(?:The|Let|I|Here|This|It|Please|You|Now)(?:\s|['\u2019]))", answer
+    ))
+    cuts = sorted(boundaries)
+    for start, end in zip(cuts, cuts[1:]):
+        part = answer[start:end].strip()
+        for index in range(0, len(part), 4096):
+            yield part[index:index + 4096]
 
 
 def telegram_reply_delivery(submission_id, transport=None):
@@ -763,7 +801,7 @@ def telegram_reply_delivery(submission_id, transport=None):
 
     answer = delivery.original_answer
     delivery.last_attempt_at = timezone.now()
-    chunks = [answer[index:index + 4096] for index in range(0, max(len(answer), 1), 4096)]
+    chunks = list(_reply_chunks(answer, submission.reply)) or [answer]
     chunk_outcomes = list(delivery.text_chunk_outcomes or [])
     chunk_outcomes_by_index = {
         item.get("index"): item
@@ -1032,7 +1070,7 @@ def finalize_telegram_reply_delivery_for_run(job_id, outcome, transport=None):
     return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
 
 
-def _submit_regular_chat(account, link, text, update_id, transport):
+def _submit_regular_chat(account, link, text, update_id, transport, attachment=None):
     from .chat import send
     from .models import ChatSubmission, Conversation
 
@@ -1055,7 +1093,7 @@ def _submit_regular_chat(account, link, text, update_id, transport):
     if conversation is None:
         request.POST["model"] = link.saved_model
         request.POST["memory_enabled"] = "on" if link.saved_memory_enabled else "off"
-    request.FILES = MultiValueDict()
+    request.FILES = MultiValueDict({"attachment": [attachment]} if attachment else {})
     request.META["Idempotency-Key"] = str(submission_key)
     request.META["HTTP_IDEMPOTENCY_KEY"] = str(submission_key)
 
@@ -1523,10 +1561,29 @@ def handle_telegram_update(update, transport=None):
             return {"created": False, "state": retrieval.state, "request_id": retrieval.pk, "dispatched": False}
 
         text = (message.get("text") or "").strip()
-        if not text or text.startswith("/start"):
+        document = message.get("document")
+        attachment = None
+        if document:
+            try:
+                limit = settings.CHAT_ATTACHMENT_MAX_BYTES
+                size = document.get("file_size")
+                if size is not None and size > limit:
+                    raise ValueError
+                payload = _resolve_transport(transport).download_document(document["file_id"], limit)
+                if not payload or len(payload) > limit or (size is not None and len(payload) != size):
+                    raise ValueError
+                name = Path((document.get("file_name") or "document").replace("\\", "/")).name
+                attachment = SimpleUploadedFile(name, payload)
+            except Exception:
+                _send_message(transport, link.private_chat_id, gettext(
+                    "Could not import this document. Check the file size and send it again."
+                ))
+                return {"created": False, "state": "blocked", "dispatched": False}
+            text = (message.get("caption") or "").strip() or gettext("Uploaded a file.")
+        elif not text or text.startswith("/start"):
             return {"created": False, "state": "blocked", "dispatched": False}
 
-        if text.casefold() == "/reset":
+        if not attachment and text.casefold() in {"/reset", "/restart"}:
             previous = link.active_conversation
             model = previous.preferred_model if previous is not None else link.saved_model
             memory_enabled = previous.memory_enabled if previous is not None else link.saved_memory_enabled
@@ -1553,7 +1610,7 @@ def handle_telegram_update(update, transport=None):
             .order_by("-created_at", "-pk")
             .first()
         )
-        if held is not None:
+        if not attachment and held is not None:
             matches = _apply_clarified_retrieval(held, account, text)
             buttons = _review_proceed_hold_cancel_keyboard(held.pk)
             proposed = held.proposed_file or {}
@@ -1583,10 +1640,10 @@ def handle_telegram_update(update, transport=None):
                 "review_hold": held.review_hold,
             }
 
-        if not _is_retrieval_intent(text):
+        if attachment or not _is_retrieval_intent(text):
             inbound.update_type = "chat"
             inbound.save(update_fields=("update_type",))
-            result = _submit_regular_chat(account, link, text, update_id, transport)
+            result = _submit_regular_chat(account, link, text, update_id, transport, attachment)
             if result.get("submission_id"):
                 submission = ChatSubmission.objects.select_related("reply").filter(
                     owner=account,

@@ -670,6 +670,8 @@ def _activity_tool_label(name):
 
 
 def _update_activity(reply, row):
+    if row.get("kind") == "text" and reply.content:
+        row = {**row, "offset": len(reply.content)}
     activity = list(reply.activity or [])
     state = row.get("state")
     if row.get("kind") == "reasoning":

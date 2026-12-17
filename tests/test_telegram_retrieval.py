@@ -131,6 +131,74 @@ class TelegramRetrievalTests(TestCase):
             content_type="application/json",
         )
 
+    def test_flattened_sentences_split_without_breaking_file_names(self):
+        from superharry.telegram import _reply_chunks
+        self.assertEqual(list(_reply_chunks("PDF.The file is report.The.pdf", None)),
+                         ["PDF.", "The file is report.The.pdf"])
+
+    def test_oversized_document_is_rejected_before_download(self):
+        from superharry.telegram import handle_telegram_update
+        transport = SimulatedTelegramTransport()
+        with self.settings(CHAT_ATTACHMENT_MAX_BYTES=8), patch.object(
+            transport, "download_document", create=True
+        ) as download:
+            result = handle_telegram_update({
+                "update_id": 44,
+                "message": {"chat": {"id": 123456, "type": "private"},
+                            "from": {"id": 987654}, "document": {"file_id": "test", "file_size": 9}},
+            }, transport)
+        self.assertEqual(result["state"], "blocked")
+        download.assert_not_called()
+        self.assertIn("Could not import", transport.messages[0]["text"])
+
+    def test_telegram_regression_generation(self):
+        from superharry.telegram import _is_retrieval_intent
+        self.assertFalse(_is_retrieval_intent('generate a pdf with the text "PDF" and send to me'))
+        self.assertFalse(_is_retrieval_intent('just generate a PDF and give me it'))
+        self.assertTrue(_is_retrieval_intent('send the converted PDF'))
+
+    def test_telegram_regression_restart(self):
+        from superharry.telegram import handle_telegram_update
+        result = handle_telegram_update({
+            "update_id": 42,
+            "message": {"chat": {"id": 123456, "type": "private"},
+                        "from": {"id": 987654}, "text": "/restart"},
+        }, transport=SimulatedTelegramTransport())
+        self.assertEqual(result["state"], "reset")
+
+    def test_telegram_regression_document_and_model_rounds(self):
+        from superharry.telegram import handle_telegram_update
+
+        def inference(submission, *args, **kwargs):
+            reply = submission.reply
+            reply.content = "PDF.Another file is ready."
+            reply.activity = [{"kind": "text"}, {"kind": "text", "offset": 4}]
+            reply.complete = True
+            reply.in_progress = False
+            reply.save()
+            class Execution(list):
+                def close(self):
+                    pass
+            return Execution([{"done": True}])
+
+        update = {"update_id": 43, "message": {
+            "chat": {"id": 123456, "type": "private"}, "from": {"id": 987654},
+            "document": {"file_id": "test", "file_name": "tasks.pdf", "file_size": 9},
+        }}
+        transport = SimulatedTelegramTransport()
+        with patch.object(transport, "download_document", create=True, return_value=b"%PDF-test") as download, patch(
+            "superharry.chat_turns.execute_coordinated_message", side_effect=inference
+        ), patch("superharry.chat.available_route_catalog", return_value={"test/free": {"id": "test/free"}}), self.settings(
+            OMNIROUTE_URL="http://synthetic-inference.invalid", OMNIROUTE_API_KEY="test", CHAT_MODEL="test/free",
+        ):
+            result = handle_telegram_update(update, transport)
+            handle_telegram_update(update, transport)
+        self.assertEqual(result["state"], "delivered")
+        download.assert_called_once()
+        prompt = ChatSubmission.objects.get(owner=self.owner).reply.prompt
+        self.assertEqual(bytes(prompt.attachments.get(name="tasks.pdf").payload), b"%PDF-test")
+        self.assertEqual([m["text"] for m in transport.messages], ["PDF.", "Another file is ready."])
+
     def test_ordinary_text_uses_regular_chat_and_replayed_update_is_one_submission(self):
         from superharry.telegram import handle_telegram_update
         import superharry.chat_turns as chat_turns
