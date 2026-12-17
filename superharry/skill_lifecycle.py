@@ -76,7 +76,11 @@ def preparation_job_outcome(job_id, directory=None):
 def execution_outcome(run, directory=None):
     if directory is None:
         directory = spool()
-    return run_result(directory, run)
+    outcome = run_result(directory, run)
+    if outcome is not None:
+        from .telegram import finalize_telegram_reply_delivery_for_run
+        finalize_telegram_reply_delivery_for_run(run.job_id, outcome)
+    return outcome
 
 
 def delivery_state(run, directory=None):

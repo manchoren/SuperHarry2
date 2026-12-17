@@ -593,7 +593,7 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(result["state"], "awaiting_approval")
         self.assertIn(approval_url, transport.messages[-1]["text"])
 
-    def test_revoked_link_blocks_web_approval_execution(self):
+    def test_web_only_external_approval_does_not_require_telegram_link(self):
         from superharry.models import SkillOutbox
 
         run = SkillRun.objects.exclude(pk=self.run.pk).first()
@@ -610,6 +610,88 @@ class TelegramRetrievalTests(TestCase):
             execution=run,
             payload={},
             state="awaiting_consent",
+        )
+        self.link.revoked_at = timezone.now()
+        self.link.save(update_fields=("revoked_at",))
+        self.client.force_login(self.owner)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("superharry.skill_views.spool", return_value=Path(directory)):
+                response = self.client.post(
+                    reverse("browser-task-decision", args=(run.job_id,)),
+                    {"decision": "approve"},
+                )
+
+        self.assertNotEqual(response.status_code, 409)
+        outbox.refresh_from_db()
+        self.assertNotEqual(outbox.state, "blocked")
+
+    def test_skill_finalization_hooks_telegram_delivery_in_production(self):
+        from superharry.skill_lifecycle import execution_outcome
+        from superharry.models import TelegramReplyDelivery
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).first()
+        if run is None:
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=self.reply,
+            )
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=run.reply,
+            key="55555555-5555-5555-5555-555555555555",
+            fingerprint="synthetic",
+            active=False,
+        )
+        TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Awaiting approved result",
+            state="awaiting_execution",
+        )
+        run.reply.content = "Approved final Telegram answer"
+        run.reply.save(update_fields=("content",))
+        with patch("superharry.skill_lifecycle.run_result", return_value={"status": "complete", "output": "Approved result"}), patch(
+            "superharry.telegram.telegram_reply_delivery",
+            return_value={"dispatched": True, "confirmed": True, "state": "delivered"},
+        ) as deliver:
+            outcome = execution_outcome(run)
+
+        self.assertEqual(outcome["status"], "complete")
+        deliver.assert_called_once_with(submission.pk, transport=None)
+
+    def test_revoked_link_blocks_web_approval_execution(self):
+        from superharry.models import SkillOutbox, TelegramReplyDelivery
+
+        run = SkillRun.objects.exclude(pk=self.run.pk).first()
+        if run is None:
+            run = SkillRun.objects.create(
+                owner=self.owner,
+                skill_name="playwright",
+                repository_skill=True,
+                reply=self.reply,
+            )
+        outbox = SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=self.owner,
+            execution=run,
+            payload={},
+            state="awaiting_consent",
+        )
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="44444444-4444-4444-4444-444444444444",
+            fingerprint="synthetic",
+            active=False,
+        )
+        TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Telegram answer",
+            state="awaiting_approval",
         )
         self.link.revoked_at = timezone.now()
         self.link.save(update_fields=("revoked_at",))

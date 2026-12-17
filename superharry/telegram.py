@@ -861,6 +861,34 @@ def deny_telegram_reply_delivery_for_run(job_id):
     return {"dispatched": False, "state": "denied"}
 
 
+def finalize_telegram_reply_delivery_for_run(job_id, outcome, transport=None):
+    run = SkillRun.objects.select_related("reply", "owner").filter(job_id=job_id).first()
+    if run is None or run.reply_id is None:
+        return {"dispatched": False, "state": "not_found"}
+    delivery = (
+        TelegramReplyDelivery.objects.select_related("chat_submission", "account")
+        .filter(chat_submission__reply_id=run.reply_id)
+        .first()
+    )
+    if delivery is None:
+        return {"dispatched": False, "state": "not_found"}
+    if delivery.state in {"delivered", "denied", "blocked"}:
+        return {"dispatched": False, "state": delivery.state}
+    if not isinstance(outcome, dict) or outcome.get("status") != "complete":
+        delivery.state = "uncertain"
+        delivery.delivery_outcome = "skill_not_complete"
+        delivery.last_attempt_at = timezone.now()
+        delivery.save(update_fields=("state", "delivery_outcome", "last_attempt_at", "updated_at"))
+        return {"dispatched": False, "state": "uncertain"}
+
+    run.reply.refresh_from_db(fields=("content",))
+    final_answer = (run.reply.content or "").strip()
+    if final_answer:
+        delivery.original_answer = final_answer
+        delivery.save(update_fields=("original_answer", "updated_at"))
+    return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
+
+
 def _submit_regular_chat(account, link, text, update_id, transport):
     from .chat import send
     from .models import ChatSubmission, Conversation

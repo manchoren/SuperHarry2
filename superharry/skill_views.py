@@ -32,7 +32,7 @@ from .account_state import lock_account, lock_active_account
 from .telegram import active_telegram_link, deny_telegram_reply_delivery_for_run
 from . import browser_handoff
 from .browser_tasks import consent_is_current, consent_path, validate_browser_handoff_url, validate_browser_url
-from .models import Message, SkillArtifact, SkillOutbox, SkillRun, VmSkill
+from .models import Message, SkillArtifact, SkillOutbox, SkillRun, TelegramReplyDelivery, VmSkill
 from .skill_files import validate_skill_files
 from .skill_jobs import _browser_session_is_active, dispatch_lifecycle, dispatch_one, encode_job, import_artifacts, pending_network_requests, spool
 from .skill_lifecycle import (
@@ -276,14 +276,15 @@ def browser_task_decision(request, job_id):
                     task_consent.unlink(missing_ok=True)
                     publish(directory / f"{job_id}.skill-result", b'{"status":"failed","reason":"browser_consent_denied"}', replace=True)
                 else:
-                    if active_telegram_link(request.user) is None:
+                    telegram_delivery = TelegramReplyDelivery.objects.filter(
+                        chat_submission__reply_id=job.reply_id
+                    ).first() if job.reply_id else None
+                    if telegram_delivery is not None and active_telegram_link(request.user) is None:
                         outbox.state = "blocked"
                         outbox.save(update_fields=("state",))
-                        delivery = getattr(job.reply, "telegram_reply_delivery", None)
-                        if delivery is not None:
-                            delivery.state = "blocked"
-                            delivery.delivery_outcome = "link_unavailable"
-                            delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+                        telegram_delivery.state = "blocked"
+                        telegram_delivery.delivery_outcome = "link_unavailable"
+                        telegram_delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
                         return HttpResponse("Telegram access was revoked.", status=409)
                     search_task = outbox.payload.get("search_task") is True
                     owner_handoff = request.POST.get("owner_handoff") == "on" and not search_task
@@ -342,7 +343,6 @@ def browser_task_decision(request, job_id):
                     outbox.state = "pending"
                     outbox.save(update_fields=("payload", "state"))
                     if job.reply_id:
-                        from .models import TelegramReplyDelivery
                         TelegramReplyDelivery.objects.filter(
                             chat_submission__reply_id=job.reply_id
                         ).update(
