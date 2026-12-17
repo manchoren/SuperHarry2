@@ -8,12 +8,54 @@ import signal
 import time
 import urllib.parse
 import urllib.request
+import ipaddress
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
 
 class ReceiverApiError(RuntimeError):
     pass
+
+
+def process_is_alive(pid):
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if not process:
+            return False
+        try:
+            exit_code = ctypes.c_ulong()
+            if not ctypes.windll.kernel32.GetExitCodeProcess(process, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == 259
+        finally:
+            ctypes.windll.kernel32.CloseHandle(process)
+    if Path("/proc").exists():
+        return Path("/proc", str(pid)).exists()
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def unlink_with_retry(path):
+    for _ in range(50):
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.02)
 
 
 class TelegramReceiverApi:
@@ -114,46 +156,44 @@ def preflight_receiver(api, expected_username=None):
 def active_receiver_lock(lock_path):
     path = Path(lock_path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    acquired = False
     try:
-        descriptor = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:
-        stale = False
-        try:
-            pid = int(path.read_text(encoding="ascii").strip())
-            if os.name == "nt":
-                stale = pid != os.getpid()
-            elif Path("/proc").exists():
-                stale = not Path("/proc", str(pid)).exists()
-            else:
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    stale = True
-                except PermissionError:
-                    stale = False
-                except OSError:
-                    stale = True
-        except (FileNotFoundError, ValueError, UnicodeDecodeError, OSError):
-            stale = True
-        if not stale:
-            raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        try:
-            descriptor = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError as exc:
-            raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
-    try:
+        descriptor = os.open(str(temp), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.write(descriptor, str(os.getpid()).encode("ascii"))
         os.close(descriptor)
+        try:
+            os.link(str(temp), str(path))
+            acquired = True
+        except FileExistsError as exc:
+            try:
+                pid = int(path.read_text(encoding="ascii").strip())
+            except (FileNotFoundError, ValueError, UnicodeDecodeError, OSError):
+                pid = None
+            stale = pid is None
+            if pid is not None:
+                stale = not process_is_alive(pid)
+            if not stale:
+                raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
+            unlink_with_retry(path)
+            try:
+                os.link(str(temp), str(path))
+                acquired = True
+            except FileExistsError as exc:
+                raise ReceiverApiError(f"One active Telegram receiver is required; lock exists: {path}") from exc
+        if not acquired:
+            raise ReceiverApiError(f"Could not acquire Telegram receiver lock: {path}")
         yield
     finally:
         try:
-            path.unlink()
+            temp.unlink()
         except FileNotFoundError:
             pass
+        if acquired:
+            try:
+                unlink_with_retry(path)
+            except FileNotFoundError:
+                pass
 
 
 def load_polling_offset(path):
@@ -206,7 +246,38 @@ def configure_webhook(api):
         raise ReceiverApiError("TELEGRAM_WEBHOOK_URL is required in webhook mode")
     if not secret:
         raise ReceiverApiError("TELEGRAM_WEBHOOK_SECRET is required in webhook mode")
+    allowed_hosts = {
+        host.strip().strip("[]").lower()
+        for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    validate_webhook_contract(url, allowed_hosts)
     api.set_webhook(url, secret)
+
+
+def validate_webhook_contract(url, allowed_hosts):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() != "https":
+        raise ReceiverApiError("TELEGRAM_WEBHOOK_URL must use HTTPS")
+    if not parsed.hostname:
+        raise ReceiverApiError("TELEGRAM_WEBHOOK_URL must contain a public hostname")
+    hostname = parsed.hostname.lower().rstrip(".")
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        address = None
+    if address is not None:
+        raise ReceiverApiError("TELEGRAM_WEBHOOK_URL must not use an IP address")
+    if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".localhost"):
+        raise ReceiverApiError("TELEGRAM_WEBHOOK_URL must use a public hostname")
+    configured = {str(host).strip().strip("[]").lower() for host in (allowed_hosts or set())}
+    if hostname not in configured:
+        raise ReceiverApiError(
+            "TELEGRAM_WEBHOOK_URL hostname is not included in DJANGO_ALLOWED_HOSTS"
+        )
+    if not parsed.path.startswith("/"):
+        raise ReceiverApiError("TELEGRAM_WEBHOOK_URL must contain a public webhook path")
+    return True
 
 
 def run_polling(api, lock_path, offset_path):

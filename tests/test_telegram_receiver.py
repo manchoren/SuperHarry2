@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 from pathlib import Path
 from unittest import TestCase
 
@@ -38,6 +39,35 @@ class TelegramReceiverTests(TestCase):
                 with self.assertRaises(ReceiverApiError):
                     with active_receiver_lock(path):
                         pass
+
+    def test_atomic_lock_is_visible_only_with_complete_pid_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "receiver.lock"
+            with active_receiver_lock(path):
+                content = path.read_text(encoding="ascii").strip()
+                self.assertEqual(int(content), os.getpid())
+
+    def test_atomic_lock_allows_exactly_one_concurrent_receiver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "receiver.lock"
+            entered = []
+            barrier = threading.Barrier(6)
+
+            def acquire(index):
+                barrier.wait()
+                try:
+                    with active_receiver_lock(path):
+                        entered.append(index)
+                        threading.Event().wait(0.05)
+                except ReceiverApiError:
+                    pass
+
+            threads = [threading.Thread(target=acquire, args=(index,)) for index in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(len(entered), 1)
 
     def test_atomic_lock_releases_a_crashed_receiver(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -81,10 +111,29 @@ class TelegramReceiverTests(TestCase):
             secret_path.write_text("private-secret\n", encoding="utf-8")
             os.environ["TELEGRAM_WEBHOOK_URL"] = "https://telegram.example.com/telegram/webhook/"
             os.environ["TELEGRAM_WEBHOOK_SECRET_FILE"] = str(secret_path)
+            os.environ["DJANGO_ALLOWED_HOSTS"] = "telegram.example.com"
             os.environ.pop("TELEGRAM_WEBHOOK_SECRET", None)
             api = RecordingApi()
             configure_webhook(api)
             self.assertEqual(api.secret, "private-secret")
+
+    def test_webhook_contract_rejects_http_private_and_unconfigured_hosts(self):
+        from scripts.telegram_receiver import validate_webhook_contract
+
+        allowed = {"telegram.example.com"}
+        for url in (
+            "http://telegram.example.com/telegram/webhook/",
+            "https://localhost/telegram/webhook/",
+            "https://127.0.0.1/telegram/webhook/",
+            "https://10.0.0.8/telegram/webhook/",
+            "https://other.example.com/telegram/webhook/",
+        ):
+            with self.assertRaises(ReceiverApiError):
+                validate_webhook_contract(url, allowed)
+        self.assertTrue(validate_webhook_contract(
+            "https://telegram.example.com/telegram/webhook/",
+            allowed,
+        ))
 
 
 class TelegramDeploymentTests(TestCase):
