@@ -97,6 +97,34 @@ def handle_telegram_conversation_action(request, telegram_link, action):
         telegram_link.save(update_fields=("active_conversation", "saved_model", "saved_memory_enabled"))
         return telegram_link, gettext("Telegram conversation created.")
 
+    if action == "telegram-conversation-model":
+        conversation_id = request.POST.get("conversation_id")
+        if str(conversation_id) != str(telegram_link.active_conversation_id):
+            raise ValueError(gettext("Select the active Telegram conversation to change its model."))
+        conversation = Conversation.objects.filter(
+            owner=request.user,
+            pk=conversation_id,
+        ).first()
+        if conversation is None:
+            raise ValueError(gettext("Conversation not found."))
+        model = request.POST.get("model", "auto")
+        try:
+            route_catalog = available_route_catalog()
+        except GatewayFailure:
+            raise
+        if len(model) > 255 or not telegram_selection_is_enabled(
+            model,
+            route_catalog,
+            conversation.preferred_model,
+        ):
+            raise ValueError(gettext("Select a configured model."))
+        conversation.preferred_model = model
+        conversation.telegram_managed = True
+        conversation.save(update_fields=("preferred_model", "telegram_managed"))
+        telegram_link.saved_model = model
+        telegram_link.save(update_fields=("saved_model",))
+        return telegram_link, gettext("Telegram conversation model updated.")
+
     conversation = Conversation.objects.filter(
         owner=request.user,
         pk=request.POST.get("conversation_id"),
@@ -122,24 +150,6 @@ def handle_telegram_conversation_action(request, telegram_link, action):
         close_workspace_admission(request.user, conversation)
         conversation.delete()
         return telegram_link, gettext("Telegram conversation deleted.")
-    if action == "telegram-conversation-model":
-        model = request.POST.get("model", "auto")
-        try:
-            route_catalog = available_route_catalog()
-        except GatewayFailure:
-            raise
-        if len(model) > 255 or not telegram_selection_is_enabled(
-            model,
-            route_catalog,
-            conversation.preferred_model,
-        ):
-            raise ValueError(gettext("Select a configured model."))
-        conversation.preferred_model = model
-        conversation.telegram_managed = True
-        conversation.save(update_fields=("preferred_model", "telegram_managed"))
-        telegram_link.saved_model = model
-        telegram_link.save(update_fields=("saved_model",))
-        return telegram_link, gettext("Telegram conversation model updated.")
     return telegram_link, gettext("Conversation not found.")
 
 

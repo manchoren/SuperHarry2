@@ -353,6 +353,65 @@ class TelegramLinkTests(TestCase):
         self.assertEqual(conversation_arg.owner_id, self.user.pk)
         self.assertFalse(Conversation.objects.filter(pk=conversation.pk).exists())
 
+    def test_model_selection_rejects_inactive_and_cross_owner_conversations(self):
+        link = self.link_account()
+        active = Conversation.objects.create(
+            owner=self.user,
+            title="Active Telegram",
+            preferred_model="test/active",
+            telegram_managed=True,
+        )
+        inactive = Conversation.objects.create(
+            owner=self.user,
+            title="Inactive Telegram",
+            preferred_model="test/inactive",
+            telegram_managed=True,
+        )
+        link.active_conversation = active
+        link.saved_model = "test/active"
+        link.save(update_fields=("active_conversation", "saved_model"))
+
+        catalog = {
+            "test/active": {"id": "test/active", "name": "Active"},
+            "test/inactive": {"id": "test/inactive", "name": "Inactive"},
+            "test/replacement": {"id": "test/replacement", "name": "Replacement"},
+        }
+        with patch("superharry.soul.available_route_catalog", return_value=catalog):
+            inactive_response = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-model",
+                "conversation_id": inactive.pk,
+                "model": "test/replacement",
+            })
+        self.assertEqual(inactive_response.status_code, 400)
+        inactive.refresh_from_db()
+        active.refresh_from_db()
+        link.refresh_from_db()
+        self.assertEqual(inactive.preferred_model, "test/inactive")
+        self.assertEqual(active.preferred_model, "test/active")
+        self.assertEqual(link.saved_model, "test/active")
+
+        other = get_user_model().objects.create_user(
+            username="telegram-model-other",
+            password="other-synthetic-password",
+        )
+        other_conversation = Conversation.objects.create(
+            owner=other,
+            title="Other owner",
+            preferred_model="test/other",
+            telegram_managed=True,
+        )
+        with patch("superharry.soul.available_route_catalog", return_value=catalog):
+            cross_owner_response = self.client.post(reverse("account-settings"), {
+                "action": "telegram-conversation-model",
+                "conversation_id": other_conversation.pk,
+                "model": "test/replacement",
+            })
+        self.assertEqual(cross_owner_response.status_code, 400)
+        other_conversation.refresh_from_db()
+        link.refresh_from_db()
+        self.assertEqual(other_conversation.preferred_model, "test/other")
+        self.assertEqual(link.saved_model, "test/active")
+
     def test_create_and_model_selection_use_gateway_catalog_validation(self):
         link = self.link_account()
         ModelVisibility.objects.create(model_id="test/disabled", enabled=False)
