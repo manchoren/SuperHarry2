@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -243,6 +244,41 @@ class CoordinatedTurnTests(TestCase):
         with mock.patch("superharry.skill_lifecycle.preparation_status", return_value="Prepared"):
             shared = load_skill_operation_guidance("owner-only", "read", owner=other)
         self.assertEqual(shared["guidance"], "Owner-only read guidance.")
+
+    def test_repository_dispatch_rechecks_docx_and_xlsx_operation_payloads(self):
+        from superharry.models import SkillRun
+        from superharry.skill_jobs import validate_repository_operation_dispatch
+
+        docx = SkillRun(skill_name="docx", operation="create")
+        docx_payload = {
+            "operation": "run",
+            "files": {
+                "main.py": Path("superharry/skills/docx/main.py").read_text(
+                    encoding="utf-8"
+                ),
+            },
+            "entrypoint": "main.py",
+            "input": '{"operation":"create","filename":"report.txt","text":"ok"}',
+            "dependencies": [],
+            "wheels": {},
+        }
+        with self.assertRaises(ValueError) as docx_failure:
+            validate_repository_operation_dispatch(docx, docx_payload)
+        self.assertIn("filename", str(docx_failure.exception))
+
+        xlsx = SkillRun(skill_name="xlsx", operation="create")
+        xlsx_payload = dict(docx_payload)
+        xlsx_payload["files"] = {
+            "main.py": Path("superharry/skills/xlsx/main.py").read_text(
+                encoding="utf-8"
+            ),
+        }
+        xlsx_payload["input"] = (
+            '{"operation":"create","filename":"table.xlsx","sheets":[]}'
+        )
+        with self.assertRaises(ValueError) as xlsx_failure:
+            validate_repository_operation_dispatch(xlsx, xlsx_payload)
+        self.assertIn("sheet", str(xlsx_failure.exception).lower())
 
     def test_pdf_alias_and_operation_contract_rejects_invalid_calls(self):
         from superharry.chat_turns import (

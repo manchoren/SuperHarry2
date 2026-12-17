@@ -178,6 +178,10 @@ def _has_excluded_resource(text):
             "bsd license",
             "mozilla public license",
             "creative commons",
+            "license",
+            "licence",
+            "gpl",
+            "unrelated upstream",
         ))
     )
 
@@ -237,6 +241,27 @@ def _validate_operation_declaration(operation, declaration, handlers):
         outside_allowed = set(required) - set(allowed)
         if outside_allowed:
             raise ValueError("The requested operation payload declaration is invalid.")
+    integer_limits = (
+        "text_max_length",
+        "title_max_length",
+        "sheets_max_count",
+        "rows_max_count",
+        "values_max_count",
+    )
+    for key in integer_limits:
+        if key in payload and (
+            type(payload[key]) is not int or payload[key] < 0
+        ):
+            raise ValueError("The requested operation payload declaration is invalid.")
+    if "text_encoding" in payload and not isinstance(payload["text_encoding"], str):
+        raise ValueError("The requested operation payload declaration is invalid.")
+    if "filename_suffix" in payload and (
+        not isinstance(payload["filename_suffix"], str)
+        or not payload["filename_suffix"].startswith(".")
+        or "/" in payload["filename_suffix"]
+        or "\\" in payload["filename_suffix"]
+    ):
+        raise ValueError("The requested operation payload declaration is invalid.")
     file_selection = declaration.get("file_selection", {})
     if not isinstance(file_selection, dict):
         raise ValueError("The requested operation file selection declaration is invalid.")

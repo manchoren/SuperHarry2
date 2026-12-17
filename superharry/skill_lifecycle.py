@@ -3,6 +3,7 @@
 import hashlib
 import base64
 import json
+from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
@@ -493,6 +494,76 @@ def request_execution(
                     f"Missing required payload field: {missing[0]}.",
                     status=400,
                 )
+            filename_suffix = payload.get("filename_suffix")
+            if filename_suffix is not None and "filename" in request:
+                filename = request["filename"]
+                if (
+                    not isinstance(filename, str)
+                    or not filename
+                    or len(filename) > 120
+                    or Path(filename).name != filename
+                    or any(char in filename for char in "\\/\x00\r\n")
+                    or not filename.lower().endswith(filename_suffix)
+                ):
+                    raise LifecycleError(
+                        f"filename must be a simple {filename_suffix} filename at most 120 characters.",
+                        status=400,
+                    )
+            if "text" in request:
+                text = request["text"]
+                text_max = payload.get("text_max_length")
+                if not isinstance(text, str) or (
+                    isinstance(text_max, int) and len(text) > text_max
+                ):
+                    raise LifecycleError(
+                        "text exceeds the declared operation limit.",
+                        status=400,
+                    )
+                if payload.get("text_encoding") == "latin-1":
+                    try:
+                        text.encode("latin-1")
+                    except UnicodeEncodeError:
+                        raise LifecycleError(
+                            "The text does not match the declared Latin-1 encoding.",
+                            status=400,
+                        ) from None
+            if "title" in request:
+                title = request["title"]
+                title_max = payload.get("title_max_length")
+                if not isinstance(title, str) or (
+                    isinstance(title_max, int) and len(title) > title_max
+                ):
+                    raise LifecycleError(
+                        "title exceeds the declared operation limit.",
+                        status=400,
+                    )
+            if "sheets" in request:
+                sheets = request["sheets"]
+                sheets_max = payload.get("sheets_max_count", 5)
+                rows_max = payload.get("rows_max_count", 1000)
+                values_max = payload.get("values_max_count", 30)
+                if not isinstance(sheets, list) or len(sheets) > sheets_max:
+                    raise LifecycleError(
+                        "sheets exceeds the declared operation limit.",
+                        status=400,
+                    )
+                for sheet in sheets:
+                    if not isinstance(sheet, dict) or not isinstance(sheet.get("rows"), list):
+                        raise LifecycleError(
+                            "The sheets payload is invalid.",
+                            status=400,
+                        )
+                    if len(sheet["rows"]) > rows_max:
+                        raise LifecycleError(
+                            "A sheet exceeds the declared row limit.",
+                            status=400,
+                        )
+                    for row in sheet["rows"]:
+                        if not isinstance(row, list) or len(row) > values_max:
+                            raise LifecycleError(
+                                "A row exceeds the declared value limit.",
+                                status=400,
+                            )
         outcome = preparation_outcome(preparation, directory)
         if outcome is None or outcome.get("status") != "complete":
             raise LifecycleError("Prepare this skill before running it.", status=409)

@@ -131,22 +131,114 @@ def validate_repository_operation_dispatch(run, payload):
     validated = payload.get("skill_operation") or payload.get("validated_operation") or operation
     if validated != operation:
         raise ValueError("The validated operation does not match the payload.")
-    if name == "pdf":
-        allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "text"}
-        unknown_fields = set(request) - allowed_fields
+    from .text_skills import (
+        SKILLS_DIRECTORY,
+        _validate_operation_declaration,
+        parse_definition,
+        repository_path,
+    )
+    try:
+        definition_path = repository_path(SKILLS_DIRECTORY, name)
+        if definition_path.name != "SKILL.md":
+            raise ValueError("The repository skill executable is unavailable.")
+        definition = parse_definition(definition_path)
+    except (OSError, UnicodeError, ValueError, KeyError):
+        raise ValueError("The repository skill declaration is unavailable.") from None
+    declaration = definition["operations"].get(operation)
+    if declaration is None:
+        raise ValueError(f"Unsupported {name} operation.")
+    try:
+        _validate_operation_declaration(
+            operation,
+            declaration,
+            set(definition["handlers"]) | {operation},
+        )
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    payload_declaration = declaration.get("payload", {})
+    allowed_fields = payload_declaration.get("allowed")
+    required_fields = payload_declaration.get("required", ["operation"])
+    if allowed_fields is not None:
+        unknown_fields = set(request) - set(allowed_fields)
         if unknown_fields:
             raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
-        if operation == "create":
-            filename = request.get("filename", "document.pdf")
+    missing_fields = [field for field in required_fields if field not in request]
+    if missing_fields:
+        raise ValueError(f"Missing required payload field: {missing_fields[0]}.")
+    if operation == "read":
+        file_selection = declaration.get("file_selection", {})
+        count = file_selection.get("count")
+        formats = file_selection.get("formats")
+        if count is not None and count != 1:
+            raise ValueError("The repository read operation declaration is invalid.")
+        if formats is not None and formats != [name]:
+            raise ValueError("The repository read operation declaration is invalid.")
+    if operation == "create":
+        filename = request.get(
+            "filename",
+            "document.pdf" if name == "pdf" else "document.docx" if name == "docx" else "workbook.xlsx",
+        )
+        suffix = payload_declaration.get("filename_suffix", f".{name}")
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or len(filename) > 120
+            or Path(filename).name != filename
+            or any(char in filename for char in "\\/\x00\r\n")
+            or not filename.lower().endswith(suffix)
+        ):
+            raise ValueError(
+                f"filename must be a simple {suffix} filename at most 120 characters."
+            )
+        if name == "pdf":
             text = request.get("text")
-            if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".pdf"):
-                raise ValueError("filename must be a simple .pdf filename at most 120 characters.")
-            if not isinstance(text, str) or len(text) > 20000:
+            text_max_length = payload_declaration.get("text_max_length", 20000)
+            if not isinstance(text, str) or len(text) > text_max_length:
                 raise ValueError("text must be a string of at most 20,000 characters.")
-            try:
-                text.encode("latin-1")
-            except UnicodeEncodeError:
-                raise ValueError("PDF creation supports Latin-1 text only.") from None
+            encoding = payload_declaration.get("text_encoding", "latin-1")
+            if encoding == "latin-1":
+                try:
+                    text.encode("latin-1")
+                except UnicodeEncodeError:
+                    raise ValueError("PDF creation supports Latin-1 text only.") from None
+        if name == "docx":
+            text = request.get("text")
+            title = request.get("title", "")
+            if not isinstance(text, str) or len(text) > payload_declaration.get("text_max_length", 20000):
+                raise ValueError("text must be a string of at most 20,000 characters.")
+            if not isinstance(title, str) or len(title) > payload_declaration.get("title_max_length", 200):
+                raise ValueError("title must be a string of at most 200 characters.")
+        if name == "xlsx":
+            sheets = request.get("sheets")
+            if not isinstance(sheets, list) or not 1 <= len(sheets) <= payload_declaration.get("sheets_max_count", 5):
+                raise ValueError("Provide between one and five sheets.")
+            names = set()
+            for sheet in sheets:
+                if (
+                    not isinstance(sheet, dict)
+                    or not isinstance(sheet.get("name"), str)
+                    or not isinstance(sheet.get("rows"), list)
+                    or len(sheet["rows"]) > payload_declaration.get("rows_max_count", 1000)
+                ):
+                    raise ValueError("Provide sheet names and at most 1,000 rows.")
+                sheet_name = sheet["name"]
+                if (
+                    not 1 <= len(sheet_name) <= 31
+                    or any(char in sheet_name for char in r'\/*?:[]')
+                    or sheet_name.casefold() in names
+                ):
+                    raise ValueError("Sheet names must be unique, valid and at most 31 characters.")
+                names.add(sheet_name.casefold())
+                for row in sheet["rows"]:
+                    if (
+                        not isinstance(row, list)
+                        or len(row) > payload_declaration.get("values_max_count", 30)
+                        or any(
+                            not isinstance(value, (str, int, float, bool, type(None)))
+                            for value in row
+                        )
+                    ):
+                        raise ValueError("Rows may contain up to 30 scalar values.")
     input_files = payload.get("input_files", [])
     if not isinstance(input_files, list):
         raise ValueError("The selected file payload is invalid.")
@@ -243,6 +335,54 @@ def validate_local_operation_dispatch(run, payload):
     missing = [field for field in required if field not in request]
     if missing:
         raise ValueError(f"Missing required payload field: {missing[0]}.")
+    filename_suffix = payload_declaration.get("filename_suffix")
+    if filename_suffix is not None:
+        filename = request.get("filename")
+        if filename is not None and (
+            not isinstance(filename, str)
+            or not filename
+            or len(filename) > 120
+            or Path(filename).name != filename
+            or any(char in filename for char in "\\/\x00\r\n")
+            or not filename.lower().endswith(filename_suffix)
+        ):
+            raise ValueError(
+                f"filename must be a simple {filename_suffix} filename at most 120 characters."
+            )
+    if "text" in request:
+        text = request["text"]
+        text_max = payload_declaration.get("text_max_length")
+        if not isinstance(text, str) or (
+            isinstance(text_max, int) and len(text) > text_max
+        ):
+            raise ValueError("text exceeds the declared operation limit.")
+        if payload_declaration.get("text_encoding") == "latin-1":
+            try:
+                text.encode("latin-1")
+            except UnicodeEncodeError:
+                raise ValueError("The text does not match the declared Latin-1 encoding.") from None
+    if "title" in request:
+        title = request["title"]
+        title_max = payload_declaration.get("title_max_length")
+        if not isinstance(title, str) or (
+            isinstance(title_max, int) and len(title) > title_max
+        ):
+            raise ValueError("title exceeds the declared operation limit.")
+    if "sheets" in request:
+        sheets = request["sheets"]
+        sheets_max = payload_declaration.get("sheets_max_count", 5)
+        rows_max = payload_declaration.get("rows_max_count", 1000)
+        values_max = payload_declaration.get("values_max_count", 30)
+        if not isinstance(sheets, list) or len(sheets) > sheets_max:
+            raise ValueError("sheets exceeds the declared operation limit.")
+        for sheet in sheets:
+            if not isinstance(sheet, dict) or not isinstance(sheet.get("rows"), list):
+                raise ValueError("The sheets payload is invalid.")
+            if len(sheet["rows"]) > rows_max:
+                raise ValueError("A sheet exceeds the declared row limit.")
+            for row in sheet["rows"]:
+                if not isinstance(row, list) or len(row) > values_max:
+                    raise ValueError("A row exceeds the declared value limit.")
     file_selection = declaration.get("file_selection", {})
     count = file_selection.get("count")
     input_files = payload.get("input_files", [])

@@ -23,6 +23,8 @@ operations:
       allowed: [operation, filename, title, text]
       required: [operation, text]
       filename_suffix: .docx
+      text_max_length: 20000
+      title_max_length: 200
     guidance: references/CREATE.md
 references:
   read: references/READ.md

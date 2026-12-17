@@ -2895,7 +2895,7 @@ class ChatTests(TestCase):
     def test_skill_lookup_filters_then_loads_only_requested_usage(self):
         for index, (name, args) in enumerate([
             ("discover_skills", {"extension": ".docx"}),
-            ("load_skill_guidance", {"name": "convert"}),
+            ("load_skill_guidance", {"name": "pdf", "operation": "read"}),
         ]):
             event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": str(index),
                      "function": {"name": name, "arguments": json.dumps(args)}}]}}]}
@@ -2905,7 +2905,9 @@ class ChatTests(TestCase):
         catalog, detail = [json.loads(m["content"]) for m in self.requests[-1][2]["messages"] if m["role"] == "tool"]
         self.assertEqual({item["name"] for item in catalog}, {"convert", "docx"})
         self.assertTrue(all("usage" not in item for item in catalog))
-        self.assertIn("office-to-pdf", detail["usage"])
+        self.assertEqual(detail["skill"], "pdf")
+        self.assertEqual(detail["operation"], "read")
+        self.assertIn("exactly one owned PDF", detail["guidance"])
 
     def test_chat_catalog_exposes_one_pdf_family_and_hides_legacy_aliases(self):
         event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "skills-1", "function": {"name": "discover_skills", "arguments": "{}"}}]}}]}
