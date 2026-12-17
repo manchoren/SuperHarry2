@@ -66,24 +66,50 @@
     </div>
   </section>
 
-  <section class="settings-card sh-card{% if active_settings_section == "telegram" %} is-active{% endif %}" id="telegram" role="tabpanel" aria-labelledby="telegram-heading">
-    <h2 id="telegram-heading">{% translate "Telegram" %}</h2>
-    {% if telegram_notice %}<p class="sh-status settings-feedback" role="status">{{ telegram_notice }}</p>{% endif %}
-    {% if telegram_link %}
-      <p class="sh-status" role="status">{% translate "A private Telegram chat is linked to this account." %}</p>
-      <div class="telegram-conversations">
+  <section class="telegram-settings-panel{% if active_settings_section == "telegram" %} is-active{% endif %}" id="telegram" role="tabpanel" aria-labelledby="telegram-heading">
+    <div class="telegram-settings-columns">
+      <div class="settings-card sh-card telegram-connection">
+        <h2 id="telegram-heading">{% translate "Telegram" %}</h2>
+        {% if telegram_notice %}<p class="sh-status settings-feedback" role="status">{{ telegram_notice }}</p>{% endif %}
+        {% if telegram_link %}
+          <p class="sh-status" role="status">{% translate "A private Telegram chat is linked to this account." %}</p>
+          <form method="post" action="{% url 'telegram-link-revoke' %}" class="sh-actions">
+            {% csrf_token %}
+            <button class="sh-button sh-button-danger" type="submit">{% translate "Revoke Telegram chat" %}</button>
+          </form>
+        {% else %}
+          <p class="sh-muted">{% translate "Generate a short-lived link and open it in the private chat with the SuperHarry bot." %}</p>
+          <form method="post" action="{% url 'telegram-link-challenge' %}" class="sh-actions">
+            {% csrf_token %}
+            <button class="sh-button sh-button-primary" type="submit">{% translate "Create Telegram link" %}</button>
+          </form>
+          {% if telegram_challenge %}
+            {% if TELEGRAM_BOT_USERNAME %}
+              <p><a class="sh-button sh-button-secondary" href="https://t.me/{{ TELEGRAM_BOT_USERNAME }}?start={{ telegram_challenge.token }}">{% translate "Open SuperHarry in Telegram" %}</a></p>
+            {% else %}
+              <p><code>{{ telegram_challenge.token }}</code></p>
+            {% endif %}
+          {% endif %}
+        {% endif %}
+      </div>
+      {% if telegram_link %}
+      <div class="settings-card sh-card telegram-conversations">
         <h3>{% translate "Telegram conversations" %}</h3>
         {% for conversation in telegram_conversations %}
           <div class="telegram-conversation">
-            <strong>{{ conversation.title }}</strong>
-            {% if conversation.pk == telegram_active_conversation_id %}<span class="sh-status">{% translate "Active" %}</span>{% endif %}
-            <a class="sh-button sh-button-secondary" href="{% url 'chat-history' conversation_id=conversation.pk %}">{% translate "Open in web" %}</a>
-            <form method="post" action="{% url 'account-settings' %}">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="telegram-conversation-switch">
-              <input type="hidden" name="conversation_id" value="{{ conversation.pk }}">
-              <button class="sh-button sh-button-secondary" type="submit">{% translate "Switch" %}</button>
-            </form>
+            <div class="telegram-conversation-title">
+              <strong>{{ conversation.title }}</strong>
+              {% if conversation.pk == telegram_active_conversation_id %}<span class="sh-status">{% translate "Active" %}</span>{% endif %}
+            </div>
+            <div class="sh-actions">
+              <a class="sh-button sh-button-secondary" href="{% url 'chat-history' conversation_id=conversation.pk %}">{% translate "Open in web" %}</a>
+              <form method="post" action="{% url 'account-settings' %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="telegram-conversation-switch">
+                <input type="hidden" name="conversation_id" value="{{ conversation.pk }}">
+                <button class="sh-button sh-button-secondary" type="submit">{% translate "Switch" %}</button>
+              </form>
+            </div>
             {% if conversation.pk == telegram_active_conversation_id %}
               <form method="post" action="{% url 'account-settings' %}" class="telegram-model-form">
                 {% csrf_token %}
@@ -119,24 +145,8 @@
           <button class="sh-button sh-button-primary" type="submit">{% translate "Create conversation" %}</button>
         </form>
       </div>
-      <form method="post" action="{% url 'telegram-link-revoke' %}" class="sh-actions">
-        {% csrf_token %}
-        <button class="sh-button sh-button-danger" type="submit">{% translate "Revoke Telegram chat" %}</button>
-      </form>
-    {% else %}
-      <p class="sh-muted">{% translate "Generate a short-lived link and open it in the private chat with the SuperHarry bot." %}</p>
-      <form method="post" action="{% url 'telegram-link-challenge' %}" class="sh-actions">
-        {% csrf_token %}
-        <button class="sh-button sh-button-primary" type="submit">{% translate "Create Telegram link" %}</button>
-      </form>
-      {% if telegram_challenge %}
-        {% if TELEGRAM_BOT_USERNAME %}
-          <p><a class="sh-button sh-button-secondary" href="https://t.me/{{ TELEGRAM_BOT_USERNAME }}?start={{ telegram_challenge.token }}">{% translate "Open SuperHarry in Telegram" %}</a></p>
-        {% else %}
-          <p><code>{{ telegram_challenge.token }}</code></p>
-        {% endif %}
       {% endif %}
-    {% endif %}
+    </div>
   </section>
 
   <section class="settings-card sh-card agent-card{% if active_settings_section == "agent" %} is-active{% endif %}" id="agent" role="tabpanel" aria-labelledby="agent-heading">
