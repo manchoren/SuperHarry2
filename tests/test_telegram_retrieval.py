@@ -531,6 +531,59 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(delivery.file_delivery_outcomes[-1]["state"], "blocked")
         self.assertNotEqual(delivery.state, "uncertain")
 
+    def test_awaiting_execution_blocks_core_callback_and_recovery_dispatch(self):
+        from superharry.telegram import (
+            handle_telegram_update,
+            recover_telegram_reply_deliveries,
+            telegram_reply_delivery,
+        )
+        import superharry.chat_turns as chat_turns
+
+        transport = SimulatedTelegramTransport(confirmed=True)
+        submission = ChatSubmission.objects.create(
+            owner=self.owner,
+            reply=self.reply,
+            key="dddddddd-dddd-dddd-dddd-dddddddddddd",
+            fingerprint="synthetic",
+            active=False,
+        )
+        SkillArtifact.objects.create(
+            run=self.run,
+            group=self.group,
+            name="must-not-send.docx",
+            payload=b"DOCX",
+        )
+        delivery = TelegramReplyDelivery.objects.create(
+            account=self.owner,
+            chat_submission=submission,
+            original_answer="Waiting for skill execution",
+            state="awaiting_execution",
+            delivery_outcome="execution_pending",
+        )
+
+        with patch.object(chat_turns, "execute_coordinated_message") as inference:
+            core = telegram_reply_delivery(submission.pk, transport=transport)
+            recovered = recover_telegram_reply_deliveries(transport=transport)
+            callback = handle_telegram_update({
+                "update_id": 701,
+                "callback_query": {
+                    "id": "awaiting-execution-resend",
+                    "data": f"telegram_reply:{submission.pk}:resend",
+                    "from": {"id": 987654},
+                    "message": {"chat": {"id": 123456, "type": "private"}},
+                },
+            }, transport=transport)
+
+        delivery.refresh_from_db()
+        self.assertEqual(core["state"], "awaiting_execution")
+        self.assertEqual(recovered["processed"], 0)
+        self.assertEqual(callback["state"], "awaiting_execution")
+        self.assertFalse(core["dispatched"])
+        self.assertFalse(callback["dispatched"])
+        self.assertEqual(transport.messages, [])
+        self.assertEqual(transport.documents, [])
+        inference.assert_not_called()
+
     def test_direct_reply_recovery_cannot_exceed_retry_bound(self):
         from superharry.telegram import recover_telegram_reply_deliveries, telegram_reply_delivery
 

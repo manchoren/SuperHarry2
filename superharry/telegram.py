@@ -702,6 +702,22 @@ def _is_retrieval_intent(text):
 
 
 TELEGRAM_REPLY_RETRY_BOUND = 3
+TELEGRAM_REPLY_BLOCKED_STATES = frozenset({
+    "awaiting_approval",
+    "awaiting_execution",
+    "denied",
+    "blocked",
+    "exhausted",
+})
+
+
+def telegram_reply_delivery_may_dispatch(delivery):
+    return (
+        delivery is not None
+        and delivery.state not in TELEGRAM_REPLY_BLOCKED_STATES
+        and delivery.state != "delivered"
+        and delivery.retry_count < TELEGRAM_REPLY_RETRY_BOUND
+    )
 
 
 def telegram_reply_delivery(submission_id, transport=None):
@@ -722,7 +738,7 @@ def telegram_reply_delivery(submission_id, transport=None):
         )
     if delivery.state == "delivered":
         return {"dispatched": False, "state": "delivered"}
-    if delivery.state in {"awaiting_approval", "denied", "blocked", "exhausted"}:
+    if delivery.state in TELEGRAM_REPLY_BLOCKED_STATES:
         return {"dispatched": False, "state": delivery.state}
     if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND:
         delivery.state = "exhausted"
@@ -919,7 +935,7 @@ def recover_telegram_reply_deliveries(limit=None, transport=None):
     limit = max(0, min(limit, TELEGRAM_REPLY_RECOVERY_LIMIT))
     ids = list(
         TelegramReplyDelivery.objects.filter(
-            state__in={"pending", "uncertain", "awaiting_execution"},
+            state__in={"pending", "uncertain"},
             retry_count__lt=TELEGRAM_REPLY_RETRY_BOUND,
         ).order_by("created_at", "pk").values_list("chat_submission_id", flat=True)[:limit]
     )
@@ -1241,16 +1257,19 @@ def handle_telegram_update(update, transport=None):
                                     delivery = TelegramReplyDelivery.objects.filter(
                                         chat_submission=submission
                                     ).first()
-                                    if delivery is not None and delivery.state in {
-                                        "awaiting_approval", "denied", "blocked", "exhausted",
-                                    }:
+                                    if delivery is not None and not telegram_reply_delivery_may_dispatch(delivery):
+                                        state = (
+                                            "exhausted"
+                                            if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND
+                                            else delivery.state
+                                        )
                                         return {
                                             "created": False,
-                                            "state": delivery.state,
+                                            "state": state,
                                             "submission_id": str(submission.key),
                                             "dispatched": False,
                                         }
-                                    if delivery is not None and delivery.retry_count < TELEGRAM_REPLY_RETRY_BOUND:
+                                    if telegram_reply_delivery_may_dispatch(delivery):
                                         result = telegram_reply_delivery(submission.pk, transport=transport)
                                     else:
                                         result = {"dispatched": False, "state": "exhausted"}
@@ -1318,16 +1337,19 @@ def handle_telegram_update(update, transport=None):
                             delivery = TelegramReplyDelivery.objects.filter(
                                 chat_submission=submission
                             ).first()
-                            if delivery is not None and delivery.state in {
-                                "awaiting_approval", "denied", "blocked", "exhausted",
-                            }:
+                            if delivery is not None and not telegram_reply_delivery_may_dispatch(delivery):
+                                state = (
+                                    "exhausted"
+                                    if delivery.retry_count >= TELEGRAM_REPLY_RETRY_BOUND
+                                    else delivery.state
+                                )
                                 return {
                                     "created": False,
-                                    "state": delivery.state,
+                                    "state": state,
                                     "submission_id": str(submission.key),
                                     "dispatched": False,
                                 }
-                            if delivery is not None and delivery.retry_count < TELEGRAM_REPLY_RETRY_BOUND:
+                            if telegram_reply_delivery_may_dispatch(delivery):
                                 result = telegram_reply_delivery(submission.pk, transport=transport)
                             else:
                                 result = {"dispatched": False, "state": "exhausted"}
