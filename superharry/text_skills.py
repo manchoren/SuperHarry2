@@ -6,6 +6,27 @@ import yaml
 
 SKILLS_DIRECTORY = Path(__file__).with_name("skills")
 
+LOWER_ASCII = "abcdefghijklmnopqrstuvwxyz"
+UPPER_ASCII = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+DIGITS = "0123456789"
+
+
+def _safe_skill_name(name):
+    return (
+        isinstance(name, str)
+        and 1 <= len(name) <= 48
+        and all(character in LOWER_ASCII + UPPER_ASCII + DIGITS + "_-" for character in name)
+    )
+
+
+def _safe_operation_name(name):
+    return (
+        isinstance(name, str)
+        and 1 <= len(name) <= 64
+        and name[0] in LOWER_ASCII
+        and all(character in LOWER_ASCII + DIGITS + "_-" for character in name)
+    )
+
 HIDDEN_DOCUMENT_ALIASES = frozenset({
     "read-pdf",
     "create-pdf",
@@ -41,7 +62,7 @@ def normalize_operation_declarations(raw):
                 declaration.pop("operation", None)
             else:
                 raise ValueError("Operation declarations must be names or objects.")
-            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
+            if not _safe_operation_name(name):
                 raise ValueError("Operation names must be safe.")
             if name in declarations:
                 raise ValueError("Operation declarations must be unique.")
@@ -49,7 +70,7 @@ def normalize_operation_declarations(raw):
         return declarations
     if isinstance(raw, dict):
         for name, declaration in raw.items():
-            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
+            if not _safe_operation_name(name):
                 raise ValueError("Operation names must be safe.")
             if not isinstance(declaration, dict):
                 raise ValueError("Operation declarations must be objects.")
@@ -138,9 +159,9 @@ def load_skill_operation_guidance(name, operation):
         if operation not in ("", fixed_operation):
             raise ValueError("The skill alias conflicts with the requested operation.")
         operation = fixed_operation
-    if not isinstance(name, str) or not re.fullmatch(r"[a-Za-z0-9_-]{1,48}", name):
+    if not _safe_skill_name(name):
         raise ValueError("Invalid skill name.")
-    if not isinstance(operation, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", operation):
+    if not _safe_operation_name(operation):
         raise ValueError("Specify one declared operation.")
     path = repository_path(SKILLS_DIRECTORY, name)
     if path.name != "SKILL.md" or not path.is_file():
@@ -183,9 +204,11 @@ def load_skill_operation_guidance(name, operation):
 
 def text_skill(prompt):
     parts = prompt.split(maxsplit=1)
-    if not parts or not re.fullmatch(r"/[a-z][a-z0-9-]{0,47}", parts[0]):
+    if not parts or not parts[0].startswith("/"):
         return None
     name = parts[0][1:]
+    if not (1 <= len(name) <= 48 and name[0] in LOWER_ASCII and all(character in LOWER_ASCII + DIGITS + "-" for character in name)):
+        return None
     from .models import VmSkill
     if VmSkill.objects.filter(name=name).exists():
         raise ValueError("This skill name conflicts with a VM skill.")

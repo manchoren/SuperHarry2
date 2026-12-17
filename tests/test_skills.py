@@ -296,7 +296,7 @@ class SkillCatalogTests(TransactionTestCase):
             "pdf": "Lee el texto de un PDF o crea un PDF de texto sencillo en el entorno aislado",
             "playwright": "Investiga páginas web públicas",
             "summarize": "Resume el texto pegado en el chat.",
-            "xlsx": "Lee una hoja de cálculo XLSX",
+            "xlsx": "Lee una hoja de cálculo XLSX o crea un libro básico en el entorno aislado",
         }
         for name, text in localized_descriptions.items():
             with self.subTest(name=name):

@@ -72,6 +72,186 @@ class CoordinatedTurnTests(TestCase):
             validate_action_document_skill("pdf", '{"operation":"create","filename":"report.txt","text":"ok"}')
         self.assertEqual(invalid.exception.payload["error_code"], "invalid_parameters")
 
+    def test_xlsx_alias_and_operation_contract_rejects_invalid_calls_and_limits(self):
+        from types import SimpleNamespace
+
+        from superharry.chat_turns import (
+            normalize_document_skill_invocation,
+            validate_action_document_skill,
+        )
+
+        name, normalized, operation = normalize_document_skill_invocation(
+            "read-xlsx",
+            '{"operation":"read"}',
+        )
+        self.assertEqual(name, "xlsx")
+        self.assertEqual(operation, "read")
+        self.assertEqual(json.loads(normalized)["operation"], "read")
+
+        with self.assertRaises(SkillInvocationRejection) as conflict:
+            normalize_document_skill_invocation(
+                "read-xlsx",
+                '{"operation":"create","sheets":[{"name":"Data","rows":[["Synthetic"]]}]}',
+            )
+        self.assertEqual(conflict.exception.payload["error_code"], "alias_conflict")
+        self.assertEqual(conflict.exception.payload["suggested_skill"], "xlsx")
+        self.assertEqual(conflict.exception.payload["suggested_operation"], "read")
+
+        with self.assertRaises(SkillInvocationRejection) as missing:
+            validate_action_document_skill("xlsx", "{}", [])
+        self.assertEqual(missing.exception.payload["error_code"], "missing_operation")
+
+        with self.assertRaises(SkillInvocationRejection) as no_file:
+            validate_action_document_skill("xlsx", '{"operation":"read"}', [])
+        self.assertEqual(no_file.exception.payload["error_code"], "no_eligible_file")
+
+        with self.assertRaises(SkillInvocationRejection) as wrong_file:
+            validate_action_document_skill(
+                "xlsx",
+                '{"operation":"read"}',
+                [SimpleNamespace(name="notes.docx")],
+            )
+        self.assertEqual(wrong_file.exception.payload["error_code"], "invalid_parameters")
+
+        valid_read = validate_action_document_skill(
+            "xlsx",
+            '{"operation":"read"}',
+            [SimpleNamespace(name="workbook.xlsx")],
+        )
+        self.assertEqual(valid_read, "read")
+
+        with self.assertRaises(SkillInvocationRejection) as conversion:
+            validate_action_document_skill(
+                "xlsx",
+                '{"operation":"office-to-pdf"}',
+                [SimpleNamespace(name="workbook.xlsx")],
+            )
+        self.assertEqual(conversion.exception.payload["error_code"], "wrong_skill")
+        self.assertEqual(conversion.exception.payload["suggested_skill"], "convert")
+
+        for sheets in (
+            [{"name": f"Sheet{i}", "rows": []} for i in range(6)],
+            [{"name": "Data", "rows": [["Synthetic"]] * 1001}],
+            [{"name": "Data", "rows": [["Synthetic"] * 31]}],
+        ):
+            with self.subTest(sheets=sheets[:1]):
+                with self.assertRaises(SkillInvocationRejection) as limit:
+                    validate_action_document_skill(
+                        "xlsx",
+                        json.dumps({"operation": "create", "sheets": sheets}),
+                        [],
+                    )
+                self.assertEqual(limit.exception.payload["error_code"], "invalid_parameters")
+
+    def test_xlsx_dispatch_validates_aliases_payloads_limits_and_owned_inputs(self):
+        from pathlib import Path
+
+        from django.contrib.auth import get_user_model
+
+        from superharry.models import ChatInput, SkillRun
+        from superharry.skill_jobs import validate_repository_operation_dispatch
+
+        owner = get_user_model().objects.create_user(username="xlsx-owner")
+        other = get_user_model().objects.create_user(username="xlsx-other")
+        owned = ChatInput.objects.create(
+            owner=owner,
+            name="owned.xlsx",
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            payload=b"PK synthetic XLSX",
+        )
+        foreign = ChatInput.objects.create(
+            owner=other,
+            name="foreign.xlsx",
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            payload=b"PK foreign XLSX",
+        )
+        source = Path("superharry/skills/xlsx/main.py").read_text(encoding="utf-8")
+
+        def payload(request, input_files=()):
+            return {
+                    "operation": "run",
+                    "files": {"main.py": source},
+                    "entrypoint": "main.py",
+                    "input": json.dumps(request),
+                    "dependencies": [],
+                    "wheels": {},
+                    "input_files": list(input_files),
+            }
+
+        run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="xlsx",
+            repository_skill=True,
+            selected_input_ids=[owned.pk],
+            operation="read",
+        )
+        validate_repository_operation_dispatch(
+            run,
+            payload({"operation": "read"}, [{"id": owned.pk, "name": "owned.xlsx"}]),
+        )
+
+        run.selected_input_ids = [owned.pk]
+        run.operation = "read"
+        with self.assertRaises(ValueError) as foreign_denied:
+            validate_repository_operation_dispatch(
+                    run,
+                    payload({"operation": "read"}, [{"id": foreign.pk, "name": "foreign.xlsx"}]),
+            )
+        self.assertIn("owned by or authorized", str(foreign_denied.exception))
+
+        run.operation = "create"
+        with self.assertRaises(ValueError) as too_many_sheets:
+            validate_repository_operation_dispatch(
+                    run,
+                    payload({
+                        "operation": "create",
+                        "filename": "workbook.xlsx",
+                        "sheets": [{"name": f"Sheet{i}", "rows": []} for i in range(6)],
+                    }),
+            )
+        self.assertIn("five sheets", str(too_many_sheets.exception))
+
+        alias_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="read-xlsx",
+            repository_skill=True,
+            selected_input_ids=[owned.pk],
+            operation="read",
+        )
+        validate_repository_operation_dispatch(
+            alias_run,
+            {
+                    "operation": "run",
+                    "files": {"main.py": "historical executable"},
+                    "entrypoint": "main.py",
+                    "input": json.dumps({"operation": "read"}),
+                    "dependencies": [],
+                    "wheels": {},
+                    "input_files": [{"id": owned.pk, "name": "owned.xlsx"}],
+            },
+        )
+        with self.assertRaises(ValueError) as alias_conflict:
+            validate_repository_operation_dispatch(
+                    alias_run,
+                    payload({"operation": "create", "filename": "wrong.xlsx", "sheets": [{"name": "Data", "rows": []}]}),
+            )
+        self.assertIn("hidden alias fixes operation read", str(alias_conflict.exception))
+
+    def test_xlsx_operation_guidance_is_declared_and_bounded(self):
+        from superharry.text_skills import load_skill_operation_guidance
+
+        read_guidance = load_skill_operation_guidance("xlsx", "read")
+        self.assertEqual(read_guidance["skill"], "xlsx")
+        self.assertEqual(read_guidance["operation"], "read")
+        self.assertIn("5 sheets", read_guidance["guidance"])
+        self.assertIn("1,000 rows", read_guidance["guidance"])
+        self.assertIn("30 columns", read_guidance["guidance"])
+
+        create_guidance = load_skill_operation_guidance("xlsx", "create")
+        self.assertEqual(create_guidance["operation"], "create")
+        self.assertIn("stored formulas", create_guidance["guidance"].lower())
+
+
     def test_turn_streams_events_in_order_and_persists_completion(self):
         calls = []
 

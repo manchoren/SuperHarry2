@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import sys
 import zipfile
@@ -31,7 +32,10 @@ def main():
     request = json.load(sys.stdin)
     if not isinstance(request, dict):
         raise ValueError("Expected a JSON object.")
-    if request.get("operation") == "read":
+    operation = request.get("operation")
+    if operation == "read":
+        if set(request) != {"operation"}:
+            raise ValueError("Reading accepts operation only.")
         files = json.loads(os.environ.get("SKILL_INPUT_MANIFEST", "[]"))
         if len(files) != 1 or not files[0]["name"].lower().endswith(".xlsx"):
             raise ValueError("Select exactly one XLSX file.")
@@ -44,7 +48,9 @@ def main():
                 sheets.append({"name": sheet.title, "rows": rows})
             workbook.close()
         return json.dumps({"sheets": sheets, "limits": "First 5 sheets, 1000 rows and 30 columns; formulas are not recalculated."}, ensure_ascii=False, default=str)
-    if request.get("operation") == "create":
+    if operation == "create":
+        if set(request) - {"operation", "filename", "sheets"}:
+            raise ValueError("Creation accepts operation, filename and sheets only.")
         sheets = request.get("sheets")
         if not isinstance(sheets, list) or not 1 <= len(sheets) <= 5:
             raise ValueError("Provide between one and five sheets.")
@@ -54,12 +60,14 @@ def main():
         for sheet in sheets:
             if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str) or not isinstance(sheet.get("rows"), list) or len(sheet["rows"]) > 1000:
                 raise ValueError("Provide sheet names and at most 1,000 rows per sheet.")
+            if set(sheet) - {"name", "rows"}:
+                raise ValueError("Each sheet accepts name and rows only.")
             if not 1 <= len(sheet["name"]) <= 31 or any(char in sheet["name"] for char in r'\/*?:[]') or sheet["name"].casefold() in names:
                 raise ValueError("Sheet names must be unique, valid and at most 31 characters.")
             names.add(sheet["name"].casefold())
             worksheet = workbook.create_sheet(title=sheet["name"])
             for row in sheet["rows"]:
-                if not isinstance(row, list) or len(row) > 30 or any(not isinstance(value, (str, int, float, bool, type(None))) for value in row):
+                if not isinstance(row, list) or len(row) > 30 or any(not isinstance(value, (str, int, float, bool, type(None))) or (isinstance(value, float) and not math.isfinite(value)) for value in row):
                     raise ValueError("Rows may contain up to 30 scalar values.")
                 worksheet.append(row)
         target = output_path(request.get("filename", "workbook.xlsx"))
