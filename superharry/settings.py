@@ -41,6 +41,7 @@ SKILL_INTERACTIVE_WAIT_SECONDS = int(os.environ.get("DJANGO_SKILL_INTERACTIVE_WA
 TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "")
 TELEGRAM_LINK_CHALLENGE_TTL_SECONDS = int(os.environ.get("TELEGRAM_LINK_CHALLENGE_TTL_SECONDS", "600"))
 TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+TELEGRAM_API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
 telegram_webhook_secret_file = os.environ.get("TELEGRAM_WEBHOOK_SECRET_FILE")
 if telegram_webhook_secret_file:
     try:

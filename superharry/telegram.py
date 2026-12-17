@@ -1,6 +1,8 @@
 import hashlib
 import json
 import secrets
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from uuid import UUID
 
@@ -218,6 +220,54 @@ def search_retrieval_matches(account, intent):
     return [match for match, item in candidates]
 
 
+class BotApiTransport:
+    def __init__(self, token):
+        if not token:
+            raise RuntimeError("Telegram bot token unavailable")
+        self.token = token
+        self.api_base = getattr(settings, "TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
+
+    def send_message(self, chat_id, text, reply_markup=None):
+        payload = {"chat_id": chat_id, "text": text}
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
+        url = f"{self.api_base}/bot{self.token}/sendMessage"
+        request = urllib.request.Request(
+            url,
+            data=urllib.parse.urlencode(payload).encode("utf-8"),
+            method="POST",
+        )
+        request.add_header("Content-Type", "application/x-www-form-urlencoded")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("ok") is not True:
+            return {"confirmed": False, "status": "uncertain", "telegram": result}
+        return {"confirmed": True, "status": "confirmed", "result": result["result"]}
+
+    def send_document(self, chat_id, name, payload):
+        boundary = "superharry-webhook"
+        headers = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="chat_id"\r\n\r\n'
+            f"{chat_id}\r\n"
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="document"; filename="{name}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("utf-8")
+        body = bytearray(headers)
+        body.extend(bytes(payload))
+        body.extend(f"\r\n--{boundary}--\r\n".encode("ascii"))
+        url = f"{self.api_base}/bot{self.token}/sendDocument"
+        request = urllib.request.Request(url, data=bytes(body), method="POST")
+        request.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("ok") is not True:
+            return {"confirmed": False, "status": "uncertain", "telegram": result}
+        document = (result.get("result") or {}).get("document") or {}
+        return {"confirmed": True, "status": "confirmed", "document": document, "result": result["result"]}
+
+
 def _resolve_transport(transport):
     if transport is not None:
         return transport
@@ -228,6 +278,9 @@ def _resolve_transport(transport):
     configured = getattr(settings, "TELEGRAM_DOCUMENT_TRANSPORT", None)
     if configured is None:
         configured = getattr(settings, "TELEGRAM_TRANSPORT", None)
+    receiver_mode = getattr(settings, "TELEGRAM_RECEIVER_MODE", "polling")
+    if configured is None and receiver_mode in {"webhook", "polling"}:
+        configured = BotApiTransport(getattr(settings, "TELEGRAM_BOT_TOKEN", ""))
     return configured
 
 
@@ -1195,6 +1248,9 @@ def telegram_update(request):
     webhook_secret = getattr(settings, "TELEGRAM_WEBHOOK_SECRET", "")
     if str(receiver_mode).strip().lower() == "webhook" and not webhook_secret:
         return JsonResponse({"error": "webhook secret unavailable"}, status=503)
+    bot_username = getattr(settings, "TELEGRAM_BOT_USERNAME", "").strip()
+    if str(receiver_mode).strip().lower() == "webhook" and not bot_username:
+        return JsonResponse({"error": "bot identity unavailable"}, status=503)
     supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
     if webhook_secret:
         if not supplied or supplied != webhook_secret:
@@ -1202,7 +1258,7 @@ def telegram_update(request):
 
     try:
         update = json.loads(request.body or b"{}")
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"error": "invalid update"}, status=400)
 
     message = update.get("message") or update.get("edited_message") or {}

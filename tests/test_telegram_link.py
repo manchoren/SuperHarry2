@@ -12,6 +12,7 @@ from superharry.models import TelegramChatLink, TelegramLinkChallenge
 @override_settings(
     TELEGRAM_RECEIVER_MODE="webhook",
     TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+    TELEGRAM_BOT_USERNAME="SuperHarryBot",
     ALLOWED_HOSTS=["localhost", "127.0.0.1", "telegram.example.com", "testserver"],
 )
 class TelegramLinkTests(TestCase):
@@ -177,6 +178,38 @@ class TelegramLinkTests(TestCase):
             secure=True,
         )
         self.assertEqual(response.status_code, 503)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        TELEGRAM_BOT_USERNAME="",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_https_webhook_never_starts_without_bot_identity(self):
+        response = self.client.post(
+            reverse("telegram-webhook"),
+            data={"update_id": 295995},
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 503)
+
+    @override_settings(
+        TELEGRAM_RECEIVER_MODE="webhook",
+        TELEGRAM_WEBHOOK_SECRET="exact-private-secret",
+        ALLOWED_HOSTS=["telegram.example.com"],
+    )
+    def test_malformed_webhook_json_is_rejected_with_400(self):
+        response = Client(enforce_csrf_checks=True).post(
+            reverse("telegram-webhook"),
+            data=b"{not-json",
+            content_type="application/json",
+            HTTP_HOST="telegram.example.com",
+            HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="exact-private-secret",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 400)
 
     @override_settings(
         TELEGRAM_RECEIVER_MODE="polling",

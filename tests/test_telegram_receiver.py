@@ -4,6 +4,7 @@ import tempfile
 import threading
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from scripts.telegram_receiver import (
     ReceiverApiError,
@@ -88,6 +89,17 @@ class TelegramReceiverTests(TestCase):
         result = preflight_receiver(FakeApi(), "SuperHarryBot")
         self.assertTrue(result["long_polling_allowed"])
         self.assertEqual(result["bot"]["username"], "SuperHarryBot")
+
+    def test_polling_preflight_requires_configured_bot_username(self):
+        from scripts.telegram_receiver import preflight_receiver
+
+        old = os.environ.pop("TELEGRAM_BOT_USERNAME", None)
+        try:
+            with self.assertRaises(ReceiverApiError):
+                preflight_receiver(FakeApi())
+        finally:
+            if old is not None:
+                os.environ["TELEGRAM_BOT_USERNAME"] = old
 
     def test_webhook_mode_requires_private_validation_secret(self):
         from scripts.telegram_receiver import ReceiverApiError, configure_webhook
@@ -183,3 +195,14 @@ class TelegramDeploymentTests(TestCase):
         self.assertIn("TELEGRAM_WEBHOOK_URL", receiver_section)
         self.assertIn("TELEGRAM_WEBHOOK_SECRET_FILE", receiver_section)
 
+    def test_django_webhook_resolves_bot_api_reply_and_file_transport(self):
+        from django.test import override_settings
+        from superharry.telegram import BotApiTransport, _resolve_transport
+
+        with override_settings(
+            TELEGRAM_RECEIVER_MODE="webhook",
+            TELEGRAM_BOT_TOKEN="synthetic-token",
+            TELEGRAM_API_BASE="https://api.telegram.example",
+        ):
+            transport = _resolve_transport(None)
+            self.assertIsInstance(transport, BotApiTransport)

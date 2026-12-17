@@ -143,7 +143,11 @@ def preflight_receiver(api, expected_username=None):
     me = (api.get_me().get("result") or {})
     returned_username = me.get("username")
     expected = expected_username or os.environ.get("TELEGRAM_BOT_USERNAME", "").strip()
-    if expected and returned_username != expected:
+    if not returned_username:
+        raise ReceiverApiError("Telegram getMe returned a bot with a missing username")
+    if not expected:
+        raise ReceiverApiError("TELEGRAM_BOT_USERNAME is required")
+    if returned_username != expected:
         raise ReceiverApiError("Telegram getMe returned the wrong bot")
     webhook = (api.get_webhook_info().get("result") or {})
     webhook_url = webhook.get("url") or ""

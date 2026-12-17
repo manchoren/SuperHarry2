@@ -40,6 +40,12 @@ services:
       - django
   django:
     build: .
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login/', timeout=2).read(1)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
     ports:
       - "127.0.0.1:${SUPERHARRY_PORT:-8000}:8000"
     environment:
@@ -52,6 +58,7 @@ services:
       DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-2097152}
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_RECEIVER_MODE: ${TELEGRAM_RECEIVER_MODE:-disabled}
       TELEGRAM_LINK_CHALLENGE_TTL_SECONDS: ${TELEGRAM_LINK_CHALLENGE_TTL_SECONDS:-600}
@@ -95,7 +102,7 @@ services:
       - telegram_webhook_secret
     depends_on:
       django:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   django_data:

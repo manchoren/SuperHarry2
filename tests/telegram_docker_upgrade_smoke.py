@@ -8,12 +8,16 @@ import shutil
 import subprocess
 import time
 import threading
+import shutil
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
+PROJECT = f"issue295-{uuid.uuid4().hex[:8]}"
+STATE_DIR = ROOT / ".docker-smoke" / PROJECT
 
 
 def run(*args, check=True):
@@ -31,12 +35,14 @@ def run(*args, check=True):
 
 
 def docker_output(*args):
+    if args and args[0] == "compose":
+        return run("docker", "compose", "-p", PROJECT, *args[1:]).stdout.strip()
     return run("docker", *args).stdout.strip()
 
 
 def secret_env():
-    secrets = ROOT / ".secrets"
-    secrets.mkdir(exist_ok=True)
+    secrets = STATE_DIR / "secrets"
+    secrets.mkdir(parents=True, exist_ok=True)
     (secrets / "django_secret_key").write_text("synthetic-docker-upgrade-key", encoding="utf-8")
     (secrets / "recovery_password").write_text("SyntheticRecoveryPassword123!", encoding="utf-8")
     (secrets / "workspace_worker_token").write_text("synthetic-workspace-token", encoding="utf-8")
@@ -81,7 +87,7 @@ print(json.dumps({'link':TelegramChatLink.objects.filter(account=u,telegram_user
 
 def compose(env, *args):
     result = subprocess.run(
-        ["docker", "compose", *args],
+        ["docker", "compose", "-p", PROJECT, *args],
         cwd=ROOT,
         env=env,
         text=True,
@@ -103,6 +109,10 @@ class FakeTelegramApi(BaseHTTPRequestHandler):
         params = parse_qs(body)
         if self.path.endswith("/getMe"):
             payload = {"ok": True, "result": {"id": 295295, "username": "SuperHarryBot"}}
+        elif self.path.endswith("/getWebhookInfo"):
+            payload = {"ok": True, "result": {"url": ""}}
+        elif self.path.endswith("/getUpdates"):
+            payload = {"ok": True, "result": []}
         elif self.path.endswith("/setWebhook"):
             type(self).set_webhook_calls += 1
             payload = {
@@ -154,6 +164,23 @@ def main():
             env, "exec", "-T", "django", "python", "-m", "django", "shell", "-c", VERIFY
         )
 
+        poll_env = env.copy()
+        poll_env["TELEGRAM_RECEIVER_MODE"] = "polling"
+        poll_env["TELEGRAM_WEBHOOK_URL"] = ""
+        compose(poll_env, "up", "-d", "--force-recreate", "django", "telegram-receiver")
+        time.sleep(3)
+        competing = subprocess.run(
+            ["docker", "compose", "-p", PROJECT, "run", "--rm", "telegram-receiver"],
+            cwd=ROOT,
+            env=poll_env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=20,
+            check=False,
+        )
+        polling_competition_blocked = competing.returncode != 0
+
         verification = None
         for line in verify_output.splitlines():
             line = line.strip()
@@ -165,6 +192,11 @@ def main():
                 and before_receiver != after_receiver
                 and webhook_calls_after_start >= 1
                 and webhook_calls_after_recreate >= webhook_calls_after_start + 1
+                and polling_competition_blocked
+                and (
+                    '"State":"running"' in docker_output("compose", "ps", "--format", "json")
+                    or '"State": "running"' in docker_output("compose", "ps", "--format", "json")
+                )
                 and verification
                 and verification.get("link")
                 and verification.get("pending")
@@ -182,6 +214,13 @@ def main():
             "webhook_restart_configured": webhook_calls_after_recreate >= webhook_calls_after_start + 1,
             "webhook_set_calls_after_start": webhook_calls_after_start,
             "webhook_set_calls_after_recreate": webhook_calls_after_recreate,
+            "polling_startup_configured": '"State":"running"' in docker_output("compose", "ps", "--format", "json") or '"State": "running"' in docker_output("compose", "ps", "--format", "json"),
+            "polling_competing_receiver_blocked": polling_competition_blocked,
+            "polling_competing_receiver_output": (
+                "One active Telegram receiver lock blocked competing startup"
+                if "lock exists" in competing.stdout
+                else "competing polling startup exited"
+            ),
             "live": False,
         }
         print(json.dumps(report, indent=2))
@@ -193,11 +232,8 @@ def main():
             compose(env, "down", "--remove-orphans")
         except Exception:
             pass
-        secrets = ROOT / ".secrets"
-        for name in ("django_secret_key", "recovery_password", "workspace_worker_token", "telegram_bot_token", "telegram_webhook_secret"):
-            path = secrets / name
-            if path.exists():
-                path.unlink()
+        shutil.rmtree(STATE_DIR, ignore_errors=True)
+        shutil.rmtree(STATE_DIR.parent, ignore_errors=True)
 
 
 if __name__ == "__main__":
