@@ -6,6 +6,59 @@ import yaml
 
 SKILLS_DIRECTORY = Path(__file__).with_name("skills")
 
+HIDDEN_DOCUMENT_ALIASES = frozenset({
+    "read-pdf",
+    "create-pdf",
+    "read-docx",
+    "create-docx",
+    "read-xlsx",
+    "create-xlsx",
+})
+
+DOCUMENT_FAMILY_ALIASES = {
+    "read-pdf": ("pdf", "read"),
+    "create-pdf": ("pdf", "create"),
+    "read-docx": ("docx", "read"),
+    "create-docx": ("docx", "create"),
+    "read-xlsx": ("xlsx", "read"),
+    "create-xlsx": ("xlsx", "create"),
+}
+
+
+def normalize_operation_declarations(raw):
+    if raw is None:
+        return {}
+    declarations = {}
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str):
+                name = item
+                declaration = {}
+            elif isinstance(item, dict):
+                name = item.get("name") or item.get("operation")
+                declaration = dict(item)
+                declaration.pop("name", None)
+                declaration.pop("operation", None)
+            else:
+                raise ValueError("Operation declarations must be names or objects.")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
+                raise ValueError("Operation names must be safe.")
+            if name in declarations:
+                raise ValueError("Operation declarations must be unique.")
+            declarations[name] = declaration
+        return declarations
+    if isinstance(raw, dict):
+        for name, declaration in raw.items():
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
+                raise ValueError("Operation names must be safe.")
+            if not isinstance(declaration, dict):
+                raise ValueError("Operation declarations must be objects.")
+            if name in declarations:
+                raise ValueError("Operation declarations must be unique.")
+            declarations[name] = declaration
+        return declarations
+    raise ValueError("Operation declarations must be a list or object.")
+
 
 def repository_path(root, name):
     modern = root / name / "SKILL.md"
@@ -33,14 +86,99 @@ def parse_definition(path):
             raise ValueError("Invalid skill metadata.")
         purpose = manifest.get("description")
         allowed = manifest.get("allowed-tools", [])
+        operations = normalize_operation_declarations(manifest.get("operations"))
+        references = manifest.get("references", {})
+        handlers = manifest.get("handlers", {})
     else:
         prefix, metadata, instructions = definition.split("+++", 2)
         manifest = tomllib.loads(metadata)
         purpose = manifest.get("purpose")
         allowed = manifest.get("allowed_tools")
+        operations = normalize_operation_declarations(manifest.get("operations"))
+        references = manifest.get("references", {})
+        handlers = manifest.get("handlers", {})
     if prefix.strip() or not isinstance(purpose, str) or not purpose.strip() or not instructions.strip():
         raise ValueError("Invalid skill definition.")
-    return {"purpose": purpose, "allowed_tools": allowed, "instructions": instructions.strip()}
+    if not isinstance(allowed, list) or any(not isinstance(tool, str) for tool in allowed):
+        raise ValueError("Invalid skill tool declarations.")
+    if not isinstance(references, dict) or any(
+        not isinstance(name, str) or not isinstance(reference, str)
+        for name, reference in references.items()
+    ):
+        raise ValueError("Invalid skill guidance references.")
+    if not isinstance(handlers, dict) or any(
+        not isinstance(name, str) or not isinstance(handler, str)
+        for name, handler in handlers.items()
+    ):
+        raise ValueError("Invalid skill handlers.")
+    for name, declaration in operations.items():
+        handler = declaration.get("handler")
+        if handler is not None and not isinstance(handler, str):
+            raise ValueError("Invalid operation handler.")
+        if not isinstance(declaration.get("payload", {}), dict):
+            raise ValueError("Invalid operation payload declaration.")
+        if not isinstance(declaration.get("file_selection", {}), dict):
+            raise ValueError("Invalid operation file selection.")
+        guidance = declaration.get("guidance")
+        if guidance is not None and not isinstance(guidance, str):
+            raise ValueError("Invalid operation guidance reference.")
+    return {
+        "purpose": purpose,
+        "allowed_tools": allowed,
+        "instructions": instructions.strip(),
+        "operations": operations,
+        "references": references,
+        "handlers": handlers,
+    }
+
+
+def load_skill_operation_guidance(name, operation):
+    if name in HIDDEN_DOCUMENT_ALIASES:
+        name, fixed_operation = DOCUMENT_FAMILY_ALIASES[name]
+        if operation not in ("", fixed_operation):
+            raise ValueError("The skill alias conflicts with the requested operation.")
+        operation = fixed_operation
+    if not isinstance(name, str) or not re.fullmatch(r"[a-Za-z0-9_-]{1,48}", name):
+        raise ValueError("Invalid skill name.")
+    if not isinstance(operation, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", operation):
+        raise ValueError("Specify one declared operation.")
+    path = repository_path(SKILLS_DIRECTORY, name)
+    if path.name != "SKILL.md" or not path.is_file():
+        raise ValueError("Guidance is unavailable for this skill.")
+    try:
+        definition = parse_definition(path)
+    except (OSError, UnicodeError, ValueError, KeyError):
+        raise ValueError("Skill guidance declarations are invalid.") from None
+    declaration = definition["operations"].get(operation)
+    if declaration is None:
+        raise ValueError("The requested operation is not declared.")
+    reference = declaration.get("guidance") or definition["references"].get(operation)
+    if not isinstance(reference, str) or not reference:
+        raise ValueError("The operation has no declared guidance reference.")
+    if "\\" in reference or ":" in reference or "\x00" in reference:
+        raise ValueError("The declared guidance reference is unsafe.")
+    reference_path = (path.parent / reference).resolve()
+    skill_root = path.parent.resolve()
+    if reference_path.parent != skill_root and skill_root not in reference_path.parents:
+        raise ValueError("The declared guidance reference is outside the skill.")
+    if not reference_path.is_file():
+        raise ValueError("The declared guidance reference is unavailable.")
+    try:
+        text = reference_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise ValueError("The declared guidance reference is unavailable.") from None
+    if len(text) > 16 * 1024:
+        text = text[:16 * 1024] + "\n[truncated]"
+    shared = definition["instructions"]
+    if len(shared) > 4000:
+        shared = shared[:4000] + "\n[truncated]"
+    return {
+        "status": "guidance",
+        "skill": name,
+        "operation": operation,
+        "instructions": shared,
+        "guidance": text,
+    }
 
 
 def text_skill(prompt):

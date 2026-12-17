@@ -47,6 +47,8 @@ def definition_fingerprint(skill):
         skill.instructions,
         skill.files,
         skill.dependencies,
+        skill.operations,
+        skill.references,
     ]
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, ensure_ascii=True).encode("ascii")
@@ -343,6 +345,83 @@ def request_execution(
             or preparation.fingerprint != definition_fingerprint(skill)
         ):
             raise LifecycleError("Prepare this skill before running it.", status=409)
+        operation = ""
+        if skill.operations:
+            from .text_skills import normalize_operation_declarations
+            try:
+                declarations = normalize_operation_declarations(skill.operations)
+            except ValueError as error:
+                raise LifecycleError(str(error), status=400) from None
+            try:
+                request = json.loads(input_text)
+            except (json.JSONDecodeError, TypeError):
+                raise LifecycleError(
+                    "This skill requires a valid JSON operation.",
+                    status=400,
+                ) from None
+            if not isinstance(request, dict):
+                raise LifecycleError(
+                    "This skill requires a JSON operation object.",
+                    status=400,
+                )
+            operation = request.get("operation")
+            if not isinstance(operation, str) or not operation:
+                raise LifecycleError(
+                    "Missing canonical operation.",
+                    status=400,
+                )
+            declaration = declarations.get(operation)
+            if declaration is None:
+                raise LifecycleError(
+                    f"Unsupported operation: {operation}.",
+                    status=400,
+                )
+            handler = declaration.get("handler")
+            if handler is not None:
+                if not isinstance(handler, str) or (
+                    handler not in skill.files and handler not in declarations
+                    and handler != operation
+                ):
+                    raise LifecycleError(
+                        f"Unknown handler for operation {operation}.",
+                        status=400,
+                    )
+            payload = declaration.get("payload", {})
+            if not isinstance(payload, dict):
+                raise LifecycleError(
+                    "Invalid operation payload declaration.",
+                    status=400,
+                )
+            allowed = payload.get("allowed")
+            required = payload.get("required", ["operation"])
+            if allowed is not None and (
+                not isinstance(allowed, list)
+                or not all(isinstance(field, str) for field in allowed)
+            ):
+                raise LifecycleError(
+                    "Invalid operation payload declaration.",
+                    status=400,
+                )
+            if not isinstance(required, list) or not all(
+                isinstance(field, str) for field in required
+            ):
+                raise LifecycleError(
+                    "Invalid operation payload declaration.",
+                    status=400,
+                )
+            if allowed is not None:
+                unknown = set(request) - set(allowed)
+                if unknown:
+                    raise LifecycleError(
+                        f"Unknown payload field: {sorted(unknown)[0]}.",
+                        status=400,
+                    )
+            missing = [field for field in required if field not in request]
+            if missing:
+                raise LifecycleError(
+                    f"Missing required payload field: {missing[0]}.",
+                    status=400,
+                )
         outcome = preparation_outcome(preparation, directory)
         if outcome is None or outcome.get("status") != "complete":
             raise LifecycleError("Prepare this skill before running it.", status=409)
@@ -384,6 +463,9 @@ def request_execution(
             "output_max_count": settings.SKILL_OUTPUT_MAX_COUNT,
             "output_max_bytes": settings.SKILL_OUTPUT_MAX_BYTES,
         }
+        if operation:
+            payload["skill_operation"] = operation
+            payload["validated_operation"] = operation
         if selected_files:
             payload["input_files"] = [
                 {
@@ -414,6 +496,7 @@ def request_execution(
             skill_name=skill.name,
             owner=requested_by,
             job_id=identifier,
+            operation=operation,
             execution_payload=retained_payload,
             selected_input_ids=list(selected_input_ids),
             selected_artifact_ids=[
@@ -566,6 +649,7 @@ def retry_execution(run, requested_by):
             job_id=identifier,
             skill_name=original.skill_name,
             repository_skill=original.repository_skill,
+            operation=original.operation,
             execution_payload={
                 key: value for key, value in payload.items()
                 if key != "input_files"

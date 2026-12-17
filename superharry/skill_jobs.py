@@ -77,6 +77,133 @@ def encode_job(payload):
     return data
 
 
+def validate_repository_operation_dispatch(run, payload):
+    if not isinstance(payload, dict):
+        raise ValueError("The skill dispatch payload must be an object.")
+    aliases = {
+        "read-pdf": ("pdf", "read"),
+        "create-pdf": ("pdf", "create"),
+        "read-docx": ("docx", "read"),
+        "create-docx": ("docx", "create"),
+        "read-xlsx": ("xlsx", "read"),
+        "create-xlsx": ("xlsx", "create"),
+    }
+    name = run.skill_name
+    if name in aliases:
+        name, fixed_operation = aliases[name]
+    else:
+        fixed_operation = None
+    if name not in {"pdf", "docx", "xlsx"}:
+        return
+    if payload.get("operation") != "run":
+        raise ValueError("The dispatch must invoke the repository skill run entrypoint.")
+    if payload.get("dependencies") not in (None, []) or payload.get("wheels") not in (None, {}):
+        raise ValueError("This repository skill declaration cannot add dependencies or host permissions.")
+    if payload.get("entrypoint") != "main.py":
+        raise ValueError("This repository skill declaration has an unknown entrypoint.")
+    files = payload.get("files")
+    if not isinstance(files, dict) or set(files) != {"main.py"} or not isinstance(files["main.py"], str):
+        raise ValueError("This repository skill declaration has unknown handlers.")
+    if fixed_operation is None:
+        from .text_skills import SKILLS_DIRECTORY, repository_path
+        try:
+            approved_source = repository_path(SKILLS_DIRECTORY, name)
+            if approved_source.name != "SKILL.md":
+                raise ValueError("The repository skill executable is unavailable.")
+            approved_source = (approved_source.parent / "main.py").read_text(encoding="utf-8")
+        except (OSError, UnicodeError, ValueError):
+            raise ValueError("The repository skill executable is unavailable.") from None
+        if files["main.py"] != approved_source:
+            raise ValueError("This repository skill declaration has an unknown handler.")
+    try:
+        request = json.loads(payload.get("input", ""))
+    except (json.JSONDecodeError, TypeError):
+        raise ValueError("The repository skill requires a valid JSON operation.") from None
+    if not isinstance(request, dict):
+        raise ValueError("The repository skill operation payload must be an object.")
+    operation = request.get("operation")
+    if fixed_operation is not None and operation != fixed_operation:
+        raise ValueError(f"This hidden alias fixes operation {fixed_operation}.")
+    if not isinstance(operation, str) or not operation:
+        raise ValueError("Missing canonical operation.")
+    if run.operation and run.operation != operation:
+        raise ValueError("The validated operation changed during dispatch.")
+    validated = payload.get("skill_operation") or payload.get("validated_operation") or operation
+    if validated != operation:
+        raise ValueError("The validated operation does not match the payload.")
+    if name == "pdf":
+        allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "text"}
+        unknown_fields = set(request) - allowed_fields
+        if unknown_fields:
+            raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
+        if operation == "create":
+            filename = request.get("filename", "document.pdf")
+            text = request.get("text")
+            if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".pdf"):
+                raise ValueError("filename must be a simple .pdf filename at most 120 characters.")
+            if not isinstance(text, str) or len(text) > 20000:
+                raise ValueError("text must be a string of at most 20,000 characters.")
+            try:
+                text.encode("latin-1")
+            except UnicodeEncodeError:
+                raise ValueError("PDF creation supports Latin-1 text only.") from None
+    input_files = payload.get("input_files", [])
+    if not isinstance(input_files, list):
+        raise ValueError("The selected file payload is invalid.")
+    selected_names = [item.get("name") for item in input_files if isinstance(item, dict)]
+    if len(selected_names) != len(input_files):
+        raise ValueError("The selected file payload is invalid.")
+    if operation == "read":
+        if len(selected_names) != 1 or not selected_names[0].lower().endswith(f".{name}"):
+            raise ValueError(f"Select exactly one owned {name.upper()} file.")
+        item = input_files[0]
+        item_id = item.get("id")
+        if isinstance(item_id, int):
+            if item_id not in (run.selected_input_ids or []):
+                raise ValueError("The selected input is not owned by or authorized for this run.")
+        elif isinstance(item_id, str) and item_id.startswith("artifact-"):
+            try:
+                artifact_id = int(item_id.removeprefix("artifact-"))
+            except ValueError:
+                raise ValueError("The selected artifact is invalid.") from None
+            if artifact_id not in (run.selected_artifact_ids or []):
+                raise ValueError("The selected artifact is not owned by or authorized for this run.")
+        else:
+            raise ValueError("The selected file ID is invalid.")
+    elif operation == "create":
+        if selected_names:
+            raise ValueError(f"{name} creation does not accept selected files.")
+    else:
+        raise ValueError(f"Unsupported {name} operation.")
+
+
+def validate_local_operation_dispatch(run, payload):
+    skill = run.skill
+    if skill is None:
+        return
+    declarations = skill.operations
+    if not declarations:
+        return
+    from .text_skills import normalize_operation_declarations
+    try:
+        operations = normalize_operation_declarations(declarations)
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    try:
+        request = json.loads(payload.get("input", ""))
+    except (json.JSONDecodeError, TypeError):
+        raise ValueError("The local skill requires a valid JSON operation.") from None
+    if not isinstance(request, dict):
+        raise ValueError("The local skill operation payload must be an object.")
+    operation = request.get("operation")
+    if operation not in operations:
+        raise ValueError("The local skill operation is missing or unknown.")
+    if run.operation and run.operation != operation:
+        raise ValueError("The validated local operation changed during dispatch.")
+    if payload.get("skill_operation") != operation or payload.get("validated_operation") != operation:
+        raise ValueError("The validated local operation does not match the payload.")
+
+
 def enqueue(directory, job_id, payload):
     publish(directory / f"{job_id}.skill-input", encode_job(payload), replace=False)
 
@@ -204,6 +331,44 @@ def dispatch_one(job_id):
                     job.delete()
                     consent_path(directory, job_id).unlink(missing_ok=True)
                     publish(directory / f"{job_id}.skill-result", b'{"status":"failed","reason":"browser_consent_invalid"}', replace=False)
+                    return False
+            if job.execution_id is not None and owner_job.repository_skill:
+                try:
+                    validate_repository_operation_dispatch(owner_job, job.payload)
+                except ValueError as error:
+                    owner_job.operation = ""
+                    owner_job.save(update_fields=("operation",))
+                    publish(
+                        directory / f"{job_id}.skill-result",
+                        json.dumps({
+                            "status": "failed",
+                            "reason": "invalid_request",
+                            "error_code": "invalid_dispatch",
+                            "message": str(error),
+                            "guidance": "Submit a valid operation payload for the selected owned skill.",
+                        }, ensure_ascii=True).encode("ascii"),
+                        replace=False,
+                    )
+                    job.delete()
+                    return False
+            elif job.execution_id is not None and owner_job.skill_id is not None:
+                try:
+                    validate_local_operation_dispatch(owner_job, job.payload)
+                except ValueError as error:
+                    owner_job.operation = ""
+                    owner_job.save(update_fields=("operation",))
+                    publish(
+                        directory / f"{job_id}.skill-result",
+                        json.dumps({
+                            "status": "failed",
+                            "reason": "invalid_request",
+                            "error_code": "invalid_dispatch",
+                            "message": str(error),
+                            "guidance": "Submit a valid operation payload for the selected owned skill.",
+                        }, ensure_ascii=True).encode("ascii"),
+                        replace=False,
+                    )
+                    job.delete()
                     return False
             if not claimed:
                 return False

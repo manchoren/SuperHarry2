@@ -70,13 +70,15 @@ def retry_when_database_busy(view):
 class SkillForm(forms.ModelForm):
     class Meta:
         model = VmSkill
-        fields = ("name", "purpose", "instructions", "files", "dependencies")
+        fields = ("name", "purpose", "instructions", "files", "dependencies", "operations", "references")
         labels = {
             "name": _lazy("Name"),
             "purpose": _lazy("Purpose"),
             "instructions": _lazy("Instructions"),
             "files": _lazy("Files"),
             "dependencies": _lazy("Dependencies"),
+            "operations": _lazy("Operations"),
+            "references": _lazy("Guidance references"),
         }
         help_texts = {
             "files": _lazy('JSON object mapping relative file names to text, e.g. {"main.py": "print(1)"}.'),
@@ -86,6 +88,9 @@ class SkillForm(forms.ModelForm):
 
     def clean_name(self):
         name = self.cleaned_data["name"]
+        from .text_skills import HIDDEN_DOCUMENT_ALIASES
+        if name in HIDDEN_DOCUMENT_ALIASES:
+            raise forms.ValidationError(_("This name is reserved for a hidden document skill alias."))
         if repository_path(SKILLS_DIRECTORY, name).exists():
             raise forms.ValidationError(_("This name belongs to a repository skill."))
         return name
@@ -109,6 +114,28 @@ class SkillForm(forms.ModelForm):
             raise forms.ValidationError(_("Enter a JSON array of dependency specifications."))
         return dependencies
 
+    def clean_operations(self):
+        operations = self.cleaned_data.get("operations")
+        if operations is None:
+            operations = []
+        try:
+            from .text_skills import normalize_operation_declarations
+            normalize_operation_declarations(operations)
+        except ValueError as error:
+            raise forms.ValidationError(str(error)) from error
+        return operations
+
+    def clean_references(self):
+        references = self.cleaned_data.get("references")
+        if references is None:
+            references = {}
+        if not isinstance(references, dict) or any(
+            not isinstance(name, str) or not isinstance(reference, str)
+            for name, reference in references.items()
+        ):
+            raise forms.ValidationError(_("Enter an object mapping operation names to guidance references."))
+        return references
+
 
 def available_local_skills():
     return VmSkill.objects.filter(
@@ -120,18 +147,29 @@ def available_local_skills():
 @login_required
 def catalog(request):
     skills = []
+    from .text_skills import HIDDEN_DOCUMENT_ALIASES
     repository_paths = repository_definitions(SKILLS_DIRECTORY)
     repository_names = set(repository_paths)
     for name, path in repository_paths.items():
+        if name in HIDDEN_DOCUMENT_ALIASES:
+            continue
         try:
             definition = parse_definition(path)
         except (OSError, UnicodeError, ValueError, KeyError):
             continue
         skills.append({"name": name, "purpose": _(definition["purpose"]), "origin": _("Repository")})
     is_admin = request.user.is_superuser or request.user.groups.filter(name="Administrators").exists()
-    skills.extend({"name": skill.name, "purpose": skill.purpose, "origin": _("VM"), "is_vm": True,
-                   "status": preparation_status(skill), "editable": is_admin or skill.owner_id == request.user.pk}
-                  for skill in available_local_skills().select_related("preparation").defer("preparation__payload").order_by("name"))
+    skills.extend(
+        {"name": skill.name, "purpose": skill.purpose, "origin": _("VM"), "is_vm": True,
+         "status": preparation_status(skill), "editable": is_admin or skill.owner_id == request.user.pk}
+        for skill in available_local_skills()
+        .exclude(name__in=[
+            "read-pdf", "create-pdf", "read-docx", "create-docx", "read-xlsx", "create-xlsx",
+        ])
+        .select_related("preparation")
+        .defer("preparation__payload")
+        .order_by("name")
+    )
     vm_names = set(available_local_skills().values_list("name", flat=True))
     for skill in skills:
         skill["conflict"] = skill["name"] in repository_names and skill["name"] in vm_names
@@ -1056,6 +1094,7 @@ def artifact_status(request, job_id):
         "reason": outcome.get("reason") if outcome else None,
         "message": outcome.get("message") if outcome else None,
         "skill_name": job.skill_name,
+        "operation": job.operation or job.execution_payload.get("validated_operation", ""),
         "result_url": reverse("skill-run-detail", args=(job.job_id,)),
         "artifacts": [{"name": delivery.name, "partial": delivery.partial, "removed": delivery.artifact_id is None,
                        "url": reverse("skill-artifact-download", args=(delivery.artifact_id,)) if delivery.artifact_id else None}

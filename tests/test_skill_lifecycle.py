@@ -175,6 +175,123 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
             skill.instructions = "Changed"
             self.assertEqual(preparation_status(skill), "Preparation required")
 
+    def test_single_purpose_local_skill_still_accepts_plain_text(self):
+        owner = get_user_model().objects.create_user(username="plain-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="plain",
+            purpose="Plain text",
+            instructions="Accept plain text",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={
+                    "operation": "prepare",
+                    "files": skill.files,
+                    "entrypoint": "main.py",
+                    "input": "",
+                    "dependencies": [],
+                    "wheels": {},
+                },
+            )
+            Path(directory, f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
+
+            run = request_execution(skill, owner, "plain text")
+
+        self.assertEqual(run.operation, "")
+        self.assertEqual(run.execution_payload["input"], "plain text")
+
+    def test_repository_dispatch_preserves_pdf_operation_and_owner_selection(self):
+        owner = get_user_model().objects.create_user(username="pdf-dispatch-owner")
+        pdf_source = (
+            Path(__file__).resolve().parent.parent
+            / "superharry"
+            / "skills"
+            / "pdf"
+            / "main.py"
+        ).read_text(encoding="utf-8")
+        run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="pdf",
+            repository_skill=True,
+            operation="read",
+            selected_input_ids=[17],
+        )
+        payload = {
+            "operation": "run",
+            "files": {"main.py": pdf_source},
+            "entrypoint": "main.py",
+            "input": '{"operation":"read"}',
+            "dependencies": [],
+            "wheels": {},
+            "output_protocol": "structured",
+            "skill_operation": "read",
+            "validated_operation": "read",
+            "input_files": [{
+                "id": 17,
+                "name": "owned.pdf",
+                "data": "JVBERi0=",
+            }],
+            "requires_file_inputs": True,
+        }
+        outbox = SkillOutbox.objects.create(
+            job_id=run.job_id,
+            requested_by=owner,
+            execution=run,
+            payload=payload,
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            self.assertTrue(dispatch_one(run.job_id))
+            queued = Path(directory, f"{run.job_id}.skill-input")
+            self.assertTrue(queued.is_file())
+            self.assertEqual(outbox.__class__.objects.filter(job_id=run.job_id).count(), 0)
+
+    def test_local_operation_declaration_rejects_unknown_operation(self):
+        owner = get_user_model().objects.create_user(username="operation-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="two-operation",
+            purpose="Two operations",
+            instructions="Run declared operations",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {"name": "read", "handler": "read"},
+                {"name": "create", "handler": "create"},
+            ],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={
+                    "operation": "prepare",
+                    "files": skill.files,
+                    "entrypoint": "main.py",
+                    "input": "",
+                    "dependencies": [],
+                    "wheels": {},
+                },
+            )
+            Path(directory, f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(LifecycleError) as failure:
+                request_execution(skill, owner, '{"operation":"merge"}')
+
+        self.assertEqual(failure.exception.status, 400)
+        self.assertIn("Unsupported operation", str(failure.exception))
+        self.assertFalse(SkillRun.objects.exists())
+
     def test_stale_preparation_cannot_start_an_execution(self):
         owner = get_user_model().objects.create_user(username="owner")
         runner = get_user_model().objects.create_user(username="runner")

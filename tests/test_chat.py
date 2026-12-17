@@ -879,24 +879,26 @@ class ChatTests(TestCase):
 
         conversation = Conversation.objects.create(owner=self.user, title="Legacy document reference")
         prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier DOCX")
-        selected = ChatInput.objects.create(
+        pdf = ChatInput.objects.create(
             owner=self.user,
             message=prompt,
-            name="selected.docx",
-            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            payload=b"PK synthetic DOCX",
+            name="selected.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF-1.4 synthetic",
         )
-        for legacy, operation, modern in (
-            ("docx", "create", "create-docx"),
-            ("pdf", "read", "read-pdf"),
-            ("xlsx", "create", "create-xlsx"),
-        ):
+        cases = (
+            ("read-pdf", {"operation": "read"}, "pdf", [pdf.pk]),
+            ("create-pdf", {"operation": "create", "filename": "report.pdf", "text": "Legacy call"}, "pdf", []),
+            ("pdf", {"operation": "create", "filename": "report.pdf", "text": "Canonical call"}, "pdf", []),
+        )
+        for legacy, payload, canonical, input_ids in cases:
             with self.subTest(legacy=legacy):
                 request = {
                     "name": legacy,
-                    "input": json.dumps({"operation": operation}),
-                    "input_ids": [selected.pk],
+                    "input": json.dumps(payload),
                 }
+                if input_ids:
+                    request["input_ids"] = input_ids
                 event = {
                     "choices": [{
                         "delta": {"tool_calls": [{
@@ -916,7 +918,7 @@ class ChatTests(TestCase):
                         {"message": f"Use legacy {legacy} reference"},
                     )
                     list(response.streaming_content)
-                self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name=modern).exists())
+                self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name=canonical).exists())
 
     def test_wrong_document_skill_is_rejected_then_convert_recovers_in_one_submission(self):
         from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
@@ -2852,7 +2854,7 @@ class ChatTests(TestCase):
         self.assertEqual("".join(json.loads(chunk).get("text", "") for chunk in response.streaming_content), "Hello there")
         self.assertIn("summarize", json.dumps(self.requests[-1][2]["messages"]))
 
-    def test_chat_catalog_exposes_action_specific_document_skills(self):
+    def test_chat_catalog_exposes_one_pdf_family_and_hides_legacy_aliases(self):
         event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "skills-1", "function": {"name": "discover_skills", "arguments": "{}"}}]}}]}
         self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
 
@@ -2867,16 +2869,15 @@ class ChatTests(TestCase):
         catalog = json.loads(catalog_message)
         names = {item["name"] for item in catalog}
 
+        self.assertTrue({"pdf", "docx", "xlsx", "convert"}.issubset(names))
         self.assertTrue({
-            "read-docx",
-            "create-docx",
             "read-pdf",
             "create-pdf",
+            "read-docx",
+            "create-docx",
             "read-xlsx",
             "create-xlsx",
-            "convert",
-        }.issubset(names))
-        self.assertTrue({"docx", "pdf", "xlsx"}.isdisjoint(names))
+        }.isdisjoint(names))
 
     def test_scheduled_gateway_quota_failure_is_visible_in_the_conversation(self):
         from superharry.models import Conversation, Schedule

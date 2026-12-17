@@ -290,17 +290,11 @@ class SkillCatalogTests(TransactionTestCase):
 
         localized_descriptions = {
             "convert": "Convierte un archivo de oficina seleccionado explícitamente a PDF",
-            "create-docx": "Crea un documento DOCX sencillo",
-            "create-pdf": "Crea un PDF de texto sencillo",
-            "create-xlsx": "Crea un libro XLSX básico",
             "csv-summary": "Resume un archivo CSV de tu propiedad",
             "docx": "Lee párrafos y tablas de un DOCX",
             "image": "Consulta las dimensiones de imágenes PNG o JPEG",
-            "pdf": "Lee el texto de un PDF",
+            "pdf": "Lee el texto de un PDF o crea un PDF de texto sencillo en el entorno aislado",
             "playwright": "Investiga páginas web públicas",
-            "read-docx": "Lee los párrafos y las tablas de un DOCX",
-            "read-pdf": "Lee el texto de un PDF",
-            "read-xlsx": "Lee un libro XLSX",
             "summarize": "Resume el texto pegado en el chat.",
             "xlsx": "Lee una hoja de cálculo XLSX",
         }

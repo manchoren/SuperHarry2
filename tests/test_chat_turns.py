@@ -1,3 +1,4 @@
+import json
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -8,6 +9,7 @@ from uuid import uuid4
 from superharry.chat_turns import (
     ChatTurnOutcome,
     CoordinatedToolResult,
+    SkillInvocationRejection,
     execute_coordinated_turn,
 )
 from superharry.gateway import GatewayFailure
@@ -34,6 +36,41 @@ class CoordinatedTurnTests(TestCase):
             reply=reply,
             fingerprint="fingerprint",
         )
+
+    def test_pdf_alias_and_operation_contract_rejects_invalid_calls(self):
+        from superharry.chat_turns import (
+            normalize_document_skill_invocation,
+            validate_action_document_skill,
+        )
+
+        name, normalized, operation = normalize_document_skill_invocation(
+            "read-pdf",
+            '{"operation":"read"}',
+        )
+        self.assertEqual(name, "pdf")
+        self.assertEqual(operation, "read")
+        self.assertEqual(json.loads(normalized)["operation"], "read")
+
+        with self.assertRaises(SkillInvocationRejection) as conflict:
+            normalize_document_skill_invocation(
+                "read-pdf",
+                '{"operation":"create","text":"wrong"}',
+            )
+        self.assertEqual(conflict.exception.payload["error_code"], "alias_conflict")
+        self.assertEqual(conflict.exception.payload["suggested_skill"], "pdf")
+        self.assertEqual(conflict.exception.payload["suggested_operation"], "read")
+
+        with self.assertRaises(SkillInvocationRejection) as missing:
+            validate_action_document_skill("pdf", "{}")
+        self.assertEqual(missing.exception.payload["error_code"], "missing_operation")
+
+        with self.assertRaises(SkillInvocationRejection) as unknown:
+            validate_action_document_skill("pdf", '{"operation":"merge"}')
+        self.assertEqual(unknown.exception.payload["error_code"], "unsupported_operation")
+
+        with self.assertRaises(SkillInvocationRejection) as invalid:
+            validate_action_document_skill("pdf", '{"operation":"create","filename":"report.txt","text":"ok"}')
+        self.assertEqual(invalid.exception.payload["error_code"], "invalid_parameters")
 
     def test_turn_streams_events_in_order_and_persists_completion(self):
         calls = []

@@ -362,6 +362,8 @@ class VmSkill(models.Model):
     instructions = models.TextField()
     files = models.JSONField(default=dict, blank=True)
     dependencies = models.JSONField(default=list, blank=True)
+    operations = models.JSONField(default=list, blank=True)
+    references = models.JSONField(default=dict, blank=True)
 
 
 class SkillPreparation(models.Model):
@@ -379,6 +381,7 @@ class SkillRun(models.Model):
     skill = models.ForeignKey(VmSkill, null=True, on_delete=models.SET_NULL)
     skill_name = models.CharField(max_length=48)
     repository_skill = models.BooleanField(default=False)
+    operation = models.CharField(max_length=64, blank=True, default="")
     reply = models.ForeignKey("Message", null=True, blank=True, on_delete=models.CASCADE, related_name="skill_runs")
     retry_of = models.OneToOneField(
         "self",
