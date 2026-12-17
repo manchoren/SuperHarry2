@@ -317,4 +317,10 @@
       form.addEventListener("submit", (event) => event.preventDefault());
     });
   }
+
+  document.querySelectorAll(".telegram-delete-form").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+    });
+  });
 })();

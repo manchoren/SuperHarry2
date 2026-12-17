@@ -77,11 +77,36 @@
           <div class="telegram-conversation">
             <strong>{{ conversation.title }}</strong>
             {% if conversation.pk == telegram_active_conversation_id %}<span class="sh-status">{% translate "Active" %}</span>{% endif %}
+            <a class="sh-button sh-button-secondary" href="{% url 'chat-history' conversation_id=conversation.pk %}">{% translate "Open in web" %}</a>
             <form method="post" action="{% url 'account-settings' %}">
               {% csrf_token %}
               <input type="hidden" name="action" value="telegram-conversation-switch">
               <input type="hidden" name="conversation_id" value="{{ conversation.pk }}">
-              <button class="sh-button sh-button-secondary" type="submit">{% translate "Open" %}</button>
+              <button class="sh-button sh-button-secondary" type="submit">{% translate "Switch" %}</button>
+            </form>
+            {% if conversation.pk == telegram_active_conversation_id %}
+              <form method="post" action="{% url 'account-settings' %}" class="telegram-model-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="telegram-conversation-model">
+                <input type="hidden" name="conversation_id" value="{{ conversation.pk }}">
+                <label for="telegram-model-{{ conversation.pk }}">{% translate "Model" %}</label>
+                <select id="telegram-model-{{ conversation.pk }}" name="model">
+                  {% for option in telegram_model_options %}
+                    <option value="{{ option.id }}"{% if option.id == conversation.preferred_model %} selected{% endif %}>{{ option.label }}</option>
+                  {% endfor %}
+                </select>
+                <button class="sh-button sh-button-primary" type="submit">{% translate "Save model" %}</button>
+              </form>
+            {% endif %}
+            <form method="post" action="{% url 'account-settings' %}" class="telegram-delete-form" data-confirm="{% translate 'Delete this Telegram conversation?' %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="telegram-conversation-delete">
+              <input type="hidden" name="conversation_id" value="{{ conversation.pk }}">
+              <label class="telegram-delete-confirmation">
+                <input type="checkbox" name="confirmation" value="DELETE" required>
+                {% translate "I confirm deletion" %}
+              </label>
+              <button class="sh-button sh-button-danger" type="submit">{% translate "Delete" %}</button>
             </form>
           </div>
         {% empty %}
@@ -90,6 +115,7 @@
         <form method="post" action="{% url 'account-settings' %}" class="sh-actions">
           {% csrf_token %}
           <input type="hidden" name="action" value="telegram-conversation-create">
+          <input type="hidden" name="model" value="{{ telegram_model_selection }}">
           <button class="sh-button sh-button-primary" type="submit">{% translate "Create conversation" %}</button>
         </form>
       </div>

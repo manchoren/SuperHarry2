@@ -12,6 +12,19 @@
 .settings-card h2 { margin: 0 0 1rem; }
 .settings-card label { display: block; margin-bottom: .35rem; }
 .settings-feedback { margin: 0 0 1rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--accent-soft); overflow-wrap: anywhere; }
+.telegram-conversations { display: grid; gap: .75rem; }
+.telegram-conversation { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; align-items: center; gap: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); }
+.telegram-model-form { display: flex; align-items: center; gap: .45rem; }
+.telegram-model-form label { margin: 0; }
+.telegram-model-form select { max-width: 14rem; }
+.telegram-delete-form { margin: 0; }
+.telegram-delete-confirmation { display: inline-flex; align-items: center; gap: .4rem; margin: 0; }
+@media (max-width: 48rem) {
+  .telegram-conversation { grid-template-columns: minmax(0, 1fr) auto; }
+  .telegram-model-form, .telegram-delete-form { grid-column: 1 / -1; }
+  .telegram-model-form { flex-wrap: wrap; }
+  .telegram-model-form select { min-width: 12rem; flex: 1; }
+}
 .profile-preview { display: flex; align-items: center; min-height: 4rem; margin-bottom: .6rem; }
 .profile-preview .user-avatar { width: 3.5rem; height: 3.5rem; font-size: 1.25rem; }
 .profile-form, .password-form { display: grid; gap: .75rem; min-width: 0; }
