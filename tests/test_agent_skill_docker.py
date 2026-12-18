@@ -208,9 +208,14 @@ class AgentSkillDockerTests(TransactionTestCase):
 
         class Gateway(BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path != '/v1/models':
+                    self.send_response(404)
+                    self.end_headers()
+                    return
                 self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(b'{"data":[{"id":"test/model"}]}')
+                self.wfile.write(json.dumps({'data': [{'id': 'test/model'}]}).encode())
 
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -279,6 +284,34 @@ class AgentSkillDockerTests(TransactionTestCase):
                     self.assertIn('Synthetic', json.loads(result)['output'])
                     latest = SkillRun.objects.filter(owner=owner, skill_name=name).order_by('-pk').first()
                     self.assertEqual(self.client.get(f'/skill-runs/{latest.job_id}/artifacts/').json()['artifacts'], [])
+                calls.clear()
+                alias_filename = 'alias.xlsx'
+                invocation[0] = {
+                    'name': 'create-xlsx',
+                    'input': json.dumps({
+                        'operation': 'create',
+                        'filename': alias_filename,
+                        'sheets': [{'name': 'Alias', 'rows': [['Synthetic alias', 306]]}],
+                    }),
+                }
+                response = self.client.post('/chat/send/', {'message': 'Create the XLSX through its legacy alias'})
+                list(response.streaming_content)
+                alias_artifact = SkillArtifact.objects.get(name=alias_filename)
+                self.assertTrue(bytes(alias_artifact.payload).startswith(b'PK'))
+                conversation_id = response['X-Conversation-Id']
+                calls.clear()
+                invocation[0] = {
+                    'name': 'read-xlsx',
+                    'input': json.dumps({'operation': 'read'}),
+                    'artifact_ids': [alias_artifact.pk],
+                }
+                response = self.client.post(f'/chat/{conversation_id}/send/', {'message': 'Read the XLSX through its legacy alias'})
+                list(response.streaming_content)
+                result = next(message['content'] for message in calls[-1]['messages'] if message.get('role') == 'tool')
+                self.assertIn('Synthetic alias', json.loads(result)['output'])
+                alias_runs = SkillRun.objects.filter(owner=owner, skill_name='xlsx').order_by('-pk')
+                self.assertTrue(alias_runs.filter(operation='create').exists())
+                self.assertTrue(alias_runs.filter(operation='read').exists())
                 calls.clear()
                 invocation[0] = {'name': 'pdf', 'input': json.dumps({'operation': 'unsupported'})}
                 response = self.client.post('/chat/send/', {'message': 'Use an unsupported PDF operation'})

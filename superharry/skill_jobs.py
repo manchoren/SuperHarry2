@@ -2,6 +2,7 @@
 import hashlib
 import base64
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -105,17 +106,16 @@ def validate_repository_operation_dispatch(run, payload):
     files = payload.get("files")
     if not isinstance(files, dict) or set(files) != {"main.py"} or not isinstance(files["main.py"], str):
         raise ValueError("This repository skill declaration has unknown handlers.")
-    if fixed_operation is None:
-        from .text_skills import SKILLS_DIRECTORY, repository_path
-        try:
-            approved_source = repository_path(SKILLS_DIRECTORY, name)
-            if approved_source.name != "SKILL.md":
-                raise ValueError("The repository skill executable is unavailable.")
-            approved_source = (approved_source.parent / "main.py").read_text(encoding="utf-8")
-        except (OSError, UnicodeError, ValueError):
-            raise ValueError("The repository skill executable is unavailable.") from None
-        if files["main.py"] != approved_source:
-            raise ValueError("This repository skill declaration has an unknown handler.")
+    from .text_skills import SKILLS_DIRECTORY, repository_path
+    try:
+        approved_source = repository_path(SKILLS_DIRECTORY, name)
+        if approved_source.name != "SKILL.md":
+            raise ValueError("The repository skill executable is unavailable.")
+        approved_source = (approved_source.parent / "main.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("The repository skill executable is unavailable.") from None
+    if files["main.py"] != approved_source:
+        raise ValueError("This repository skill declaration has an unknown handler.")
     try:
         request = json.loads(payload.get("input", ""))
     except (json.JSONDecodeError, TypeError):
@@ -129,30 +129,130 @@ def validate_repository_operation_dispatch(run, payload):
         raise ValueError("Missing canonical operation.")
     if run.operation and run.operation != operation:
         raise ValueError("The validated operation changed during dispatch.")
-    validated = payload.get("skill_operation") or payload.get("validated_operation") or operation
-    if validated != operation:
-        raise ValueError("The validated operation does not match the payload.")
-    if name == "pdf":
-        allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "text"}
-        unknown_fields = set(request) - allowed_fields
+    if payload.get("skill_operation") != operation:
+        raise ValueError("The skill operation marker does not match the payload.")
+    if payload.get("validated_operation") != operation:
+        raise ValueError("The validated operation marker does not match the payload.")
+    from .text_skills import (
+        SKILLS_DIRECTORY,
+        _validate_operation_declaration,
+        parse_definition,
+        repository_path,
+    )
+    try:
+        definition_path = repository_path(SKILLS_DIRECTORY, name)
+        if definition_path.name != "SKILL.md":
+            raise ValueError("The repository skill executable is unavailable.")
+        definition = parse_definition(definition_path)
+    except (OSError, UnicodeError, ValueError, KeyError):
+        raise ValueError("The repository skill declaration is unavailable.") from None
+    declaration = definition["operations"].get(operation)
+    if declaration is None:
+        raise ValueError(f"Unsupported {name} operation.")
+    try:
+        _validate_operation_declaration(
+            operation,
+            declaration,
+            set(definition["handlers"]) | {operation},
+        )
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    payload_declaration = declaration.get("payload", {})
+    allowed_fields = payload_declaration.get("allowed")
+    required_fields = payload_declaration.get("required", ["operation"])
+    if allowed_fields is not None:
+        unknown_fields = set(request) - set(allowed_fields)
         if unknown_fields:
             raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
-        if operation == "create":
-            filename = request.get("filename", "document.pdf")
+    missing_fields = [field for field in required_fields if field not in request]
+    if missing_fields:
+        raise ValueError(f"Missing required payload field: {missing_fields[0]}.")
+    if operation == "read":
+        file_selection = declaration.get("file_selection", {})
+        count = file_selection.get("count")
+        formats = file_selection.get("formats")
+        if count is not None and count != 1:
+            raise ValueError("The repository read operation declaration is invalid.")
+        if formats is not None and formats != [name]:
+            raise ValueError("The repository read operation declaration is invalid.")
+    if operation == "create":
+        filename = request.get(
+            "filename",
+            "document.pdf" if name == "pdf" else "document.docx" if name == "docx" else "workbook.xlsx",
+        )
+        suffix = payload_declaration.get("filename_suffix", f".{name}")
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or len(filename) > 120
+            or Path(filename).name != filename
+            or any(char in filename for char in "\\/\x00\r\n")
+            or not filename.lower().endswith(suffix)
+        ):
+            raise ValueError(
+                f"filename must be a simple {suffix} filename at most 120 characters."
+            )
+        if name == "pdf":
             text = request.get("text")
-            if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".pdf"):
-                raise ValueError("filename must be a simple .pdf filename at most 120 characters.")
-            if not isinstance(text, str) or len(text) > 20000:
+            text_max_length = payload_declaration.get("text_max_length", 20000)
+            if not isinstance(text, str) or len(text) > text_max_length:
                 raise ValueError("text must be a string of at most 20,000 characters.")
-            try:
-                text.encode("latin-1")
-            except UnicodeEncodeError:
-                raise ValueError("PDF creation supports Latin-1 text only.") from None
+            encoding = payload_declaration.get("text_encoding", "latin-1")
+            if encoding == "latin-1":
+                try:
+                    text.encode("latin-1")
+                except UnicodeEncodeError:
+                    raise ValueError("PDF creation supports Latin-1 text only.") from None
+        if name == "docx":
+            allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "title", "text"}
+            unknown_fields = set(request) - allowed_fields
+            if unknown_fields:
+                raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
+            text = request.get("text")
+            title = request.get("title", "")
+            if not isinstance(text, str) or len(text) > payload_declaration.get("text_max_length", 20000):
+                raise ValueError("text must be a string of at most 20,000 characters.")
+            if not isinstance(title, str) or len(title) > payload_declaration.get("title_max_length", 200):
+                raise ValueError("title must be a string of at most 200 characters.")
+        if name == "xlsx":
+            allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "sheets"}
+            unknown_fields = set(request) - allowed_fields
+            if unknown_fields:
+                raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
+            sheets = request.get("sheets")
+            sheets_max = payload_declaration.get("sheets_max_count", payload_declaration.get("sheet_max_count", 5))
+            rows_max = payload_declaration.get("rows_max_count", payload_declaration.get("row_max_count", 1000))
+            values_max = payload_declaration.get("values_max_count", payload_declaration.get("column_max_count", 30))
+            if not isinstance(sheets, list) or not 1 <= len(sheets) <= sheets_max:
+                raise ValueError("Provide between one and five sheets.")
+            names = set()
+            for sheet in sheets:
+                if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str) or not isinstance(sheet.get("rows"), list):
+                    raise ValueError("Each sheet requires a name and rows list.")
+                if set(sheet) - {"name", "rows"}:
+                    raise ValueError("Each sheet accepts name and rows only.")
+                sheet_name = sheet["name"]
+                normalized_name = sheet_name.casefold()
+                if not 1 <= len(sheet_name) <= 31 or any(char in sheet_name for char in r'\/*?:[]') or normalized_name in names:
+                    raise ValueError("Sheet names must be unique, valid and at most 31 characters.")
+                names.add(normalized_name)
+                rows = sheet["rows"]
+                if len(rows) > rows_max:
+                    raise ValueError("Each sheet may contain at most 1,000 rows.")
+                for row in rows:
+                    if not isinstance(row, list) or len(row) > values_max or any(not isinstance(value, (str, int, float, bool, type(None))) or (isinstance(value, float) and not math.isfinite(value)) for value in row):
+                        raise ValueError("Rows may contain up to 30 scalar values.")
     input_files = payload.get("input_files", [])
     if not isinstance(input_files, list):
         raise ValueError("The selected file payload is invalid.")
     selected_names = [item.get("name") for item in input_files if isinstance(item, dict)]
     if len(selected_names) != len(input_files):
+        raise ValueError("The selected file payload is invalid.")
+    if any(
+        not isinstance(item.get("data"), str)
+        for item in input_files
+        if isinstance(item, dict)
+    ):
         raise ValueError("The selected file payload is invalid.")
     if operation == "read":
         if len(selected_names) != 1 or not selected_names[0].lower().endswith(f".{name}"):
@@ -182,10 +282,33 @@ def validate_local_operation_dispatch(run, payload):
     skill = run.skill
     if skill is None:
         return
+    if not skill.owner.is_active:
+        raise ValueError("The local skill owner is inactive.")
+    profile = getattr(skill.owner, "profile", None)
+    if profile is not None and profile.deletion_pending:
+        raise ValueError("The local skill owner is being removed.")
     declarations = skill.operations
     if not declarations:
         return
-    from .text_skills import normalize_operation_declarations
+    from .skill_lifecycle import definition_fingerprint, preparation_status
+    from .text_skills import (
+        _guidance_text,
+        _safe_guidance_reference,
+        _validate_operation_declaration,
+        executable_handler_names,
+        normalize_operation_declarations,
+    )
+    preparation = getattr(skill, "preparation", None)
+    if preparation is None:
+        raise ValueError("The local skill is not prepared.")
+    if preparation.fingerprint != definition_fingerprint(skill):
+        raise ValueError("The local skill preparation is stale.")
+    if payload.get("wheels", {}) != preparation.payload.get("wheels", {}):
+        raise ValueError("The local skill wheel payload changed from preparation.")
+    if preparation_status(skill) != "Prepared":
+        raise ValueError("The local skill preparation is not eligible for dispatch.")
+    if payload.get("operation") != "run":
+        raise ValueError("The dispatch must invoke the local skill run entrypoint.")
     try:
         operations = normalize_operation_declarations(declarations)
     except ValueError as error:
@@ -203,40 +326,169 @@ def validate_local_operation_dispatch(run, payload):
         raise ValueError("The validated local operation changed during dispatch.")
     if payload.get("skill_operation") != operation or payload.get("validated_operation") != operation:
         raise ValueError("The validated local operation does not match the payload.")
-    handler = operations[operation].get("handler")
-    preparation = getattr(skill, "preparation", None)
-    from .skill_lifecycle import definition_fingerprint
-    if not preparation or preparation.fingerprint != definition_fingerprint(skill):
-        raise ValueError("The skill preparation is stale.")
-    expected_entrypoint = handler if handler in skill.files else (preparation.payload.get("entrypoint") if preparation else None)
-    if not expected_entrypoint or payload.get("entrypoint") != expected_entrypoint:
-        raise ValueError("The local operation handler changed during dispatch.")
-    if payload.get("files") != skill.files:
-        raise ValueError("The local skill files changed during dispatch.")
+    declaration = operations[operation]
+    try:
+        _validate_operation_declaration(
+            operation,
+            declaration,
+            executable_handler_names(skill.files) | set(operations) | {operation},
+        )
+    except ValueError as error:
+        raise ValueError(str(error)) from None
+    handler = declaration.get("handler")
+    expected_entrypoint = (
+        handler
+        if isinstance(handler, str)
+        and handler in executable_handler_names(skill.files)
+        else preparation.payload.get("entrypoint")
+    )
+    if payload.get("entrypoint") != expected_entrypoint:
+        raise ValueError("The validated operation handler changed during dispatch.")
+    payload_files = payload.get("files")
+    if not isinstance(payload_files, dict) or payload.get("entrypoint") not in payload_files:
+        raise ValueError("The local skill dispatch entrypoint is unavailable.")
+    if payload_files != skill.files:
+        raise ValueError("The local skill dispatch files changed from preparation.")
+    if payload.get("dependencies") != preparation.payload.get("dependencies"):
+        raise ValueError("The local skill dispatch dependencies changed from preparation.")
+    reference = declaration.get("guidance")
+    if reference is None and isinstance(skill.references, dict):
+        reference = skill.references.get(operation)
+    if reference is not None:
+        try:
+            _safe_guidance_reference(reference)
+            if not isinstance(skill.files, dict) or reference not in skill.files:
+                raise ValueError("The operation guidance reference is unavailable.")
+            _guidance_text(skill.files[reference])
+        except ValueError as error:
+            raise ValueError(str(error)) from None
+    payload_declaration = declaration.get("payload", {})
+    allowed = payload_declaration.get("allowed")
+    required = payload_declaration.get("required", ["operation"])
+    if allowed is not None:
+        unknown = set(request) - set(allowed)
+        if unknown:
+            raise ValueError(f"Unknown payload field: {sorted(unknown)[0]}.")
+    missing = [field for field in required if field not in request]
+    if missing:
+        raise ValueError(f"Missing required payload field: {missing[0]}.")
+    filename_suffix = payload_declaration.get("filename_suffix")
+    if filename_suffix is not None:
+        filename = request.get("filename")
+        if filename is not None and (
+            not isinstance(filename, str)
+            or not filename
+            or len(filename) > 120
+            or Path(filename).name != filename
+            or any(char in filename for char in "\\/\x00\r\n")
+            or not filename.lower().endswith(filename_suffix)
+        ):
+            raise ValueError(
+                f"filename must be a simple {filename_suffix} filename at most 120 characters."
+            )
+    if "text" in request:
+        text = request["text"]
+        text_max = payload_declaration.get("text_max_length")
+        if not isinstance(text, str) or (
+            isinstance(text_max, int) and len(text) > text_max
+        ):
+            raise ValueError("text exceeds the declared operation limit.")
+        if payload_declaration.get("text_encoding") == "latin-1":
+            try:
+                text.encode("latin-1")
+            except UnicodeEncodeError:
+                raise ValueError("The text does not match the declared Latin-1 encoding.") from None
+    if "title" in request:
+        title = request["title"]
+        title_max = payload_declaration.get("title_max_length")
+        if not isinstance(title, str) or (
+            isinstance(title_max, int) and len(title) > title_max
+        ):
+            raise ValueError("title exceeds the declared operation limit.")
+    if "sheets" in request:
+        sheets = request["sheets"]
+        sheets_max = payload_declaration.get("sheets_max_count", 5)
+        rows_max = payload_declaration.get("rows_max_count", 1000)
+        values_max = payload_declaration.get("values_max_count", 30)
+        if not isinstance(sheets, list) or len(sheets) > sheets_max:
+            raise ValueError("sheets exceeds the declared operation limit.")
+        names = set()
+        for sheet in sheets:
+            if not isinstance(sheet, dict) or not isinstance(sheet.get("rows"), list):
+                raise ValueError("The sheets payload is invalid.")
+            sheet_name = sheet.get("name")
+            if (
+                not isinstance(sheet_name, str)
+                or not 1 <= len(sheet_name) <= 31
+                or any(char in sheet_name for char in r'\/*?:[]')
+                or sheet_name.casefold() in names
+            ):
+                raise ValueError("Sheet names must be unique, valid and at most 31 characters.")
+            names.add(sheet_name.casefold())
+            if len(sheet["rows"]) > rows_max:
+                raise ValueError("A sheet exceeds the declared row limit.")
+            for row in sheet["rows"]:
+                if (
+                    not isinstance(row, list)
+                    or len(row) > values_max
+                    or any(
+                        not isinstance(value, (str, int, float, bool, type(None)))
+                        for value in row
+                    )
+                ):
+                    raise ValueError("A row exceeds the declared value limit.")
+    file_selection = declaration.get("file_selection", {})
+    count = file_selection.get("count")
+    input_files = payload.get("input_files", [])
+    if not isinstance(input_files, list):
+        raise ValueError("The selected file payload is invalid.")
+    for item in input_files:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not isinstance(item.get("data"), str)
+        ):
+            raise ValueError("The selected file payload is invalid.")
+    if count is not None and len(input_files) != count:
+        raise ValueError(f"This operation requires exactly {count} selected file(s).")
+    formats = file_selection.get("formats")
+    if formats is not None:
+        allowed_suffixes = tuple(
+            f".{value.lower().lstrip('.')}"
+            for value in formats
+        )
+        if any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not item["name"].lower().endswith(allowed_suffixes)
+            for item in input_files
+        ):
+            raise ValueError("This operation selected a file with an ineligible format.")
     from .models import ChatInput
-    inputs = list(ChatInput.objects.filter(owner_id=run.owner_id, pk__in=run.selected_input_ids or []))
-    artifacts = list(SkillArtifact.objects.filter(run__owner_id=run.owner_id, pk__in=run.selected_artifact_ids or []))
-    if len(inputs) != len(run.selected_input_ids or []) or len(artifacts) != len(run.selected_artifact_ids or []):
-        raise ValueError("A selected file is no longer available.")
-    selected = inputs + artifacts
-    expected = {str(item.pk) if isinstance(item, ChatInput) else f"artifact-{item.pk}": item for item in selected}
-    delivered = payload.get("input_files", [])
-    if not isinstance(delivered, list) or len(delivered) != len(expected):
+
+    input_ids = run.selected_input_ids or []
+    artifact_ids = run.selected_artifact_ids or []
+    expected = {
+        item.pk: item
+        for item in ChatInput.objects.filter(owner_id=run.owner_id, pk__in=input_ids)
+    }
+    expected.update({
+        f"artifact-{item.pk}": item
+        for item in SkillArtifact.objects.filter(run__owner_id=run.owner_id, pk__in=artifact_ids)
+    })
+    if len(expected) != len(input_ids) + len(artifact_ids) or len(input_files) != len(expected):
         raise ValueError("The selected files changed during dispatch.")
-    for entry in delivered:
-        if not isinstance(entry, dict):
-            raise ValueError("Invalid selected file.")
-        item = expected.pop(str(entry.get("id")), None)
-        if item is None or entry.get("name") != item.name or entry.get("data") != base64.b64encode(bytes(item.payload)).decode("ascii"):
+    for item in input_files:
+        item_id = item.get("id")
+        if type(item_id) not in (int, str):
+            raise ValueError("The selected file ID is invalid.")
+        source = expected.pop(item_id, None)
+        if (
+            source is None
+            or item["name"] != source.name
+            or item["data"] != base64.b64encode(bytes(source.payload)).decode("ascii")
+        ):
             raise ValueError("The selected files changed during dispatch.")
-    selection = operations[operation].get("file_selection", {})
-    if not isinstance(selection, dict) or set(selection) - {"count", "formats"}:
-        raise ValueError("Invalid file selection declaration.")
-    if "count" in selection and (type(selection["count"]) is not int or len(selected) != selection["count"]):
-        raise ValueError("Incorrect number of selected files.")
-    formats = selection.get("formats")
-    if formats is not None and (not isinstance(formats, list) or any(not isinstance(fmt, str) for fmt in formats) or any(item.name.rsplit(".", 1)[-1].lower() not in formats for item in selected)):
-        raise ValueError("Unsupported selected file format.")
 
 
 def enqueue(directory, job_id, payload):
