@@ -1034,6 +1034,7 @@ def page(request, conversation_id=None):
         "conversation_groups": conversation_groups(request.user, conversation),
         "conversation": conversation,
         "history": history,
+        "history_version": f"{max((m.pk for m in history), default=0)}-{int(any(m.in_progress for m in history))}",
         "chat_attachments": chat_attachments,
         "conversation_sources": conversation_sources,
         "result_files": result_files,
@@ -1208,6 +1209,7 @@ def sidebar_conversations(owner):
     )
     conversations = Conversation.objects.filter(owner=owner).annotate(
         thinking=Exists(active),
+        latest_message_id=Max("messages__pk"),
         telegram_linked=Exists(telegram),
         latest_message=Max("messages__created_at"),
         latest_completed=Max("messages__completed_at", filter=Q(messages__role=Message.Role.ASSISTANT, messages__complete=True)),
@@ -1231,6 +1233,7 @@ def sidebar_conversations(owner):
             "state": "thinking" if conversation.thinking else "unread" if unread else "seen",
             "last_opened": conversation.last_opened_at.isoformat() if conversation.last_opened_at else None,
             "telegram_linked": conversation.telegram_linked,
+            "history_version": f"{conversation.latest_message_id or 0}-{int(conversation.thinking)}",
             "group": "today" if date == today else "yesterday" if date == yesterday else "older",
             "activity": activity,
         })

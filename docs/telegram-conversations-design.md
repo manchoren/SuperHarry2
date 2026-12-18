@@ -23,6 +23,12 @@ SuperHarry2 selects the conversation's model route and calls OmniRoute. Telegram
 - Apply the regular conversation deletion confirmation and behavior. Deleting the active conversation clears the selection. The next ordinary message creates a conversation unless the user has selected one.
 - Switching or resetting applies to future messages. An in-progress reply stays with its original conversation. Identify that conversation in the Telegram reply if the active conversation changed.
 
+## Open web conversation
+
+When the linked conversation is open in a visible browser tab, use the existing five-second status poll to refresh the transcript as Telegram messages arrive and replies finish. Check again when the tab becomes visible. Show the saved prompt and reply without a page reload, even if both arrived between polls or another tab already marked the reply as seen.
+
+Preserve the unsent draft and defer transcript replacement while the browser is submitting or streaming a turn. Ignore stale responses after a conversation switch. Refresh the visible transcript before marking a new reply as seen. If the refresh fails, retry on a later poll.
+
 ## Access and approvals
 
 Run as the linked account, with the same skill access, tools, memory rules, usage quotas, and one-active-response limit as web chat. For the first release, send users to the existing web approval flow when approval is required and wait for the account owner's decision. Recheck account and link access before executing approved actions and delivering replies or files. Unlinking or account suspension blocks new Telegram turns and pending Telegram deliveries. Saved conversations remain subject to the regular account access and deletion rules.
@@ -35,7 +41,7 @@ Run as the linked account, with the same skill access, tools, memory rules, usag
 
 ## Live acceptance
 
-Use the configured bot and a linked test account to verify an ordinary agent reply, a follow-up using the same conversation history, and a fresh conversation after `/reset`. Verify delivery of a named file that the account can access. Verify that a tool requiring approval pauses and resumes through the web approval flow. Record live Telegram results separately from automated or simulated checks.
+Use the configured bot and a linked test account to verify an ordinary agent reply, a follow-up using the same conversation history, and a fresh conversation after `/reset`. Keep the same conversation open in the browser with an unsent draft while sending the follow-up from Telegram. Confirm that the prompt and completed reply each appear once without reloading and that the draft remains intact. Verify delivery of a named file that the account can access. Verify that a tool requiring approval pauses and resumes through the web approval flow. Record live Telegram results separately from automated or simulated checks.
 
 ## Automated acceptance checks
 
@@ -43,3 +49,4 @@ Use the configured bot and a linked test account to verify an ordinary agent rep
 2. **Telegram Settings.** Exercise the authenticated UI for listing, creating, opening, switching, selecting a model, and confirming deletion. Verify owner scoping at the server boundary and next-message behavior after deleting the active conversation. Verify `/reset` preserves the previous history, carries settings forward, and leaves an in-flight reply with its original conversation.
 3. **Permissions and delivery.** Exercise the real approval and ownership checks with simulated inference and Telegram transport. Verify approved and denied tool actions, account suspension and link revocation during pending work, authorized file access, splitting long replies, and retrying an undelivered reply without creating a second model turn.
 4. **Docker runtime.** Verify a configured receiver starts and recovers after restart, and that only one receiver is active per bot. Exercise existing links and pending retrieval state across the upgrade. Run live acceptance independently against the configured bot.
+5. **Open web conversation.** In a browser, save an incoming prompt and an in-progress reply from another session. Verify the prompt appears, then complete the same reply and verify the transcript updates without duplicates or draft loss. Also check a turn completed between polls, returning to a hidden tab, and a refresh that overlaps a local stream.

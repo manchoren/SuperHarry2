@@ -5,6 +5,7 @@ import json
 import atexit
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from pathlib import Path
 from wsgiref.simple_server import make_server
@@ -213,6 +214,28 @@ with sync_playwright() as p:
     page.locator("#id_password").fill("synthetic-password-32")
     page.get_by_role("button", name="Sign in").click()
     assert page.get_by_role("heading", name="New chat").is_visible()
+    with context.new_page() as live, ThreadPoolExecutor(max_workers=1) as receiver:
+        live.goto(f"http://127.0.0.1:18765/chat/{conversation.pk}/")
+        live.locator("#message").fill("Unsent draft")
+        try:
+            incoming = receiver.submit(
+                Message.objects.create, conversation=conversation, role="user", content="Telegram prompt",
+            ).result()
+            reply = receiver.submit(
+                Message.objects.create,
+                conversation=conversation, role="assistant", prompt=incoming, complete=False, in_progress=True,
+            ).result()
+            live.get_by_text("Telegram prompt", exact=True).wait_for(timeout=12000)
+            receiver.submit(
+                Message.objects.filter(pk=reply.pk).update,
+                content="Telegram reply", complete=True, in_progress=False, completed_at=timezone.now(),
+            ).result()
+            live.get_by_text("Telegram reply", exact=True).wait_for(timeout=12000)
+            assert live.locator("#message").input_value() == "Unsent draft"
+            assert live.get_by_text("Telegram prompt", exact=True).count() == 1
+            receiver.submit(incoming.delete).result()
+        finally:
+            receiver.submit(connections.close_all).result()
     assert page.get_by_role("navigation", name="Main navigation").get_by_role("link", name="Chat").get_attribute("aria-current") == "page"
     if os.environ.get("UI_LAYOUT_SCREENSHOT"):
         page.screenshot(path=os.environ["UI_LAYOUT_SCREENSHOT"], full_page=True)

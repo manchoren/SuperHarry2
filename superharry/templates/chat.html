@@ -35,7 +35,7 @@
   {% endfor %}
 </section>
 
-<section id="messages" class="sh-transcript" aria-label="{% translate "Messages" %}">
+<section id="messages" class="sh-transcript" data-version="{{ history_version }}" aria-label="{% translate "Messages" %}">
   {% if not conversation %}<p class="chat-welcome">{% translate "What can we work on?" %}</p>{% endif %}
   {% for message in history %}
     <article class="sh-message{% if message.role == 'user' %} sh-message-user{% endif %}">

@@ -762,8 +762,8 @@ async function readReply(body, output) {
   }
 }
 
-const chatForms = [composer, ...document.querySelectorAll(".chat-retry")];
-const chatButtons = chatForms.map((form) => form.querySelector(".sh-send") || form.querySelector("button"));
+let chatGeneration = 0;
+let submittingChat = false;
 
 let composerAbortController = null;
 let composerCancellationPoll = null;
@@ -1100,10 +1100,12 @@ function markRejectedOptimisticMessage(message) {
 
 async function submitChat(event) {
   event.preventDefault();
+  const chatButtons = [composer.querySelector(".sh-send"), ...messages.querySelectorAll(".chat-retry button")];
   const form = event.currentTarget;
   const sendingMessage = form === composer;
   const firstMessage = sendingMessage && !/\/chat\/\d+\/send\/$/.test(new URL(form.action, window.location.href).pathname);
   if (chatButtons[0].disabled || (sendingMessage && !input.value.trim())) return;
+  chatGeneration++;
 
   if (!sendingMessage) {
     freshSubmissionId(form);
@@ -1154,6 +1156,7 @@ async function submitChat(event) {
   input.readOnly = true;
   statusMessage.textContent = gettext("Waiting for the model…");
   let response;
+  submittingChat = true;
   try {
     response = await fetch(form.action, {
       method: "POST",
@@ -1253,10 +1256,13 @@ async function submitChat(event) {
       if (input.value) updateHighlights();
       chatButtons.forEach((button) => { button.disabled = false; });
     }
+  } finally {
+    submittingChat = false;
   }
 }
 
-chatForms.forEach((form) => form.addEventListener("submit", submitChat));
+composer.addEventListener("submit", submitChat);
+messages.querySelectorAll(".chat-retry").forEach(form => form.addEventListener("submit", submitChat));
 
 const conversationNav = document.querySelector(".conversation-nav");
 let sidebarBusy = false;
@@ -1277,6 +1283,22 @@ function conversationSeenLabel(timestamp) {
   return interpolate(ngettext(template, template, count), {count});
 }
 
+async function syncTranscript(current, activeId) {
+  if (submittingChat) return false;
+  if (messages.dataset.version === current.history_version) return true;
+  const generation = chatGeneration;
+  const response = await fetch(current.url, {cache: "no-store"});
+  if (!response.ok) return false;
+  const saved = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("#messages");
+  if (!saved || generation !== chatGeneration || activeId !== conversationNav.dataset.activeId ||
+      document.visibilityState !== "visible") return false;
+  messages.replaceChildren(...saved.children);
+  messages.dataset.version = saved.dataset.version;
+  messages.querySelectorAll(".chat-retry").forEach(form => form.addEventListener("submit", submitChat));
+  messages.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
+  return true;
+}
+
 async function updateConversationStates() {
   if (!conversationNav || sidebarBusy) return;
   sidebarBusy = true;
@@ -1288,7 +1310,8 @@ async function updateConversationStates() {
     const current = data.conversations.find((item) => String(item.id) === activeId);
     const opened = activeId !== sidebarOpenedId;
     if (activeId !== conversationNav.dataset.activeId) return;
-    if (document.visibilityState === "visible" && current && (opened || current.state === "unread")) {
+    if (document.visibilityState === "visible" && current && await syncTranscript(current, activeId) &&
+        (opened || current.state === "unread")) {
       const token = document.querySelector('#composer input[name="csrfmiddlewaretoken"]')?.value;
       if (token) {
         const body = new URLSearchParams();
@@ -1340,6 +1363,7 @@ if (conversationNav) {
 
 function setupSkillArtifacts(container) {
   async function refresh() {
+    if (!container.isConnected) return;
     try {
       const response = await fetch(container.dataset.statusUrl, {cache: "no-store"});
       if (!response.ok) return;
