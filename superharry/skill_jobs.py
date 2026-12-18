@@ -2,6 +2,7 @@
 import hashlib
 import base64
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -213,35 +214,32 @@ def validate_repository_operation_dispatch(run, payload):
             if not isinstance(title, str) or len(title) > payload_declaration.get("title_max_length", 200):
                 raise ValueError("title must be a string of at most 200 characters.")
         if name == "xlsx":
+            allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "sheets"}
+            unknown_fields = set(request) - allowed_fields
+            if unknown_fields:
+                raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
             sheets = request.get("sheets")
-            if not isinstance(sheets, list) or not 1 <= len(sheets) <= payload_declaration.get("sheets_max_count", 5):
+            sheets_max = payload_declaration.get("sheets_max_count", payload_declaration.get("sheet_max_count", 5))
+            rows_max = payload_declaration.get("rows_max_count", payload_declaration.get("row_max_count", 1000))
+            values_max = payload_declaration.get("values_max_count", payload_declaration.get("column_max_count", 30))
+            if not isinstance(sheets, list) or not 1 <= len(sheets) <= sheets_max:
                 raise ValueError("Provide between one and five sheets.")
             names = set()
             for sheet in sheets:
-                if (
-                    not isinstance(sheet, dict)
-                    or not isinstance(sheet.get("name"), str)
-                    or not isinstance(sheet.get("rows"), list)
-                    or len(sheet["rows"]) > payload_declaration.get("rows_max_count", 1000)
-                ):
-                    raise ValueError("Provide sheet names and at most 1,000 rows.")
+                if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str) or not isinstance(sheet.get("rows"), list):
+                    raise ValueError("Each sheet requires a name and rows list.")
+                if set(sheet) - {"name", "rows"}:
+                    raise ValueError("Each sheet accepts name and rows only.")
                 sheet_name = sheet["name"]
-                if (
-                    not 1 <= len(sheet_name) <= 31
-                    or any(char in sheet_name for char in r'\/*?:[]')
-                    or sheet_name.casefold() in names
-                ):
+                normalized_name = sheet_name.casefold()
+                if not 1 <= len(sheet_name) <= 31 or any(char in sheet_name for char in r'\/*?:[]') or normalized_name in names:
                     raise ValueError("Sheet names must be unique, valid and at most 31 characters.")
-                names.add(sheet_name.casefold())
-                for row in sheet["rows"]:
-                    if (
-                        not isinstance(row, list)
-                        or len(row) > payload_declaration.get("values_max_count", 30)
-                        or any(
-                            not isinstance(value, (str, int, float, bool, type(None)))
-                            for value in row
-                        )
-                    ):
+                names.add(normalized_name)
+                rows = sheet["rows"]
+                if len(rows) > rows_max:
+                    raise ValueError("Each sheet may contain at most 1,000 rows.")
+                for row in rows:
+                    if not isinstance(row, list) or len(row) > values_max or any(not isinstance(value, (str, int, float, bool, type(None))) or (isinstance(value, float) and not math.isfinite(value)) for value in row):
                         raise ValueError("Rows may contain up to 30 scalar values.")
     input_files = payload.get("input_files", [])
     if not isinstance(input_files, list):

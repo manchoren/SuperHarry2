@@ -26,6 +26,9 @@ operations:
       sheets_max_count: 5
       rows_max_count: 1000
       values_max_count: 30
+      sheet_max_count: 5
+      row_max_count: 1000
+      column_max_count: 30
     guidance: references/CREATE.md
 references:
   read: references/READ.md

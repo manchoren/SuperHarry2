@@ -934,10 +934,20 @@ class ChatTests(TestCase):
             media_type="application/pdf",
             payload=b"%PDF-1.4 synthetic",
         )
+        xlsx = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="selected.xlsx",
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            payload=b"PK synthetic XLSX",
+        )
         cases = (
             ("read-pdf", {"operation": "read"}, "pdf", [pdf.pk]),
             ("create-pdf", {"operation": "create", "filename": "report.pdf", "text": "Legacy call"}, "pdf", []),
             ("pdf", {"operation": "create", "filename": "report.pdf", "text": "Canonical call"}, "pdf", []),
+            ("read-xlsx", {"operation": "read"}, "xlsx", [xlsx.pk]),
+            ("create-xlsx", {"operation": "create", "filename": "report.xlsx", "sheets": [{"name": "Data", "rows": [["Legacy", 1]]}]}, "xlsx", []),
+            ("xlsx", {"operation": "create", "filename": "canonical.xlsx", "sheets": [{"name": "Data", "rows": [["Canonical", 1]]}]}, "xlsx", []),
         )
         for legacy, payload, canonical, input_ids in cases:
             with self.subTest(legacy=legacy):

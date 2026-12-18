@@ -2,6 +2,7 @@
 
 import base64
 import json
+import math
 import re
 import threading
 import time
@@ -447,7 +448,6 @@ def validate_action_document_skill(name, input_text, selected_files=None):
             })
     if name == "xlsx" and operation == "create":
         filename = request.get("filename", "workbook.xlsx")
-        sheets = request.get("sheets")
         if not isinstance(filename, str) or not filename or len(filename) > 120 or Path(filename).name != filename or any(char in filename for char in "\\/\x00\r\n") or not filename.lower().endswith(".xlsx"):
             raise SkillInvocationRejection({
                 "status": "rejected",
@@ -457,6 +457,7 @@ def validate_action_document_skill(name, input_text, selected_files=None):
                 "message": "filename must be a simple .xlsx filename at most 120 characters.",
                 "guidance": "Choose a simple XLSX filename and retry.",
             })
+        sheets = request.get("sheets")
         if not isinstance(sheets, list) or not 1 <= len(sheets) <= 5:
             raise SkillInvocationRejection({
                 "status": "rejected",
@@ -464,39 +465,59 @@ def validate_action_document_skill(name, input_text, selected_files=None):
                 "retryable": True,
                 "field": "sheets",
                 "message": "Provide between one and five sheets.",
-                "guidance": "Provide a bounded list of workbook sheets.",
+                "guidance": "Use at most five worksheet names and retry.",
             })
         names = set()
         for sheet in sheets:
-            if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str) or not isinstance(sheet.get("rows"), list) or len(sheet["rows"]) > 1000:
+            if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str) or not isinstance(sheet.get("rows"), list):
                 raise SkillInvocationRejection({
                     "status": "rejected",
                     "error_code": "invalid_parameters",
                     "retryable": True,
                     "field": "sheets",
-                    "message": "Provide sheet names and at most 1,000 rows.",
-                    "guidance": "Use valid sheet names and bounded rows.",
+                    "message": "Each sheet requires a name and rows list.",
+                    "guidance": "Provide a valid sheet name and rows array.",
+                })
+            if set(sheet) - {"name", "rows"}:
+                raise SkillInvocationRejection({
+                    "status": "rejected",
+                    "error_code": "invalid_parameters",
+                    "retryable": True,
+                    "field": "sheets",
+                    "message": "Each sheet accepts name and rows only.",
+                    "guidance": "Remove unsupported sheet fields and retry.",
                 })
             sheet_name = sheet["name"]
-            if not 1 <= len(sheet_name) <= 31 or any(char in sheet_name for char in r'\/*?:[]') or sheet_name.casefold() in names:
+            normalized_name = sheet_name.casefold()
+            if not 1 <= len(sheet_name) <= 31 or any(char in sheet_name for char in r'\/*?:[]') or normalized_name in names:
                 raise SkillInvocationRejection({
                     "status": "rejected",
                     "error_code": "invalid_parameters",
                     "retryable": True,
                     "field": "sheets",
                     "message": "Sheet names must be unique, valid and at most 31 characters.",
-                    "guidance": "Use unique valid XLSX sheet names.",
+                    "guidance": "Use distinct Excel-compatible sheet names.",
                 })
-            names.add(sheet_name.casefold())
-            for row in sheet["rows"]:
-                if not isinstance(row, list) or len(row) > 30 or any(not isinstance(value, (str, int, float, bool, type(None))) for value in row):
+            names.add(normalized_name)
+            rows = sheet["rows"]
+            if len(rows) > 1000:
+                raise SkillInvocationRejection({
+                    "status": "rejected",
+                    "error_code": "invalid_parameters",
+                    "retryable": True,
+                    "field": "sheets",
+                    "message": "Each sheet may contain at most 1,000 rows.",
+                    "guidance": "Split the workbook into at most 1,000 rows per sheet.",
+                })
+            for row in rows:
+                if not isinstance(row, list) or len(row) > 30 or any(not isinstance(value, (str, int, float, bool, type(None))) or (isinstance(value, float) and not math.isfinite(value)) for value in row):
                     raise SkillInvocationRejection({
                         "status": "rejected",
                         "error_code": "invalid_parameters",
                         "retryable": True,
                         "field": "sheets",
                         "message": "Rows may contain up to 30 scalar values.",
-                        "guidance": "Use bounded rows of scalar XLSX values.",
+                        "guidance": "Use lists containing text, numbers or null values only.",
                     })
     return operation
 
