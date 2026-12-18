@@ -431,7 +431,7 @@ EXECUTE_WORKSPACE_COMMAND_TOOL = {"type": "function", "function": {
     },
 }}
 INVOKE_SKILL_TOOL = {"type": "function", "function": {
-    "name": "invoke_skill", "description": "Invoke an available skill using selected conversation files. For playwright, input may be one public URL or a search question. Only when the user explicitly asks for a website change, you may also provide a concise action_request describing the requested change; the owner must enable the HTTPS handoff and approve the exact prepared submission before it is sent. Ask the user if the file choice is ambiguous.",
+    "name": "invoke_skill", "description": "Run a skill with the input required by its operation. Creation operations such as pdf create can generate downloadable files from text without attachments. Pass the operation payload as a JSON string in input and omit file IDs for these operations. For playwright, input may be one public URL or a search question. Only when the user explicitly asks for a website change, you may also provide a concise action_request describing the requested change; the owner must enable the HTTPS handoff and approve the exact prepared submission before it is sent. Ask the user if the file choice is ambiguous.",
     "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "input": {"type": "string"}, "action_request": {"type": "string", "maxLength": 1000}, "input_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}, "artifact_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}},
                    "required": ["name", "input"], "additionalProperties": False},
 }}

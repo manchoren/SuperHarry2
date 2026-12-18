@@ -3556,16 +3556,41 @@ class ChatTests(TestCase):
         calls = [
             ("request_tools", {"names": ["discover_skills"]}),
             ("discover_skills", {}),
-            ("request_tools", {"names": ["invoke_skill"]}),
+            ("load_skill_guidance", {"name": "convert", "operation": "pdf-to-docx"}),
             ("invoke_skill", {
                 "name": "convert",
                 "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"filename": "source.docx"}}),
                 "input_ids": [source.pk],
             }),
         ]
+        self.run_qwen_skill_calls(conversation, calls, "Convierte el PDF a Word")
+        payload = SkillOutbox.objects.get().payload
+        self.assertEqual(payload["runtime"], "office-converter")
+        self.assertEqual(payload["input_files"][0]["id"], source.pk)
+
+    def test_local_qwen_can_create_pdf_from_text_without_attachments(self):
+        from superharry.models import Conversation, SkillOutbox, SkillRun
+
+        route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
+        conversation = Conversation.objects.create(owner=self.user, preferred_model=route)
+        calls = [
+            ("request_tools", {"names": ["discover_skills"]}),
+            ("discover_skills", {"query": "pdf"}),
+            ("load_skill_guidance", {"name": "pdf", "operation": "create"}),
+            ("invoke_skill", {"name": "pdf", "input": json.dumps({"operation": "create", "text": "hola mundo"})}),
+        ]
+        self.run_qwen_skill_calls(conversation, calls, "Create a PDF saying hola mundo")
+        self.assertIn("report.pdf", self.requests[3][2]["messages"][-1]["content"])
+        run = SkillRun.objects.get()
+        self.assertEqual((run.skill_name, run.operation), ("pdf", "create"))
+        self.assertFalse(run.selected_input_ids)
+        self.assertIn("hola mundo", json.dumps(SkillOutbox.objects.get().payload))
+
+    def run_qwen_skill_calls(self, conversation, calls, message):
+        route = conversation.preferred_model
         for index, (name, arguments) in enumerate(calls):
             event = {"choices": [{"delta": {"tool_calls": [{
-                "index": 0, "id": f"conversion-{index}",
+                "index": 0, "id": f"skill-{index}",
                 "function": {"name": name, "arguments": json.dumps(arguments)},
             }]}}]}
             self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
@@ -3573,19 +3598,12 @@ class ChatTests(TestCase):
         with TemporaryDirectory() as directory, self.settings(
             SKILL_SPOOL=directory, SKILL_INTERACTIVE_WAIT_SECONDS=0,
         ), patch("superharry.chat.available_route_catalog", return_value={route: {"id": route}}):
-            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Convierte el PDF a Word"})
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": message})
             list(response.streaming_content)
 
         tool_sets = [[tool["function"]["name"] for tool in request[2]["tools"]] for request in self.requests]
-        self.assertEqual(tool_sets[:4], [
-            ["request_tools"],
-            ["request_tools", "discover_skills"],
-            ["request_tools", "discover_skills"],
-            ["request_tools", "discover_skills", "invoke_skill"],
-        ])
-        payload = SkillOutbox.objects.get().payload
-        self.assertEqual(payload["runtime"], "office-converter")
-        self.assertEqual(payload["input_files"][0]["id"], source.pk)
+        loaded = ["request_tools", "discover_skills", "load_skill_guidance", "invoke_skill"]
+        self.assertEqual(tool_sets[:4], [["request_tools"], loaded, loaded, loaded])
 
     def test_new_chat_streams_reply_from_active_model(self):
         saved = self.client.post("/memories/new/", {"content": "Private saved preference"})

@@ -79,7 +79,7 @@ def tool_discovery_definition(tools):
             "name": "request_tools",
             "description": (
                 "Load tools needed to act on the user's request, including files, skills, "
-                "scheduling and workspace tasks. For regular conversation, answer directly."
+                "scheduling and workspace tasks. Request missing tools before declaring a capability unavailable. Loading discover_skills also loads available guidance and invocation tools. For regular conversation, answer directly."
             ),
             "parameters": {
                 "type": "object",
@@ -98,6 +98,8 @@ def requested_tool_definitions(arguments, available_tools, active_tools):
         return []
     if not isinstance(names, list) or not all(isinstance(name, str) and name in available_tools for name in names):
         return []
+    if "discover_skills" in names:
+        names.extend(name for name in ("load_skill_guidance", "invoke_skill") if name in available_tools)
     active_names = {tool["function"]["name"] for tool in active_tools}
     return [available_tools[name] for name in dict.fromkeys(names) if name not in active_names]
 
@@ -1026,7 +1028,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                             "name": "request_tools", "arguments": call["arguments"],
                                         },
                                     }]},
-                                    {"role": "tool", "tool_call_id": call_id, "content": "Tools loaded."},
+                                    {"role": "tool", "tool_call_id": call_id, "content": "Tools loaded: " + ", ".join(tool["function"]["name"] for tool in definitions)},
                                 ])
                                 loaded_tools = True
                                 break
