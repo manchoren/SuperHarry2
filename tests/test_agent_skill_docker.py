@@ -194,6 +194,12 @@ class AgentSkillDockerTests(TransactionTestCase):
                 self.assertFalse(worker.is_alive())
 
     def test_agent_creates_and_reads_repository_documents_in_real_sandbox(self):
+        self._agent_creates_and_reads_repository_documents(aliases=False)
+
+    def test_agent_creates_and_reads_legacy_document_aliases_in_real_sandbox(self):
+        self._agent_creates_and_reads_repository_documents(aliases=True)
+
+    def _agent_creates_and_reads_repository_documents(self, *, aliases):
         from scripts.run_skill_jobs import process_queue, validate_runtime
         from superharry.models import SkillArtifact, SkillRun
 
@@ -201,6 +207,11 @@ class AgentSkillDockerTests(TransactionTestCase):
         invocation = [{'name': 'pdf', 'input': json.dumps({'operation': 'create', 'filename': 'report.pdf', 'text': 'Synthetic PDF content'})}]
 
         class Gateway(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"data":[{"id":"test/model"}]}')
+
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append(payload)
@@ -245,21 +256,26 @@ class AgentSkillDockerTests(TransactionTestCase):
                 ]
                 for name, filename, request, signature in cases:
                     calls.clear()
-                    invocation[0] = {'name': name, 'input': json.dumps(request)}
+                    invocation[0] = {'name': f'create-{name}' if aliases else name, 'input': json.dumps(request)}
                     response = self.client.post('/chat/send/', {'message': f'Create {filename}'})
+                    self.assertTrue(response.streaming, getattr(response, 'content', b''))
                     output = ''.join(json.loads(chunk).get('text', '') for chunk in response.streaming_content)
                     self.assertIn('Skill result received.', output)
-                    result = next(message['content'] for message in calls[-1]['messages'] if message.get('role') == 'tool')
+                    tool_results = [message['content'] for message in calls[-1]['messages'] if message.get('role') == 'tool']
+                    self.assertTrue(tool_results, f'{name} create did not return a tool result; calls={len(calls)}, output={output!r}')
+                    result = tool_results[-1]
                     self.assertEqual(json.loads(result)['status'], 'complete')
                     artifact = SkillArtifact.objects.get(name=filename)
                     self.assertTrue(bytes(artifact.payload).startswith(signature))
                     self.assertEqual(self.client.get(f'/skill-artifacts/{artifact.pk}/download/').content, bytes(artifact.payload))
                     conversation_id = response['X-Conversation-Id']
                     calls.clear()
-                    invocation[0] = {'name': name, 'input': json.dumps({'operation': 'read'}), 'artifact_ids': [artifact.pk]}
+                    invocation[0] = {'name': f'read-{name}' if aliases else name, 'input': json.dumps({'operation': 'read'}), 'artifact_ids': [artifact.pk]}
                     response = self.client.post(f'/chat/{conversation_id}/send/', {'message': f'Read {filename}'})
-                    list(response.streaming_content)
-                    result = next(message['content'] for message in calls[-1]['messages'] if message.get('role') == 'tool')
+                    output = ''.join(json.loads(chunk).get('text', '') for chunk in response.streaming_content)
+                    tool_results = [message['content'] for message in calls[-1]['messages'] if message.get('role') == 'tool']
+                    self.assertTrue(tool_results, f'{name} read did not return a tool result; calls={len(calls)}, output={output!r}')
+                    result = tool_results[-1]
                     self.assertIn('Synthetic', json.loads(result)['output'])
                     latest = SkillRun.objects.filter(owner=owner, skill_name=name).order_by('-pk').first()
                     self.assertEqual(self.client.get(f'/skill-runs/{latest.job_id}/artifacts/').json()['artifacts'], [])
@@ -268,10 +284,8 @@ class AgentSkillDockerTests(TransactionTestCase):
                 response = self.client.post('/chat/send/', {'message': 'Use an unsupported PDF operation'})
                 list(response.streaming_content)
                 result = next(message['content'] for message in calls[-1]['messages'] if message.get('role') == 'tool')
-                self.assertEqual(json.loads(result)['status'], 'failed')
-                self.assertIn('Unsupported PDF operation', json.loads(result)['message'])
-                latest = SkillRun.objects.filter(owner=owner, skill_name='pdf').order_by('-pk').first()
-                self.assertContains(self.client.get(f'/skill-runs/{latest.job_id}/'), 'Unsupported PDF operation')
+                self.assertEqual(json.loads(result)['status'], 'rejected')
+                self.assertEqual(json.loads(result)['error_code'], 'unsupported_operation')
                 self.assertFalse(errors)
             finally:
                 stop.set()

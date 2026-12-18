@@ -14,11 +14,11 @@ from scripts.skill_sandbox import container_name, run_skill as execute_skill
 test_jobs = []
 
 
-def run_skill(request, timeout=30):
+def run_skill(request, timeout=30, **kwargs):
     job_id = uuid4()
     test_jobs.append(job_id)
     return execute_skill(request, timeout=timeout, job_id=job_id,
-                         image=os.environ.get("SKILL_TEST_IMAGE", "superharry-skill-worker:local"))
+                         image=os.environ.get("SKILL_TEST_IMAGE", "superharry-skill-worker:local"), **kwargs)
 
 
 def fixture_wheel(version="1.0"):
@@ -58,7 +58,7 @@ def main():
         ("from pathlib import Path; Path('/work/output/result.txt').write_text('partial'); raise ValueError()", "failed"),
         ("from pathlib import Path; import time; Path('/work/output/result.txt').write_text('partial'); time.sleep(20)", "timeout"),
     ):
-        result = run_skill({"files": {"main.py": source}, "entrypoint": "main.py", "input": ""}, timeout=5)
+        result = run_skill({"files": {"main.py": source}, "entrypoint": "main.py", "input": ""}, timeout=30, execution_timeout=3)
         assert result["status"] == status, result
         assert base64.b64decode(result["artifacts"][0]["data"]) == (b"done" if status == "complete" else b"partial"), result
     with tempfile.TemporaryDirectory(prefix="skill-output-") as directory:

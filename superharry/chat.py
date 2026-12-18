@@ -188,7 +188,7 @@ def available_chat_skills(*, routing=False):
     from .models import VmSkill
     from .skill_lifecycle import preparation_status
     from .skill_views import SKILLS_DIRECTORY
-    from .text_skills import HIDDEN_DOCUMENT_ALIASES, parse_definition, repository_definitions
+    from .text_skills import HIDDEN_DOCUMENT_ALIASES, normalize_operation_declarations, parse_definition, repository_definitions
 
     names = set(VmSkill.objects.values_list("name", flat=True))
     available = []
@@ -226,7 +226,16 @@ def available_chat_skills(*, routing=False):
         if candidate.name in HIDDEN_DOCUMENT_ALIASES:
             continue
         if candidate.name not in {item["name"] for item in available} and preparation_status(candidate) == "Prepared":
-            available.append({"name": candidate.name, "purpose": candidate.purpose, "usage": candidate.instructions[:4000], "origin": "vm"})
+            item = {"name": candidate.name, "purpose": candidate.purpose, "usage": candidate.instructions[:4000], "origin": "vm"}
+            if routing:
+                try:
+                    operations = normalize_operation_declarations(candidate.operations)
+                except ValueError:
+                    continue
+                item["operations"] = list(operations)
+                item["references"] = [op for op, declaration in operations.items()
+                                      if declaration.get("guidance") or candidate.references.get(op)]
+            available.append(item)
     return available
 
 

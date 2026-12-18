@@ -203,6 +203,40 @@ def validate_local_operation_dispatch(run, payload):
         raise ValueError("The validated local operation changed during dispatch.")
     if payload.get("skill_operation") != operation or payload.get("validated_operation") != operation:
         raise ValueError("The validated local operation does not match the payload.")
+    handler = operations[operation].get("handler")
+    preparation = getattr(skill, "preparation", None)
+    from .skill_lifecycle import definition_fingerprint
+    if not preparation or preparation.fingerprint != definition_fingerprint(skill):
+        raise ValueError("The skill preparation is stale.")
+    expected_entrypoint = handler if handler in skill.files else (preparation.payload.get("entrypoint") if preparation else None)
+    if not expected_entrypoint or payload.get("entrypoint") != expected_entrypoint:
+        raise ValueError("The local operation handler changed during dispatch.")
+    if payload.get("files") != skill.files:
+        raise ValueError("The local skill files changed during dispatch.")
+    from .models import ChatInput
+    inputs = list(ChatInput.objects.filter(owner_id=run.owner_id, pk__in=run.selected_input_ids or []))
+    artifacts = list(SkillArtifact.objects.filter(run__owner_id=run.owner_id, pk__in=run.selected_artifact_ids or []))
+    if len(inputs) != len(run.selected_input_ids or []) or len(artifacts) != len(run.selected_artifact_ids or []):
+        raise ValueError("A selected file is no longer available.")
+    selected = inputs + artifacts
+    expected = {str(item.pk) if isinstance(item, ChatInput) else f"artifact-{item.pk}": item for item in selected}
+    delivered = payload.get("input_files", [])
+    if not isinstance(delivered, list) or len(delivered) != len(expected):
+        raise ValueError("The selected files changed during dispatch.")
+    for entry in delivered:
+        if not isinstance(entry, dict):
+            raise ValueError("Invalid selected file.")
+        item = expected.pop(str(entry.get("id")), None)
+        if item is None or entry.get("name") != item.name or entry.get("data") != base64.b64encode(bytes(item.payload)).decode("ascii"):
+            raise ValueError("The selected files changed during dispatch.")
+    selection = operations[operation].get("file_selection", {})
+    if not isinstance(selection, dict) or set(selection) - {"count", "formats"}:
+        raise ValueError("Invalid file selection declaration.")
+    if "count" in selection and (type(selection["count"]) is not int or len(selected) != selection["count"]):
+        raise ValueError("Incorrect number of selected files.")
+    formats = selection.get("formats")
+    if formats is not None and (not isinstance(formats, list) or any(not isinstance(fmt, str) for fmt in formats) or any(item.name.rsplit(".", 1)[-1].lower() not in formats for item in selected)):
+        raise ValueError("Unsupported selected file format.")
 
 
 def enqueue(directory, job_id, payload):

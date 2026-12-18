@@ -909,13 +909,20 @@ class ChatTests(TestCase):
             media_type="application/pdf",
             payload=b"%PDF-1.4 synthetic",
         )
+        docx = ChatInput.objects.create(owner=self.user, message=prompt, name="selected.docx", media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", payload=b"synthetic docx")
+        xlsx = ChatInput.objects.create(owner=self.user, message=prompt, name="selected.xlsx", media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", payload=b"synthetic xlsx")
         cases = (
             ("read-pdf", {"operation": "read"}, "pdf", [pdf.pk]),
             ("create-pdf", {"operation": "create", "filename": "report.pdf", "text": "Legacy call"}, "pdf", []),
+            ("read-docx", {"operation": "read"}, "docx", [docx.pk]),
+            ("create-docx", {"operation": "create", "filename": "report.docx", "text": "Legacy call"}, "docx", []),
+            ("read-xlsx", {"operation": "read"}, "xlsx", [xlsx.pk]),
+            ("create-xlsx", {"operation": "create", "filename": "report.xlsx", "sheets": [{"name": "Sheet", "rows": [["value"]]}]}, "xlsx", []),
             ("pdf", {"operation": "create", "filename": "report.pdf", "text": "Canonical call"}, "pdf", []),
         )
         for legacy, payload, canonical, input_ids in cases:
             with self.subTest(legacy=legacy):
+                prior = SkillRun.objects.filter(owner=self.user, skill_name=canonical).count()
                 request = {
                     "name": legacy,
                     "input": json.dumps(payload),
@@ -941,7 +948,28 @@ class ChatTests(TestCase):
                         {"message": f"Use legacy {legacy} reference"},
                     )
                     list(response.streaming_content)
-                self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name=canonical).exists())
+                self.assertEqual(SkillRun.objects.filter(owner=self.user, skill_name=canonical).count(), prior + 1)
+
+    def test_legacy_document_alias_rejects_conflicting_operation_before_dispatch(self):
+        from superharry.models import Conversation, SkillRun
+
+        for family in ("pdf", "docx", "xlsx"):
+            for action, conflict in (("read", "create"), ("create", "read")):
+                with self.subTest(family=family, action=action):
+                    conversation = Conversation.objects.create(owner=self.user, title="Alias conflict")
+                    request = {"name": f"{action}-{family}", "input": json.dumps({"operation": conflict})}
+                    event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "conflict", "function": {"name": "invoke_skill", "arguments": json.dumps(request)}}]}}]}
+                    completion = {"choices": [{"delta": {"content": "Please correct the operation."}}]}
+                    self.gateway_responses.extend((
+                        (200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"),
+                        (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+                    ))
+                    with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_INTERACTIVE_WAIT_SECONDS=0):
+                        response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Use the document skill"})
+                        list(response.streaming_content)
+                    results = [json.loads(message["content"]) for message in self.requests[-1][2]["messages"] if message.get("role") == "tool"]
+                    self.assertTrue(any(result.get("error_code") == "alias_conflict" for result in results))
+                    self.assertFalse(SkillRun.objects.filter(reply__conversation=conversation).exists())
 
     def test_wrong_document_skill_is_rejected_then_convert_recovers_in_one_submission(self):
         from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
@@ -3608,6 +3636,32 @@ class ChatTests(TestCase):
         self.assertEqual((run.skill_name, run.operation), ("pdf", "create"))
         self.assertFalse(run.selected_input_ids)
         self.assertIn("hola mundo", json.dumps(SkillOutbox.objects.get().payload))
+
+    def test_guidance_lookup_sends_only_selected_reference_and_creates_no_run(self):
+        from pathlib import Path
+        from superharry.models import SkillRun
+
+        skill_root = Path('superharry/skills/pdf/references')
+        selected = (skill_root / 'CREATE.md').read_text(encoding='utf-8')
+        unrelated = (skill_root / 'READ.md').read_text(encoding='utf-8')
+        completion = {"choices": [{"delta": {"content": "Ready."}}]}
+        self.gateway_responses.append((200, b'data: ' + json.dumps(completion).encode() + b'\n\ndata: [DONE]\n\n'))
+        response = self.client.post('/chat/send/', {'message': 'Create a simple PDF'})
+        list(response.streaming_content)
+        direct = json.dumps(self.requests[-1][2])
+        self.assertNotIn(selected, direct)
+        self.assertNotIn(unrelated, direct)
+
+        self.requests.clear()
+        call = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "guidance", "function": {"name": "load_skill_guidance", "arguments": json.dumps({"name": "pdf", "operation": "create"})}}]}}]}
+        self.gateway_responses.extend(((200, b'data: ' + json.dumps(call).encode() + b'\n\ndata: [DONE]\n\n'), (200, b'data: ' + json.dumps(completion).encode() + b'\n\ndata: [DONE]\n\n')))
+        response = self.client.post('/chat/send/', {'message': 'Explain PDF creation'})
+        list(response.streaming_content)
+        tool_messages = [json.loads(item['content']) for item in self.requests[-1][2]['messages'] if item.get('role') == 'tool']
+        guidance = next(item for item in tool_messages if item.get('status') == 'guidance')
+        self.assertEqual(guidance['guidance'], selected)
+        self.assertNotIn(unrelated, json.dumps(tool_messages))
+        self.assertFalse(SkillRun.objects.exists())
 
     def run_qwen_skill_calls(self, conversation, calls, message):
         route = conversation.preferred_model

@@ -3,13 +3,14 @@ import base64
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
 import time
 from unittest.mock import patch
 
-from scripts.sandbox_disk import serve_workspace_disks, workspace_tmp_mount
+from scripts.sandbox_disk import scratch_mount, serve_workspace_disks, workspace_tmp_mount
 from scripts.sandbox_slots import SandboxBusy, execution_slot
 from scripts.skill_sandbox import run_skill
 
@@ -40,6 +41,14 @@ def main():
         assert text.strip() == b"hola mundo"
     if os.name != "nt":
         raise RuntimeError("Windows Docker Desktop required for sparse disk validation")
+    host = os.getenv("SANDBOX_STORAGE_DRIVE", os.environ["LOCALAPPDATA"])
+    reserve = str(shutil.disk_usage(host).free + 1)
+    with patch.dict(os.environ, SANDBOX_MIN_FREE_DISK=reserve):
+        try:
+            with scratch_mount():
+                raise AssertionError("low disk space was admitted")
+        except OSError as error:
+            assert "Insufficient sandbox disk space" in str(error), error
     with tempfile.TemporaryDirectory() as folder, patch.dict(
         os.environ, SANDBOX_SCRATCH_QUEUE=folder, SANDBOX_DISK_LIMIT="64m",
     ):
@@ -48,6 +57,13 @@ def main():
         broker.start()
         try:
             mount = workspace_tmp_mount()
+            token = mount[-1].split("=", 1)[1]
+            scratch = f"/mnt/docker-desktop-disk/superharry-{token}"
+            def wsl_test(*args):
+                return subprocess.run(["wsl.exe", "-d", "docker-desktop", "-u", "root", "--", *args],
+                                      capture_output=True, timeout=30).returncode
+            assert wsl_test("test", "-f", scratch + "/disk") == 0
+            assert wsl_test("mountpoint", "-q", scratch + "/mnt") == 0
             subprocess.run([
                 "docker", "run", "--rm", "--read-only", "--network=none", "--user=10001:10001",
                 "--cap-drop=ALL", *mount, "--entrypoint", "/bin/sh", image, "-ec",
@@ -58,6 +74,9 @@ def main():
             while list(Path(folder).glob("*.ready")) and time.monotonic() < until:
                 time.sleep(.25)
             assert not list(Path(folder).glob("*.ready"))
+            assert wsl_test("test", "-e", scratch + "/disk") == 1
+            assert wsl_test("mountpoint", "-q", scratch + "/mnt") == 1
+            assert wsl_test("test", "-e", scratch) == 1
         finally:
             stop.set()
             broker.join(10)

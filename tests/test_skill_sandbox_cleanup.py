@@ -1,4 +1,5 @@
 import io
+import json
 from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase
@@ -53,3 +54,9 @@ class SkillSandboxCleanupTests(SimpleTestCase):
         with patch("scripts.skill_sandbox.subprocess.Popen", return_value=process):
             with patch("scripts.skill_sandbox.remove_container", return_value=True):
                 self.assertEqual(run_skill({}, timeout=0), {"status": "timeout"})
+
+    def test_execution_timeout_can_be_shorter_than_overall_deadline(self):
+        with patch("scripts.skill_sandbox._execute", return_value={"status": "timeout"}) as execute:
+            with patch("scripts.skill_sandbox.remove_container", return_value=True):
+                self.assertEqual(run_skill({}, timeout=30, execution_timeout=3), {"status": "timeout"})
+        self.assertEqual(json.loads(execute.call_args.args[1])["execution_timeout"], 3)

@@ -28,7 +28,99 @@ from superharry.skill_lifecycle import (
 from superharry.skill_jobs import dispatch_one
 
 
+class OperationDispatchTests(TransactionTestCase):
+    def test_dispatch_rejects_unowned_or_unselected_input(self):
+        owner = get_user_model().objects.create_user(username="dispatch-input-owner")
+        skill = VmSkill.objects.create(owner=owner, name="dispatch-input", purpose="Example", instructions="Run", files={"main.py": "print(1)"}, dependencies=[], operations=[{"name": "read", "file_selection": {"count": 0}}])
+        SkillPreparation.objects.create(skill=skill, fingerprint=definition_fingerprint(skill), payload={"entrypoint": "main.py"})
+        run = SkillRun.objects.create(owner=owner, skill=skill, skill_name=skill.name, operation="read")
+        payload = {"input": '{"operation":"read"}', "skill_operation": "read", "validated_operation": "read", "entrypoint": "main.py", "files": skill.files, "input_files": [{"id": 123, "name": "secret.pdf", "data": "eA=="}]}
+        SkillOutbox.objects.create(job_id=run.job_id, requested_by=owner, execution=run, payload=payload)
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            self.assertFalse(dispatch_one(run.job_id))
+            self.assertFalse(Path(directory, f"{run.job_id}.skill-input").exists())
+
+    def test_dispatch_rejects_stale_definition(self):
+        owner = get_user_model().objects.create_user(username="dispatch-stale-owner")
+        skill = VmSkill.objects.create(owner=owner, name="dispatch-stale", purpose="Example", instructions="Run", files={"main.py": "print(1)"}, dependencies=[], operations=[{"name": "read"}])
+        SkillPreparation.objects.create(skill=skill, fingerprint="stale", payload={"entrypoint": "main.py"})
+        run = SkillRun.objects.create(owner=owner, skill=skill, skill_name=skill.name, operation="read")
+        payload = {"input": '{"operation":"read"}', "skill_operation": "read", "validated_operation": "read", "entrypoint": "main.py", "files": skill.files}
+        SkillOutbox.objects.create(job_id=run.job_id, requested_by=owner, execution=run, payload=payload)
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            self.assertFalse(dispatch_one(run.job_id))
+            self.assertFalse(Path(directory, f"{run.job_id}.skill-input").exists())
+
+    def test_dispatch_rejects_changed_operation_handler(self):
+        owner = get_user_model().objects.create_user(username="dispatch-owner")
+        skill = VmSkill.objects.create(owner=owner, name="dispatch-test", purpose="Example", instructions="Run", files={"main.py": "print(1)", "read.py": "print(2)"}, dependencies=[], operations=[{"name": "read", "handler": "read.py"}])
+        run = SkillRun.objects.create(owner=owner, skill=skill, skill_name=skill.name, operation="read")
+        payload = {"input": '{"operation":"read"}', "skill_operation": "read", "validated_operation": "read", "entrypoint": "main.py", "files": skill.files}
+        SkillOutbox.objects.create(job_id=run.job_id, requested_by=owner, execution=run, payload=payload)
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            self.assertFalse(dispatch_one(run.job_id))
+            self.assertFalse(Path(directory, f"{run.job_id}.skill-input").exists())
+            self.assertIn('"invalid_dispatch"', Path(directory, f"{run.job_id}.skill-result").read_text())
+
+
 class SkillLifecycleStatusTests(TestCase):
+    def test_preparation_rejects_conflicting_guidance_references(self):
+        owner = get_user_model().objects.create_user(username="conflicting-guidance-owner")
+        skill = VmSkill.objects.create(owner=owner, name="conflicting-guidance", purpose="Example", instructions="Run", files={"main.py": "print(1)", "safe.md": "Guidance"}, dependencies=[], operations=[{"name": "read", "guidance": "safe.md"}], references={"read": "../unsafe.md"})
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError):
+                request_preparation(skill, owner, "main.py")
+        self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
+
+    def test_preparation_rejects_invalid_operation_payload_schema(self):
+        owner = get_user_model().objects.create_user(username="payload-schema-owner")
+        skill = VmSkill.objects.create(owner=owner, name="payload-schema", purpose="Example", instructions="Run", files={"main.py": "print(1)"}, dependencies=[], operations=[{"name": "read", "payload": {"allowed": ["operation"], "required": ["operation", "text"]}}])
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError):
+                request_preparation(skill, owner, "main.py")
+        self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
+
+    def test_preparation_rejects_operation_permission_expansion(self):
+        owner = get_user_model().objects.create_user(username="permission-owner")
+        skill = VmSkill.objects.create(owner=owner, name="permission-test", purpose="Example", instructions="Run", files={"main.py": "print(1)"}, dependencies=[], operations=[{"name": "read", "allowed_tools": ["network"]}])
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError):
+                request_preparation(skill, owner, "main.py")
+        self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
+
+    def test_operation_rejects_wrong_file_count_before_creating_run(self):
+        owner = get_user_model().objects.create_user(username="selection-owner")
+        skill = VmSkill.objects.create(owner=owner, name="selection-test", purpose="Example", instructions="Run", files={"main.py": "print(1)"}, dependencies=[], operations=[{"name": "read", "file_selection": {"count": 1, "formats": ["pdf"]}}])
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(skill=skill, fingerprint=definition_fingerprint(skill), payload={"operation": "prepare", "files": skill.files, "entrypoint": "main.py", "dependencies": [], "wheels": {}})
+            Path(directory, f"{preparation.job_id}.skill-result").write_text('{"status":"complete"}', encoding="utf-8")
+            with self.assertRaises(LifecycleError):
+                request_execution(skill, owner, '{"operation":"read"}')
+        self.assertFalse(SkillRun.objects.filter(skill=skill).exists())
+
+    def test_operation_rejects_wrong_file_format_before_creating_run(self):
+        from types import SimpleNamespace
+        owner = get_user_model().objects.create_user(username="format-owner")
+        skill = VmSkill.objects.create(owner=owner, name="format-test", purpose="Example", instructions="Run", files={"main.py": "print(1)"}, dependencies=[], operations=[{"name": "read", "file_selection": {"count": 1, "formats": ["pdf"]}}])
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(skill=skill, fingerprint=definition_fingerprint(skill), payload={"operation": "prepare", "files": skill.files, "entrypoint": "main.py", "dependencies": [], "wheels": {}})
+            Path(directory, f"{preparation.job_id}.skill-result").write_text('{"status":"complete"}', encoding="utf-8")
+            with self.assertRaises(LifecycleError):
+                request_execution(skill, owner, '{"operation":"read"}', selected_files=[SimpleNamespace(name="example.txt")])
+        self.assertFalse(SkillRun.objects.filter(skill=skill).exists())
+
+    def test_preparation_rejects_unknown_operation_handler(self):
+        owner = get_user_model().objects.create_user(username="invalid-handler-owner")
+        skill = VmSkill.objects.create(
+            owner=owner, name="invalid-handler", purpose="Example", instructions="Run",
+            files={"main.py": "print(input())"}, dependencies=[],
+            operations=[{"name": "read", "handler": "missing.py"}],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError):
+                request_preparation(skill, owner, "main.py")
+        self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
+
     def test_retry_execution_preserves_selection_revalidates_access_and_deduplicates(self):
         owner = get_user_model().objects.create_user(username="retry-owner")
         other = get_user_model().objects.create_user(username="retry-other")

@@ -16,6 +16,8 @@ Keep shared constraints and routing in a short `SKILL.md`. Simple calls can proc
 
 Use one entrypoint per family with optional separate implementation modules. Only declared handlers can run. Owners and administrators can prepare locally managed definitions with the same operation and guidance contract. Validate declarations during preparation and include declarations, references and handlers in the definition fingerprint. Changes require fresh preparation. Preserve existing sharing rules and owner-scoped results.
 
+For local skills, declare operations as a JSON list or object. Each operation can name a handler file, a guidance file from the skill's files, payload fields, and file selection count and formats. A handler matching the operation name uses the prepared entrypoint; a handler naming a file runs that file. Guidance is available only while the definition is eligible and prepared. Editing the definition requires preparation again before execution or guidance lookup.
+
 ## Document migration
 
 Expose `pdf`, `docx` and `xlsx`, each supporting `read` and `create`. Reading requires exactly one eligible owned file of the requested format. Creation uses the existing format-specific payload and delivers the generated artifact. Preserve existing document limits, sandbox isolation and error handling. Route conversion requests to the separate `convert` skill through corrective guidance. No additional document capabilities are implied.

@@ -48,7 +48,7 @@ def remove_container(job_id):
         return False
 
 
-def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worker:local", network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None):
+def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worker:local", network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None, execution_timeout=None):
     try:
         request = dict(request)
         if request.get("runtime") != "playwright-browser":
@@ -57,7 +57,12 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
                 return {"status": "failed", "stage": "preparation", "reason": "invalid_output_limits",
                         "message": f"Output limit must be between 1 and {artifact_limit()} bytes."}
             request["output_max_bytes"] = requested
-        request["execution_timeout"] = min(150, max(0.1, timeout - 2))
+        worker_timeout = min(150, max(0.1, timeout - 2))
+        if execution_timeout is not None:
+            if isinstance(execution_timeout, bool) or not isinstance(execution_timeout, (int, float)) or not 0.1 <= execution_timeout <= worker_timeout:
+                return {"status": "failed", "reason": "invalid_execution_timeout"}
+            worker_timeout = execution_timeout
+        request["execution_timeout"] = worker_timeout
         payload = json.dumps(request, ensure_ascii=True).encode("utf-8")
     except (TypeError, ValueError):
         return {"status": "failed"}

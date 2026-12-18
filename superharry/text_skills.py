@@ -144,6 +144,32 @@ def load_skill_operation_guidance(name, operation):
     if not isinstance(operation, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", operation):
         raise ValueError("Specify one declared operation.")
     path = repository_path(SKILLS_DIRECTORY, name)
+    from .models import VmSkill
+    if path.is_file() and VmSkill.objects.filter(name=name).exists():
+        raise ValueError("The skill name conflicts with a local skill.")
+    if not path.is_file():
+        from .skill_lifecycle import preparation_status
+        from django.db.models import Q
+
+        skill = VmSkill.objects.filter(
+            Q(owner__profile__isnull=True) | Q(owner__profile__deletion_pending=False),
+            name=name,
+        ).first()
+        if skill is None or preparation_status(skill) != "Prepared":
+            raise ValueError("Guidance is unavailable for this skill.")
+        declaration = normalize_operation_declarations(skill.operations).get(operation)
+        if declaration is None:
+            raise ValueError("The requested operation is not declared.")
+        reference = declaration.get("guidance") or skill.references.get(operation)
+        if (not isinstance(reference, str) or not reference or "\\" in reference
+                or ":" in reference or "\x00" in reference or reference.startswith("/")
+                or any(part in ("", ".", "..") for part in reference.split("/"))):
+            raise ValueError("The declared guidance reference is unsafe.")
+        content = skill.files.get(reference)
+        if not isinstance(content, str):
+            raise ValueError("The declared guidance reference is unavailable.")
+        return {"status": "guidance", "skill": name, "operation": operation,
+                "instructions": skill.instructions[:4000], "guidance": content[:16384]}
     if path.name != "SKILL.md" or not path.is_file():
         raise ValueError("Guidance is unavailable for this skill.")
     try:

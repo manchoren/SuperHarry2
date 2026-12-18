@@ -260,6 +260,45 @@ def request_preparation(
             "Choose an existing skill file as the entrypoint.",
             status=400,
         )
+    from .text_skills import normalize_operation_declarations
+    try:
+        declarations = normalize_operation_declarations(skill.operations)
+        references = skill.references or {}
+        if not isinstance(references, dict) or set(references) - set(declarations):
+            raise ValueError("Guidance references must name declared operations.")
+        for name, declaration in declarations.items():
+            if set(declaration) - {"handler", "payload", "file_selection", "guidance"}:
+                raise ValueError("Unsupported operation declaration.")
+            handler = declaration.get("handler")
+            if handler is not None and handler != name and handler not in skill.files:
+                raise ValueError(f"Unknown handler for operation {name}.")
+            declared_reference = declaration.get("guidance")
+            mapped_reference = references.get(name)
+            if "guidance" in declaration and name in references and declared_reference != mapped_reference:
+                raise ValueError(f"Conflicting guidance for operation {name}.")
+            for reference in ([declared_reference] if "guidance" in declaration else []) + ([mapped_reference] if name in references else []):
+                if not isinstance(reference, str) or reference not in skill.files or "\\" in reference or ":" in reference or any(part in ("", ".", "..") for part in reference.split("/")):
+                    raise ValueError(f"Unsafe or missing guidance for operation {name}.")
+            if not isinstance(declaration.get("payload", {}), dict) or not isinstance(declaration.get("file_selection", {}), dict):
+                raise ValueError("Invalid operation declaration.")
+            schema = declaration.get("payload", {})
+            if set(schema) - {"allowed", "required"}:
+                raise ValueError("Unsupported operation payload constraint.")
+            allowed = schema.get("allowed")
+            required = schema.get("required", ["operation"])
+            if not isinstance(required, list) or any(not isinstance(field, str) or not field for field in required) or "operation" not in required:
+                raise ValueError("Invalid required operation payload fields.")
+            if allowed is not None and (not isinstance(allowed, list) or any(not isinstance(field, str) or not field for field in allowed) or not set(required).issubset(allowed)):
+                raise ValueError("Invalid allowed operation payload fields.")
+            selection = declaration.get("file_selection", {})
+            if set(selection) - {"count", "formats"}:
+                raise ValueError("Unsupported file selection declaration.")
+            if "count" in selection and (type(selection["count"]) is not int or not 0 <= selection["count"] <= 5):
+                raise ValueError("Invalid file selection count.")
+            if "formats" in selection and (not isinstance(selection["formats"], list) or any(not isinstance(item, str) or not item.isalnum() for item in selection["formats"])):
+                raise ValueError("Invalid file selection formats.")
+    except (TypeError, ValueError) as error:
+        raise LifecycleError(str(error), status=400) from None
     if wheels is None:
         wheels = {}
     if not isinstance(wheels, dict) or any(
@@ -376,6 +415,15 @@ def request_execution(
                     f"Unsupported operation: {operation}.",
                     status=400,
                 )
+            selection = declaration.get("file_selection", {})
+            if not isinstance(selection, dict) or set(selection) - {"count", "formats"}:
+                raise LifecycleError("Invalid file selection declaration.", status=400)
+            count = selection.get("count")
+            formats = selection.get("formats")
+            if count is not None and (type(count) is not int or len(selected_files) != count):
+                raise LifecycleError("Incorrect number of selected files.", status=400)
+            if formats is not None and (not isinstance(formats, list) or any(not isinstance(fmt, str) for fmt in formats) or any(item.name.rsplit(".", 1)[-1].lower() not in formats for item in selected_files)):
+                raise LifecycleError("Unsupported selected file format.", status=400)
             handler = declaration.get("handler")
             if handler is not None:
                 if not isinstance(handler, str) or (
@@ -455,6 +503,7 @@ def request_execution(
                 "Selected files exceed the skill input limit.",
                 status=400,
             )
+        selected_input_ids = [item.pk for item in selected_files if isinstance(item, ChatInput)]
         payload = {
             **preparation.payload,
             "operation": "run",
@@ -466,6 +515,9 @@ def request_execution(
         if operation:
             payload["skill_operation"] = operation
             payload["validated_operation"] = operation
+            handler = declarations[operation].get("handler")
+            if handler in skill.files:
+                payload["entrypoint"] = handler
         if selected_files:
             payload["input_files"] = [
                 {

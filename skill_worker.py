@@ -529,8 +529,8 @@ def main():
     converter_runtime = False
     failure_message = None
     try:
-        raw = sys.stdin.buffer.readline(MAX_REQUEST + 1)
-        if len(raw) > MAX_REQUEST:
+        raw = sys.stdin.buffer.readline(MAX_REQUEST + 2)
+        if len(raw.removesuffix(b"\n")) > MAX_REQUEST:
             raise ValueError("Request too large")
         request = json.loads(raw)
         if isinstance(request, dict) and request.get("operation") == "workspace-command":

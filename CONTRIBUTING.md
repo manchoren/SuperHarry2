@@ -87,15 +87,29 @@ engine, follow the [runbook](docs/vm-runbook.md) and the `sandbox` job in
 Use isolated state and synthetic inputs. Verify the actual limits and cleanup
 in Docker. A mock worker or bypassed runtime check cannot establish isolation.
 
+## Documentation and specification updates
+
+Review the [documentation map](README.md#documentation-map) for every
+contribution. Update affected local specifications and documentation in the
+same change as the implementation.
+
+| If the change affects | Update |
+| --- | --- |
+| Approved requirements or unfinished behavior | The relevant active `docs/*-spec.md` |
+| Architecture or security decisions | [Architecture](docs/architecture.md) |
+| Agreed acceptance criteria | [Milestones](docs/milestones.md) |
+| Domain terminology | [Glossary](GLOSSARY.md) |
+| Deployment or configuration | [Runbook](docs/vm-runbook.md) |
+| Reusable UI components | [UI catalog](docs/ui-components/index.html) and its generated template |
+
+When a specification is fully implemented, move lasting decisions to their
+canonical documents and remove the completed spec. If no documentation needs
+to change, briefly explain why in your contribution summary.
+
 ## Share results
 
 Link the issue in your change summary. Record the tested revision, commands,
 and results for each acceptance criterion. Mark incomplete or blocked items
 and explain what remains. Distinguish local tests, Docker integration, running
 deployment checks, and live-provider results. Post the resolution on the issue
-before closing it.
-
-Follow the [documentation map](README.md#documentation-map) when behavior
-changes. Once a specification is fully implemented, move lasting decisions
-to their canonical documents and remove the completed spec. Keep ticket
-evidence in the issue.
+before closing it. Keep ticket evidence in the issue.
