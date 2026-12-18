@@ -79,8 +79,8 @@ Current bounds:
 - 200 output pages;
 - 90 seconds inside the converter, with the host container timeout enforcing
   termination;
-- one CPU, 512 MiB memory and 64 processes;
-- 128 MiB `/work` and 64 MiB `/tmp` temporary filesystems.
+- [shared sandbox defaults](sandbox-resources.md) of two CPUs, 4 GiB memory and 256 processes
+- sparse `/work` storage up to 256 GiB and a separate 64 MiB `/tmp` temporary filesystem.
 
 Encrypted office files, malformed archives, unsupported extensions, invalid
 schemas, page/output/input limit failures, and LibreOffice failures return

@@ -391,7 +391,7 @@ def publish_workspace_outputs(owner, conversation, reply=None, workspace=None):
         )
     files = _regular_output_files(workspace)
     max_count = min(5, max(0, int(getattr(settings, "SKILL_OUTPUT_MAX_COUNT", 5))))
-    max_bytes = min(2 * 1024 * 1024, max(0, int(getattr(settings, "SKILL_OUTPUT_MAX_BYTES", 2 * 1024 * 1024))))
+    max_bytes = settings.SKILL_OUTPUT_MAX_BYTES
     if len(files) > max_count or sum(len(payload) for _, payload in files) > max_bytes:
         return 0
 

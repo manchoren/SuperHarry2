@@ -20,7 +20,7 @@ from skill_files import validate_skill_files
 
 MAX_REQUEST = 8 * 1024 * 1024
 MAX_OUTPUT = 16 * 1024
-MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
+MAX_ARTIFACT_BYTES = 256 * 1024 * 1024
 MAX_ARTIFACT_COUNT = 5
 exchange_lock = threading.Lock()
 
@@ -610,6 +610,7 @@ def main():
         artifact_count = request.get("output_max_count", MAX_ARTIFACT_COUNT)
         artifact_bytes = request.get("output_max_bytes", MAX_ARTIFACT_BYTES)
         if type(artifact_count) is not int or not 1 <= artifact_count <= MAX_ARTIFACT_COUNT or type(artifact_bytes) is not int or not 1 <= artifact_bytes <= MAX_ARTIFACT_BYTES:
+            reason = "invalid_output_limits"
             raise ValueError("Invalid output limits")
         selected_files = request.get("input_files", [])
         if not isinstance(selected_files, list) or len(selected_files) > 5 or (request.get("requires_file_inputs") and not selected_files):

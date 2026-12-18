@@ -11,6 +11,10 @@ services:
       target: workspace-worker-host
     restart: unless-stopped
     environment:
+      SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-1}
+      SANDBOX_MEMORY_LIMIT: ${SANDBOX_MEMORY_LIMIT:-4g}
+      SANDBOX_CPU_LIMIT: ${SANDBOX_CPU_LIMIT:-2}
+      SANDBOX_PIDS_LIMIT: ${SANDBOX_PIDS_LIMIT:-256}
       WORKSPACE_WORKER_HOST: 0.0.0.0
       WORKSPACE_WORKER_PORT: 8081
       WORKSPACE_WORKER_IN_CONTAINER: "1"
@@ -29,6 +33,8 @@ services:
     restart: unless-stopped
     command: ["sh", "-ec", "while :; do if python -m django migrate --check >/dev/null 2>&1; then python -m django recover_skill_dispatch || true; python -m django run_schedules || true; fi; sleep 30; done"]
     environment:
+      SANDBOX_MAX_ARTIFACT_SIZE: ${SANDBOX_MAX_ARTIFACT_SIZE:-256m}
+      DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-268435456}
       DJANGO_DATABASE_PATH: /data/db.sqlite3
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
@@ -52,13 +58,14 @@ services:
     ports:
       - "127.0.0.1:${SUPERHARRY_PORT:-8000}:8000"
     environment:
+      SANDBOX_MAX_ARTIFACT_SIZE: ${SANDBOX_MAX_ARTIFACT_SIZE:-256m}
+      DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-268435456}
       DJANGO_DATABASE_PATH: /data/db.sqlite3
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
       DJANGO_AVATAR_MAX_BYTES: ${DJANGO_AVATAR_MAX_BYTES:-2097152}
       DJANGO_CHAT_ATTACHMENT_MAX_BYTES: ${DJANGO_CHAT_ATTACHMENT_MAX_BYTES:-10485760}
       DJANGO_CHAT_ATTACHMENT_MAX_COUNT: ${DJANGO_CHAT_ATTACHMENT_MAX_COUNT:-5}
       DJANGO_SKILL_OUTPUT_MAX_COUNT: ${DJANGO_SKILL_OUTPUT_MAX_COUNT:-5}
-      DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-2097152}
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
@@ -91,6 +98,8 @@ services:
       start_period: 10s
     command: ["python", "-m", "scripts.telegram_receiver"]
     environment:
+      SANDBOX_MAX_ARTIFACT_SIZE: ${SANDBOX_MAX_ARTIFACT_SIZE:-256m}
+      DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-268435456}
       DJANGO_DATABASE_PATH: /data/db.sqlite3
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
       DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}

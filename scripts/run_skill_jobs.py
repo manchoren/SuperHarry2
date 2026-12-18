@@ -907,6 +907,9 @@ def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=N
     with lock_spool(spool):
         heartbeat = spool / ".skill-worker-heartbeat"
         recover_interrupted(spool)
+        if os.name == "nt" and not once:
+            from scripts.sandbox_disk import serve_workspace_disks
+            threading.Thread(target=serve_workspace_disks, args=(spool / "workspace-scratch",), daemon=True).start()
         while True:
             try:
                 heartbeat.touch()
@@ -919,7 +922,23 @@ def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=N
             time.sleep(1)
 
 
+def load_sandbox_settings(path):
+    """Read only scalar sandbox options. Explicit process values take precedence."""
+    if not path.exists():
+        return
+    allowed = {
+        "SANDBOX_MEMORY_LIMIT", "SANDBOX_DISK_LIMIT", "SANDBOX_CPU_LIMIT",
+        "SANDBOX_PIDS_LIMIT", "SANDBOX_MAX_ARTIFACT_SIZE", "SANDBOX_MIN_FREE_DISK",
+        "SANDBOX_MAX_CONCURRENT", "DJANGO_SKILL_OUTPUT_MAX_BYTES", "SANDBOX_STORAGE_DRIVE",
+    }
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() in allowed:
+            os.environ.setdefault(key.strip(), value.partition("#")[0].strip().strip("\"'"))
+
+
 if __name__ == "__main__":
+    load_sandbox_settings(Path(__file__).resolve().parents[1] / ".env")
     parser = argparse.ArgumentParser()
     parser.add_argument("--spool", type=Path, required=True)
     parser.add_argument("--once", action="store_true")

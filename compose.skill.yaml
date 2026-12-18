@@ -1,4 +1,11 @@
 services:
+  workspace-worker:
+    environment:
+      SANDBOX_SCRATCH_QUEUE: /scratch-queue
+    volumes:
+      - type: bind
+        source: ${SKILL_SPOOL_DIRECTORY:?Set the dedicated skill spool directory}/workspace-scratch
+        target: /scratch-queue
   django:
     environment:
       SKILL_SPOOL: /skill-jobs

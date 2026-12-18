@@ -2002,6 +2002,9 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 run_status = _queued_run_status(reply, submission.owner, tool_result)
                 if run_status:
                     yield {"run_status": run_status}
+            if followup["name"] == "invoke_skill" and (failed or structured_status == "pending"):
+                # A model follow-up cannot establish success for a failed or unfinished run.
+                break
             if followup["name"] == "invoke_skill" and "tools" not in kwargs:
                 continue
             if followup["name"] in ("create_skill", "update_skill", "prepare_skill"):

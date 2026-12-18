@@ -7,6 +7,12 @@ from scripts.skill_sandbox import _valid_browser_headers, run_skill
 
 
 class SkillSandboxCleanupTests(SimpleTestCase):
+    def setUp(self):
+        for target in ("scratch_mount", "execution_slot"):
+            mock = patch("scripts.skill_sandbox." + target)
+            mock.start().return_value.__enter__.return_value = []
+            self.addCleanup(mock.stop)
+
     def test_set_cookie_list_is_allowed_only_for_owner_handoff(self):
         headers = {"set-cookie": ["session=synthetic; Path=/", "csrf=synthetic; Path=/"]}
         self.assertTrue(_valid_browser_headers(headers, browser_handoff=True))

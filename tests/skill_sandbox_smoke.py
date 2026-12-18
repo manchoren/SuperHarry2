@@ -97,9 +97,9 @@ assert not os.path.exists('/var/run/docker.sock')
 assert not os.path.exists('/data/db.sqlite3')
 assert not os.path.exists('/app')
 assert set(os.listdir('/sys/class/net')) == {'lo'}
-assert open('/sys/fs/cgroup/cpu.max').read().strip() == '50000 100000'
-assert open('/sys/fs/cgroup/pids.max').read().strip() == '32'
-assert open('/sys/fs/cgroup/memory.max').read().strip() == '134217728'
+assert open('/sys/fs/cgroup/cpu.max').read().strip() == '200000 100000'
+assert open('/sys/fs/cgroup/pids.max').read().strip() == '256'
+assert open('/sys/fs/cgroup/memory.max').read().strip() == '4294967296'
 try:
     open('/readonly-probe', 'w').write('forbidden')
 except OSError:
@@ -122,15 +122,17 @@ print('isolated')
         "entrypoint": "memory.py", "input": "",
     })
     assert result == {"status": "complete", "output": "allocation succeeded\n"}, result
-    result = run_skill({
-        "files": {"memory.py": "data = bytearray(256 * 1024 * 1024)\nprint('allocation succeeded')"},
-        "entrypoint": "memory.py", "input": "",
-    })
+    from unittest.mock import patch
+    with patch.dict(os.environ, SANDBOX_MEMORY_LIMIT="128m"):
+        result = run_skill({
+            "files": {"memory.py": "data = bytearray(256 * 1024 * 1024)\nprint('allocation succeeded')"},
+            "entrypoint": "memory.py", "input": "",
+        })
     assert result == {"status": "failed", "stage": "execution", "reason": "execution_failed"}, result
     process_probe = """import errno, subprocess
 children = []
 try:
-    for _ in range(80):
+    for _ in range(300):
         children.append(subprocess.Popen(['sleep', '30']))
 except OSError as error:
     if error.errno != errno.EAGAIN or not children:

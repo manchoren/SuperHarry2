@@ -131,6 +131,28 @@ class ChatTests(TestCase):
         self.assertIsNotNone(submission.cancel_requested_at)
         self.assertFalse(submission.active)
 
+    def test_failed_pdf_run_cannot_trigger_a_false_success_followup(self):
+        from superharry.models import Conversation
+
+        conversation = Conversation.objects.create(owner=self.user, title="Failed PDF")
+        request = {"name": "pdf", "input": json.dumps({
+            "operation": "create", "filename": "hola_mundo.pdf", "text": "hola mundo",
+        })}
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "pdf", "function": {
+            "name": "invoke_skill", "arguments": json.dumps(request),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Created successfully"}}]}\n\ndata: [DONE]\n\n'))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory), patch(
+            "superharry.skill_lifecycle.execution_outcome",
+            return_value={"status": "failed", "reason": "invalid_request"},
+        ):
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Create a PDF with hola mundo"})
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+        self.assertTrue(any("skill_failure" in event for event in events), events)
+        self.assertEqual(len(self.requests), 1)
+        self.assertNotIn("Created successfully", conversation.messages.last().content)
+
     def test_chat_renders_recorded_skill_failure_beside_reply(self):
         from superharry.models import Conversation, Message, SkillRun
 
@@ -510,8 +532,8 @@ class ChatTests(TestCase):
         ))
         with TemporaryDirectory() as directory, self.settings(
             SKILL_SPOOL=directory,
-            SKILL_INTERACTIVE_WAIT_SECONDS=0,
-        ):
+            SKILL_INTERACTIVE_WAIT_SECONDS=1,
+        ), patch("superharry.skill_lifecycle.execution_outcome", return_value={"status": "complete", "output": "Ready"}):
             response = self.client.post(
                 f"/chat/{conversation.pk}/send/",
                 {"message": "Convert it again identically"},
@@ -634,7 +656,8 @@ class ChatTests(TestCase):
         self.assertTrue(rejection["retryable"])
         self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name="convert").exists())
         self.assertTrue(SkillOutbox.objects.exists())
-        self.assertIn({"text": "Conversion queued."}, events)
+        self.assertTrue(any("Skill convert is running" in event.get("text", "") for event in events))
+        self.assertEqual(len(self.gateway_responses), 1)
 
     def test_out_of_scope_file_rejection_is_actionable(self):
         from superharry.models import Conversation

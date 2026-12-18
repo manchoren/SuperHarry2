@@ -15,6 +15,10 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from superharry.sandbox_limits import docker_limits
+from scripts.sandbox_disk import workspace_tmp_mount
+from scripts.sandbox_slots import SandboxBusy, execution_slot
+
 
 MAX_REQUEST = 32 * 1024
 MAX_WORKER_OUTPUT = 64 * 1024
@@ -374,17 +378,20 @@ def _start_container(name, staging, identity, image):
             timeout=15,
             check=False,
         )
+    try:
+        tmp_mount = workspace_tmp_mount()
+    except OSError:
+        return False
     command = [
         "docker", "create", "--pull=never",
         "--name", name,
         "--entrypoint", "/bin/sh",
         "--network=none", "--ipc=none",
-        "--cpus=0.5", "--memory=128m", "--memory-swap=128m",
-        "--pids-limit=32",
+        *docker_limits(),
         "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--user=10001:10001", "--log-driver=none",
-        "--tmpfs=/tmp:rw,nosuid,nodev,size=16m,mode=1777",
+        *tmp_mount,
         "--env", "PATH=/usr/bin:/bin:/usr/local/bin",
         "--env", "HOME=/tmp",
         "--env", "TMPDIR=/tmp",
@@ -783,16 +790,16 @@ def run_workspace_operation(workspace_identity, operation_id, committed_revision
         return _failed("invalid_workspace_identity")
     with _WORKSPACE_EXECUTION_LOCKS_LOCK:
         execution_lock = _WORKSPACE_EXECUTION_LOCKS.setdefault(identity, threading.RLock())
-    with execution_lock:
-        return _run_workspace_operation_locked(
-            workspace_identity,
-            operation_id,
-            committed_revision,
-            candidate,
-            command,
-            deadline,
-            cancellation,
-        )
+    try:
+        with execution_lock, execution_slot(WORKSPACE_IMAGE):
+            return _run_workspace_operation_locked(
+                workspace_identity, operation_id, committed_revision,
+                candidate, command, deadline, cancellation,
+            )
+    except SandboxBusy:
+        return _failed("worker_busy")
+    except (OSError, subprocess.SubprocessError):
+        return _failed("worker_unavailable")
 
 
 def run_workspace_command(candidate, command, timeout=30, cancelled=None,

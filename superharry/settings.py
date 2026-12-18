@@ -3,6 +3,8 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from .sandbox_limits import artifact_limit
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 secret_file = os.environ.get("DJANGO_SECRET_KEY_FILE")
 SECRET_KEY = (
@@ -36,7 +38,7 @@ AVATAR_MAX_BYTES = int(os.environ.get("DJANGO_AVATAR_MAX_BYTES", str(2 * 1024 * 
 CHAT_ATTACHMENT_MAX_BYTES = int(os.environ.get("DJANGO_CHAT_ATTACHMENT_MAX_BYTES", str(10 * 1024 * 1024)))
 CHAT_ATTACHMENT_MAX_COUNT = int(os.environ.get("DJANGO_CHAT_ATTACHMENT_MAX_COUNT", "5"))
 SKILL_OUTPUT_MAX_COUNT = int(os.environ.get("DJANGO_SKILL_OUTPUT_MAX_COUNT", "5"))
-SKILL_OUTPUT_MAX_BYTES = int(os.environ.get("DJANGO_SKILL_OUTPUT_MAX_BYTES", str(8 * 1024 * 1024)))
+SKILL_OUTPUT_MAX_BYTES = artifact_limit()
 SKILL_INTERACTIVE_WAIT_SECONDS = int(os.environ.get("DJANGO_SKILL_INTERACTIVE_WAIT_SECONDS", "45"))
 TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "")
 TELEGRAM_LINK_CHALLENGE_TTL_SECONDS = int(os.environ.get("TELEGRAM_LINK_CHALLENGE_TTL_SECONDS", "600"))

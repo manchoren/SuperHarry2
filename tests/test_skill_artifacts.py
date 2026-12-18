@@ -1,5 +1,7 @@
 import base64
 import json
+import os
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -27,6 +29,53 @@ class SkillArtifactTests(TestCase):
         (root / f"{self.run.job_id}.skill-result").write_text(json.dumps({"status": status, "output": "done"}))
         data = base64.b64encode(b"private result").decode()
         (root / f"{self.run.job_id}.skill-artifacts").write_text(json.dumps({"generation": 0, "files": [{"name": "report.pdf", "data": data}]}))
+
+    @unittest.skipUnless(os.environ.get("SANDBOX_DELIVERY_SMOKE") == "1", "Requires Docker Desktop")
+    def test_real_pdf_job_imports_and_downloads(self):
+        from django.conf import settings
+        from scripts.run_skill_jobs import process_queue, validate_runtime
+        from superharry.skill_jobs import enqueue, run_result
+
+        root = Path(self.folder.name)
+        self.run.skill_name = "pdf"
+        self.run.operation = "create"
+        self.run.save()
+        enqueue(root, self.run.job_id, {
+            "operation": "run", "files": {"main.py": Path("superharry/skills/pdf/main.py").read_text()},
+            "entrypoint": "main.py", "input": json.dumps({
+                "operation": "create", "filename": "hola_mundo.pdf", "text": "hola mundo",
+            }),
+            "output_protocol": "structured", "output_max_bytes": settings.SKILL_OUTPUT_MAX_BYTES,
+            "output_max_count": 5, "skill_operation": "create", "validated_operation": "create",
+        })
+        process_queue(root, runtime_check=validate_runtime, image=os.environ.get("SKILL_TEST_IMAGE"))
+        outcome = run_result(root, self.run)
+        self.assertEqual(outcome["status"], "complete", outcome)
+        delivery, = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()["artifacts"]
+        self.assertEqual(delivery["name"], "hola_mundo.pdf")
+        self.assertTrue(self.client.get(delivery["url"]).content.startswith(b"%PDF-"))
+
+    def test_pdf_creation_requires_a_delivered_artifact(self):
+        from superharry.skill_jobs import run_result
+
+        self.run.skill_name = "pdf"
+        self.run.operation = "create"
+        self.run.save()
+        root = Path(self.folder.name)
+        (root / f"{self.run.job_id}.skill-result").write_text('{"status":"complete","output":"Created."}')
+        self.assertEqual(run_result(root, self.run)["reason"], "missing_artifact")
+
+    def test_larger_than_legacy_artifact_limit_is_delivered(self):
+        from superharry.skill_jobs import run_result
+
+        root = Path(self.folder.name)
+        self.write_result("complete")
+        payload = b"x" * (3 * 1024 * 1024)
+        (root / f"{self.run.job_id}.skill-artifacts").write_text(json.dumps({
+            "generation": 0, "files": [{"name": "report.pdf", "data": base64.b64encode(payload).decode()}],
+        }))
+        self.assertEqual(run_result(root, self.run)["status"], "complete")
+        self.assertEqual(bytes(self.run.artifacts.get().payload), payload)
 
     def test_uncertain_started_run_is_actionable_in_originating_reply(self):
         self.run.lifecycle_uncertain = True

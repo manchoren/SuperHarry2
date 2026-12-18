@@ -6,9 +6,12 @@ import threading
 import time
 from uuid import UUID, uuid4
 
+from scripts.sandbox_disk import scratch_mount
+from scripts.sandbox_slots import SandboxBusy, execution_slot
+from superharry.sandbox_limits import artifact_limit, docker_limits, envelope_limit
+
 
 MAX_REQUEST = 8 * 1024 * 1024
-MAX_RESPONSE = 3 * 1024 * 1024
 MAX_OUTPUT = 16 * 1024
 
 
@@ -48,6 +51,12 @@ def remove_container(job_id):
 def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worker:local", network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None):
     try:
         request = dict(request)
+        if request.get("runtime") != "playwright-browser":
+            requested = request.get("output_max_bytes", artifact_limit())
+            if type(requested) is not int or not 1 <= requested <= artifact_limit():
+                return {"status": "failed", "stage": "preparation", "reason": "invalid_output_limits",
+                        "message": f"Output limit must be between 1 and {artifact_limit()} bytes."}
+            request["output_max_bytes"] = requested
         request["execution_timeout"] = min(150, max(0.1, timeout - 2))
         payload = json.dumps(request, ensure_ascii=True).encode("utf-8")
     except (TypeError, ValueError):
@@ -58,30 +67,30 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
         return {"status": "failed", "reason": "browser_mediation_unavailable"}
     job_id = uuid4() if job_id is None else UUID(str(job_id))
     name = container_name(job_id)
-    browser_runtime = request.get("runtime") == "playwright-browser"
     converter_runtime = request.get("runtime") == "office-converter"
-    if browser_runtime:
-        cpu_limit, memory_limit, pids_limit, work_limit = "1.0", "512m", "128", "64m"
-    elif converter_runtime:
-        cpu_limit, memory_limit, pids_limit, work_limit = "1.0", "512m", "64", "128m"
-    else:
-        cpu_limit, memory_limit, pids_limit, work_limit = "0.5", "128m", "32", "16m"
     command = [
         "docker", "run", "--rm", "--interactive", "--pull=never", "--name", name,
-        "--network=none", "--ipc=none", f"--cpus={cpu_limit}", f"--memory={memory_limit}",
-        f"--memory-swap={memory_limit}", f"--pids-limit={pids_limit}", "--read-only", "--cap-drop=ALL",
+        "--network=none", "--ipc=none", *docker_limits(), "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--user=10001:10001", "--log-driver=none",
-        f"--tmpfs=/work:rw,nosuid,nodev,size={work_limit},mode=1777",
         "--tmpfs=/env:rw,nosuid,nodev,size=64m,mode=1777", image,
     ]
     if converter_runtime:
         command.insert(-1, "--tmpfs=/tmp:rw,nosuid,nodev,size=64m,mode=1777")
     try:
-        outcome = _execute(command, payload, timeout, network_handler, browser_handler, package_handler, cancelled, artifact_handler,
-                           browser_handoff=request.get("browser_handoff") is True,
-                           converter_runtime=converter_runtime)
-    finally:
-        cleanup_verified = remove_container(job_id)
+        with execution_slot(image), scratch_mount() as mount:
+            command[-1:-1] = mount
+            try:
+                outcome = _execute(
+                    command, payload, timeout, network_handler, browser_handler, package_handler,
+                    cancelled, artifact_handler, browser_handoff=request.get("browser_handoff") is True,
+                    converter_runtime=converter_runtime,
+                )
+            finally:
+                cleanup_verified = remove_container(job_id)
+    except SandboxBusy:
+        return {"status": "failed", "reason": "worker_busy", "message": "All sandbox slots are busy. Retry shortly."}
+    except (OSError, subprocess.SubprocessError):
+        return {"status": "failed", "reason": "sandbox_resources_unavailable"}
     if not cleanup_verified:
         return {"status": "failed", "reason": "cleanup_unverified"}
     return outcome
@@ -106,13 +115,15 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
                     except subprocess.TimeoutExpired:
                         raise OSError("Skill worker stopped accepting mediator responses") from error
 
+        response_limit = max(3 * 1024 * 1024, envelope_limit(artifact_limit()))
+
         def read_output():
             count = 0
             browser_count = 0
             preparing = True
             try:
-                while chunk := process.stdout.readline(MAX_RESPONSE + 1):
-                    if len(chunk) > MAX_RESPONSE:
+                while chunk := process.stdout.readline(response_limit + 1):
+                    if len(chunk) > response_limit:
                         raise ValueError("Worker output too large")
                     message = json.loads(chunk)
                     if not isinstance(message, dict):
@@ -131,7 +142,7 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
                                     raise ValueError("Invalid output file")
                                 names.add(item["name"])
                                 total += len(base64.b64decode(item["data"], validate=True))
-                                if total > 2 * 1024 * 1024:
+                                if total > artifact_limit():
                                     raise ValueError("Output is too large")
                             if artifact_handler is not None:
                                 artifact_handler(files)
@@ -279,7 +290,7 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
         if result.get("stage") in ("preparation", "execution"):
             failure = {"status": "failed", "stage": result["stage"]}
             if result.get("reason") in (
-                "invalid_request", "dependency_preparation_failed", "file_preparation_failed",
+                "invalid_request", "invalid_output_limits", "dependency_preparation_failed", "file_preparation_failed",
                 "execution_failed", "output_limit_or_invalid", "skill_reported_error",
                 "input_limit_exceeded",
             ):

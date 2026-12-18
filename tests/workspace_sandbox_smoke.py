@@ -256,16 +256,16 @@ def main():
             timeout=10,
         )
         assert result["status"] == "complete", result
-        assert "50000 100000" in result["stdout"], result
-        assert "134217728" in result["stdout"], result
-        assert "32" in result["stdout"], result
+        assert "200000 100000" in result["stdout"], result
+        assert "4294967296" in result["stdout"], result
+        assert "256" in result["stdout"], result
 
         result = run(
             candidate,
             "python3 -c \"data=bytearray(256*1024*1024); print('allocated')\"",
             timeout=10,
         )
-        assert result["status"] == "failed", result
+        assert result["status"] == "complete" and "allocated" in result["stdout"], result
 
         result = run(
             candidate,

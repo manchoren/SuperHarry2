@@ -13,6 +13,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from . import browser_handoff
+from .sandbox_limits import envelope_limit
 from .csv_protocol import publish, read_limited
 from .account_state import lock_active_account
 from .browser_tasks import consent_is_current, consent_path, validate_browser_url
@@ -474,6 +475,14 @@ def run_result(directory, run):
         import_artifacts(directory, run, outcome)
     elif outcome and run.artifacts_imported and directory is not None:
         discard_artifact_spool(directory / f"{run.job_id}.skill-artifacts")
+    expected = {
+        ("pdf", "create"): ".pdf", ("docx", "create"): ".docx", ("xlsx", "create"): ".xlsx",
+        ("convert", "office-to-pdf"): ".pdf", ("convert", "pdf-to-docx"): ".docx",
+    }.get((run.skill_name, run.operation))
+    if (expected and outcome and outcome.get("status") == "complete" and run.repository_skill
+            and not run.artifact_deliveries.filter(partial=False, name__iendswith=expected).exists()):
+        return {"status": "failed", "reason": "missing_artifact",
+                "message": "The skill finished without delivering the requested file."}
     return outcome
 
 
@@ -526,7 +535,7 @@ def import_artifacts(directory, run, outcome):
         return
     path = directory / f"{run.job_id}.skill-artifacts"
     try:
-        raw = read_limited(path, 3 * 1024 * 1024)
+        raw = read_limited(path, envelope_limit(settings.SKILL_OUTPUT_MAX_BYTES))
     except FileNotFoundError:
         raw = None
     except (OSError, ValueError):
@@ -545,7 +554,7 @@ def import_artifacts(directory, run, outcome):
                 raise ValueError
             content = base64.b64decode(item["data"], validate=True)
             total += len(content)
-            if total > 2 * 1024 * 1024:
+            if total > settings.SKILL_OUTPUT_MAX_BYTES:
                 raise ValueError
             names.add(name)
             decoded.append((name, content))

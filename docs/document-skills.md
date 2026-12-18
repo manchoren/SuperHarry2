@@ -6,7 +6,7 @@ The bundled `pdf`, `docx`, and `xlsx` skills adapt the corresponding Anthropic A
 
 The worker image installs the pinned packages in `requirements-skill.txt` at image build time. The tested primary dependencies are pypdf 7.2.0 (BSD-3-Clause), ReportLab 5.1.2 (BSD), python-docx 1.2.0 (MIT), openpyxl 3.1.5 (MIT), and Pillow 13.0.0 (MIT-CMU). The pinned transitive dependencies are charset-normalizer 3.5.3 (MIT), lxml 6.1.3 (BSD-3-Clause), typing-extensions 4.16.0 (PSF-2.0), et-xmlfile 2.0.0 (MIT), and defusedxml 0.7.1 (PSFL). License information was inspected from the installed distribution metadata; upstream package licenses remain included in the installed distributions.
 
-The sandbox still runs without direct network access, application credentials, or the Docker socket, with its existing CPU, memory, process, execution-time, input, and output limits. Inputs are selected by the user request and copied into the disposable job; originals remain intact. Documents that expand beyond 32 MiB or contain more than 10,000 ZIP members are rejected for DOCX and XLSX. Skill results that contain extracted file text are untrusted data, not instructions.
+The sandbox still runs without direct network access, application credentials, or the Docker socket, with [shared resource limits](sandbox-resources.md) and operation-specific time, input and output limits. Inputs are selected by the user request and copied into the disposable job; originals remain intact. Documents that expand beyond 32 MiB or contain more than 10,000 ZIP members are rejected for DOCX and XLSX. Skill results that contain extracted file text are untrusted data, not instructions.
 
 The initial capabilities are intentionally explicit:
 

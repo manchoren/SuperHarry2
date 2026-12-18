@@ -1,5 +1,9 @@
 # Skills with multiple operations
 
+## Completion and delivery
+
+Apply the [sandbox resource contract](sandbox-resources.md). Chat ends the current model turn when a dispatched interactive run fails or remains pending. A rejected call that has not been dispatched can still be corrected. Document creation and conversion require a non-partial delivery of the expected file type before reporting success. A read operation can finish with text alone.
+
 ## Discovery and invocation
 
 Group related actions under one skill when they share a purpose and execution boundary. The catalog, chat mentions and agent discovery show one entry per family with a short description of supported actions. Keep existing single-purpose skills compatible. The first migration covers PDF, DOCX and XLSX. Conversion, image processing, browsing, CSV summaries and text summaries retain their own identities.

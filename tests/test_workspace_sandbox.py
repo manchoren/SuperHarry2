@@ -15,6 +15,11 @@ from scripts.workspace_sandbox import (
 
 
 class WorkspaceSandboxContractTests(TestCase):
+    def setUp(self):
+        slot = patch("scripts.workspace_sandbox.execution_slot")
+        slot.start()
+        self.addCleanup(slot.stop)
+
     def test_request_rejects_untrusted_or_unsafe_contract_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             candidate = Path(directory)
