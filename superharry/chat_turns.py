@@ -316,6 +316,15 @@ def validate_action_document_skill(name, input_text, selected_files=None):
             "guidance": f"Provide {field} and retry.",
         })
 
+    if operation == "create" and selected_files:
+        raise SkillInvocationRejection({
+            "status": "rejected",
+            "error_code": "invalid_parameters",
+            "retryable": True,
+            "field": "input_ids",
+            "message": f"{name} creation does not accept selected files.",
+            "guidance": "Remove the selected files and retry creation.",
+        })
     if name == "pdf" and operation == "create":
         filename = request.get("filename", "document.pdf")
         text = request.get("text")
@@ -489,15 +498,6 @@ def validate_action_document_skill(name, input_text, selected_files=None):
                         "message": "Rows may contain up to 30 scalar values.",
                         "guidance": "Use bounded rows of scalar XLSX values.",
                     })
-    elif operation == "create" and selected_files:
-        raise SkillInvocationRejection({
-            "status": "rejected",
-            "error_code": "invalid_parameters",
-            "retryable": True,
-            "field": "input_ids",
-            "message": f"{name} creation does not accept selected files.",
-            "guidance": "Remove input_ids and artifact_ids for creation.",
-        })
     return operation
 
 

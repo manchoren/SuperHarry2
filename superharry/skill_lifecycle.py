@@ -32,7 +32,7 @@ from .skill_jobs import (
     spool,
     worker_available,
 )
-from .text_skills import SKILLS_DIRECTORY, repository_path
+from .text_skills import SKILLS_DIRECTORY, executable_handler_names, repository_path
 
 
 class LifecycleError(Exception):
@@ -257,7 +257,7 @@ def request_preparation(
             status=409,
         )
     if entrypoint not in skill.files or not entrypoint.lower().endswith(
-        (".py", ".js", ".mjs")
+        (".py",)
     ):
         raise LifecycleError(
             "Choose an existing skill file as the entrypoint.",
@@ -553,19 +553,39 @@ def request_execution(
                         "sheets exceeds the declared operation limit.",
                         status=400,
                     )
+                names = set()
                 for sheet in sheets:
                     if not isinstance(sheet, dict) or not isinstance(sheet.get("rows"), list):
                         raise LifecycleError(
                             "The sheets payload is invalid.",
                             status=400,
                         )
+                    sheet_name = sheet.get("name")
+                    if (
+                        not isinstance(sheet_name, str)
+                        or not 1 <= len(sheet_name) <= 31
+                        or any(char in sheet_name for char in r'\/*?:[]')
+                        or sheet_name.casefold() in names
+                    ):
+                        raise LifecycleError(
+                            "Sheet names must be unique, valid and at most 31 characters.",
+                            status=400,
+                        )
+                    names.add(sheet_name.casefold())
                     if len(sheet["rows"]) > rows_max:
                         raise LifecycleError(
                             "A sheet exceeds the declared row limit.",
                             status=400,
                         )
                     for row in sheet["rows"]:
-                        if not isinstance(row, list) or len(row) > values_max:
+                        if (
+                            not isinstance(row, list)
+                            or len(row) > values_max
+                            or any(
+                                not isinstance(value, (str, int, float, bool, type(None)))
+                                for value in row
+                            )
+                        ):
                             raise LifecycleError(
                                 "A row exceeds the declared value limit.",
                                 status=400,

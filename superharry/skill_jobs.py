@@ -398,13 +398,30 @@ def validate_local_operation_dispatch(run, payload):
         values_max = payload_declaration.get("values_max_count", 30)
         if not isinstance(sheets, list) or len(sheets) > sheets_max:
             raise ValueError("sheets exceeds the declared operation limit.")
+        names = set()
         for sheet in sheets:
             if not isinstance(sheet, dict) or not isinstance(sheet.get("rows"), list):
                 raise ValueError("The sheets payload is invalid.")
+            sheet_name = sheet.get("name")
+            if (
+                not isinstance(sheet_name, str)
+                or not 1 <= len(sheet_name) <= 31
+                or any(char in sheet_name for char in r'\/*?:[]')
+                or sheet_name.casefold() in names
+            ):
+                raise ValueError("Sheet names must be unique, valid and at most 31 characters.")
+            names.add(sheet_name.casefold())
             if len(sheet["rows"]) > rows_max:
                 raise ValueError("A sheet exceeds the declared row limit.")
             for row in sheet["rows"]:
-                if not isinstance(row, list) or len(row) > values_max:
+                if (
+                    not isinstance(row, list)
+                    or len(row) > values_max
+                    or any(
+                        not isinstance(value, (str, int, float, bool, type(None)))
+                        for value in row
+                    )
+                ):
                     raise ValueError("A row exceeds the declared value limit.")
     file_selection = declaration.get("file_selection", {})
     count = file_selection.get("count")

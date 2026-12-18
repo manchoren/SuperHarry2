@@ -146,7 +146,7 @@ def executable_handler_names(files):
         name
         for name in files
         if isinstance(name, str)
-        and name.lower().endswith((".py", ".js", ".mjs"))
+        and name.lower().endswith(".py")
     }
 
 
