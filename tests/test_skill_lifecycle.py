@@ -83,6 +83,56 @@ class SkillLifecycleStatusTests(TestCase):
                 retry_execution(original, owner)
             self.assertEqual(denied.exception.status, 404)
 
+    def test_retry_execution_preserves_legacy_docx_alias_history(self):
+        owner = get_user_model().objects.create_user(username="docx-retry-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Legacy DOCX retry")
+        prompt = Message.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Read the earlier DOCX",
+        )
+        reply = Message.objects.create(
+            conversation=conversation,
+            prompt=prompt,
+            role="assistant",
+            content="Running",
+            complete=False,
+        )
+        selected = ChatInput.objects.create(
+            owner=owner,
+            message=prompt,
+            name="earlier.docx",
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            payload=b"PK synthetic",
+        )
+        original = SkillRun.objects.create(
+            owner=owner,
+            reply=reply,
+            skill_name="read-docx",
+            repository_skill=True,
+            operation="read",
+            execution_payload={
+                "operation": "run",
+                "entrypoint": "main.py",
+                "input": '{"operation":"read"}',
+                "dependencies": [],
+                "wheels": {},
+                "output_protocol": "structured",
+            },
+            selected_input_ids=[selected.pk],
+            lifecycle_uncertain=True,
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            replacement = retry_execution(original, owner)
+
+        self.assertEqual(replacement.skill_name, "read-docx")
+        self.assertEqual(replacement.operation, "read")
+        payload = SkillOutbox.objects.get(job_id=replacement.job_id).payload
+        self.assertEqual(payload["input"], '{"operation":"read"}')
+        self.assertEqual(payload["input_files"][0]["id"], selected.pk)
+        self.assertEqual(payload["input_files"][0]["name"], "earlier.docx")
+
     def test_worker_availability_uses_a_fresh_heartbeat_independently_of_spool_configuration(self):
         from superharry.skill_jobs import worker_available
 
@@ -253,6 +303,102 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
             self.assertTrue(queued.is_file())
             self.assertEqual(outbox.__class__.objects.filter(job_id=run.job_id).count(), 0)
 
+    def test_repository_dispatch_validates_docx_operations_aliases_and_owner_selection(self):
+        from superharry.skill_jobs import validate_repository_operation_dispatch
+
+        owner = get_user_model().objects.create_user(username="docx-dispatch-owner")
+        docx_source = (
+            Path(__file__).resolve().parent.parent
+            / "superharry"
+            / "skills"
+            / "docx"
+            / "main.py"
+        ).read_text(encoding="utf-8")
+
+        read_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="docx",
+            repository_skill=True,
+            operation="read",
+            selected_input_ids=[17],
+        )
+        read_payload = {
+            "operation": "run",
+            "files": {"main.py": docx_source},
+            "entrypoint": "main.py",
+            "input": '{"operation":"read"}',
+            "dependencies": [],
+            "wheels": {},
+            "output_protocol": "structured",
+            "skill_operation": "read",
+            "validated_operation": "read",
+            "input_files": [{
+                "id": 17,
+                "name": "owned.docx",
+                "data": "UEsgc3ludGhldGlj",
+            }],
+            "requires_file_inputs": True,
+        }
+        validate_repository_operation_dispatch(read_run, read_payload)
+
+        with self.assertRaisesRegex(ValueError, "not owned"):
+            foreign_payload = dict(read_payload)
+            foreign_payload["input_files"] = [{
+                "id": 18,
+                "name": "foreign.docx",
+                "data": "UEsgZm9yZWlnbg==",
+            }]
+            validate_repository_operation_dispatch(read_run, foreign_payload)
+
+        create_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="docx",
+            repository_skill=True,
+            operation="create",
+        )
+        create_payload = {
+            "operation": "run",
+            "files": {"main.py": docx_source},
+            "entrypoint": "main.py",
+            "input": '{"operation":"create","filename":"report.docx","title":"Title","text":"Body"}',
+            "dependencies": [],
+            "wheels": {},
+            "output_protocol": "structured",
+            "skill_operation": "create",
+            "validated_operation": "create",
+        }
+        validate_repository_operation_dispatch(create_run, create_payload)
+
+        invalid_payloads = (
+            '{"operation":"create","filename":"../escape.docx","title":"Title","text":"Body"}',
+            '{"operation":"create","filename":"report.docx","title":7,"text":"Body"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":7}',
+            '{"operation":"create","filename":"report.docx","title":"' + ("T" * 201) + '","text":"Body"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":"' + ("x" * 20001) + '"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":"Body","extra":true}',
+        )
+        for input_text in invalid_payloads:
+            with self.subTest(input_text=input_text[:80]):
+                invalid = dict(create_payload)
+                invalid["input"] = input_text
+                with self.assertRaises(ValueError):
+                    validate_repository_operation_dispatch(create_run, invalid)
+
+        alias_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="read-docx",
+            repository_skill=True,
+            operation="read",
+            selected_input_ids=[17],
+        )
+        alias_payload = dict(read_payload)
+        alias_payload["input"] = '{"operation":"read"}'
+        validate_repository_operation_dispatch(alias_run, alias_payload)
+        conflict_payload = dict(alias_payload)
+        conflict_payload["input"] = '{"operation":"create","text":"wrong"}'
+        with self.assertRaisesRegex(ValueError, "fixes operation read"):
+            validate_repository_operation_dispatch(alias_run, conflict_payload)
+
     def test_local_operation_declaration_rejects_unknown_operation(self):
         owner = get_user_model().objects.create_user(username="operation-owner")
         skill = VmSkill.objects.create(
@@ -290,6 +436,187 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
 
         self.assertEqual(failure.exception.status, 400)
         self.assertIn("Unsupported operation", str(failure.exception))
+        self.assertFalse(SkillRun.objects.exists())
+
+    def test_dispatch_rejects_a_skill_after_its_preparation_is_stale(self):
+        from superharry.skill_jobs import validate_local_operation_dispatch
+
+        owner = get_user_model().objects.create_user(username="dispatch-stale-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="stale-dispatch",
+            purpose="Stale dispatch",
+            instructions="Original",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "file_selection": {"count": 1, "formats": ["pdf"]},
+                },
+            ],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={"operation": "prepare", "entrypoint": "main.py"},
+            )
+            (Path(directory) / f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
+            run = SkillRun.objects.create(
+                owner=owner,
+                skill=skill,
+                skill_name=skill.name,
+                operation="read",
+                execution_payload={"input": '{"operation":"read"}'},
+                selected_input_ids=[1],
+            )
+            payload = {
+                "operation": "run",
+                "entrypoint": "main.py",
+                "files": {"main.py": "print(input())"},
+                "input": '{"operation":"read"}',
+                "validated_operation": "read",
+                "skill_operation": "read",
+                "input_files": [{"id": 1, "name": "source.pdf", "data": "JVBERi0="}],
+            }
+            validate_local_operation_dispatch(run, payload)
+
+            skill.instructions = "Changed"
+            skill.save(update_fields=("instructions",))
+            with self.assertRaises(ValueError) as stale:
+                validate_local_operation_dispatch(run, payload)
+
+        self.assertIn("stale", str(stale.exception).lower())
+
+    def test_preparation_rejects_unsafe_or_malformed_operation_declarations(self):
+        owner = get_user_model().objects.create_user(username="declaration-owner")
+        unsafe = VmSkill.objects.create(
+            owner=owner,
+            name="unsafe-guidance",
+            purpose="Unsafe guidance",
+            instructions="Shared",
+            files={
+                "main.py": "print(input())",
+                "references/UPSTREAM-SKILL.md": "Unrelated upstream guide",
+            },
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "guidance": "references/UPSTREAM-SKILL.md",
+                    "file_selection": {"count": 1, "formats": ["pdf"]},
+                },
+            ],
+            references={"read": "references/UPSTREAM-SKILL.md"},
+        )
+        malformed = VmSkill.objects.create(
+            owner=owner,
+            name="malformed-selection",
+            purpose="Malformed selection",
+            instructions="Shared",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "file_selection": {"count": "one", "formats": ["pdf"]},
+                },
+            ],
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError) as unsafe_failure:
+                request_preparation(unsafe, owner, "main.py")
+            self.assertEqual(unsafe_failure.exception.status, 400)
+
+            with self.assertRaises(LifecycleError) as malformed_failure:
+                request_preparation(malformed, owner, "main.py")
+            self.assertEqual(malformed_failure.exception.status, 400)
+
+        self.assertFalse(SkillPreparation.objects.filter(
+            skill__in=(unsafe, malformed),
+        ).exists())
+
+    def test_local_operation_file_selection_is_checked_before_dispatch(self):
+        owner = get_user_model().objects.create_user(username="file-operation-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Files")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Choose")
+        wrong_format = ChatInput.objects.create(
+            owner=owner,
+            message=prompt,
+            conversation=conversation,
+            name="wrong.txt",
+            media_type="text/plain",
+            payload=b"wrong",
+        )
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="pdf-two-operation",
+            purpose="PDF operations",
+            instructions="Shared",
+            files={"main.py": "print(input())"},
+            dependencies=[],
+            operations=[
+                {
+                    "name": "read",
+                    "handler": "read",
+                    "file_selection": {"formats": ["pdf"], "count": 1},
+                },
+                {
+                    "name": "create",
+                    "handler": "create",
+                    "file_selection": {"count": 0},
+                },
+            ],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            preparation = SkillPreparation.objects.create(
+                skill=skill,
+                fingerprint=definition_fingerprint(skill),
+                payload={
+                    "operation": "prepare",
+                    "files": skill.files,
+                    "entrypoint": "main.py",
+                    "input": "",
+                    "dependencies": [],
+                    "wheels": {},
+                },
+            )
+            Path(directory, f"{preparation.job_id}.skill-result").write_text(
+                '{"status":"complete"}',
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(LifecycleError) as wrong:
+                request_execution(
+                    skill,
+                    owner,
+                    '{"operation":"read"}',
+                    selected_files=(wrong_format,),
+                )
+            self.assertEqual(wrong.exception.status, 400)
+            self.assertIn("PDF", str(wrong.exception))
+
+            with self.assertRaises(LifecycleError) as missing:
+                request_execution(skill, owner, '{"operation":"read"}')
+            self.assertEqual(missing.exception.status, 400)
+
+            with self.assertRaises(LifecycleError) as extra:
+                request_execution(
+                    skill,
+                    owner,
+                    '{"operation":"create"}',
+                    selected_files=(wrong_format,),
+                )
+            self.assertEqual(extra.exception.status, 400)
+
         self.assertFalse(SkillRun.objects.exists())
 
     def test_stale_preparation_cannot_start_an_execution(self):

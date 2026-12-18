@@ -3,6 +3,7 @@
 import hashlib
 import base64
 import json
+from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
@@ -31,7 +32,7 @@ from .skill_jobs import (
     spool,
     worker_available,
 )
-from .text_skills import SKILLS_DIRECTORY, repository_path
+from .text_skills import SKILLS_DIRECTORY, executable_handler_names, repository_path
 
 
 class LifecycleError(Exception):
@@ -255,7 +256,9 @@ def request_preparation(
             "Wait for the current preparation or worker recovery.",
             status=409,
         )
-    if entrypoint not in skill.files:
+    if entrypoint not in skill.files or not entrypoint.lower().endswith(
+        (".py",)
+    ):
         raise LifecycleError(
             "Choose an existing skill file as the entrypoint.",
             status=400,
@@ -267,6 +270,36 @@ def request_preparation(
         for key, value in wheels.items()
     ):
         raise LifecycleError("Choose valid wheel files.", status=400)
+    if skill.operations:
+        from .text_skills import (
+            _guidance_text,
+            _safe_guidance_reference,
+            _shared_instructions,
+            _validate_operation_declaration,
+            executable_handler_names,
+            normalize_operation_declarations,
+        )
+        try:
+            declarations = normalize_operation_declarations(skill.operations)
+            _shared_instructions(skill.instructions)
+            for operation, declaration in declarations.items():
+                _validate_operation_declaration(
+                    operation,
+                    declaration,
+                    executable_handler_names(skill.files) | set(declarations) | {operation},
+                )
+                reference = declaration.get("guidance")
+                if reference is None and isinstance(skill.references, dict):
+                    reference = skill.references.get(operation)
+                if reference is not None:
+                    _safe_guidance_reference(reference)
+                    if not isinstance(reference, str) or reference not in skill.files:
+                        raise ValueError(
+                            f"The guidance reference for {operation} is unavailable.",
+                        )
+                    _guidance_text(skill.files[reference])
+        except ValueError as error:
+            raise LifecycleError(str(error), status=400) from None
     payload = {
         "operation": "prepare",
         "files": skill.files,
@@ -319,6 +352,8 @@ def request_execution(
         raise LifecycleError("This account is inactive.", status=403)
     if not lock_account(skill.owner_id):
         raise LifecycleError("Skill not found.", status=404)
+    if not skill.owner.is_active:
+        raise LifecycleError("The skill owner is inactive.", status=403)
     if UserProfile.objects.filter(
         user_id=skill.owner_id,
         deletion_pending=True,
@@ -379,11 +414,54 @@ def request_execution(
             handler = declaration.get("handler")
             if handler is not None:
                 if not isinstance(handler, str) or (
-                    handler not in skill.files and handler not in declarations
-                    and handler != operation
+                    handler != operation
+                    and handler not in declarations
+                    and handler not in executable_handler_names(skill.files)
                 ):
                     raise LifecycleError(
                         f"Unknown handler for operation {operation}.",
+                        status=400,
+                    )
+            file_selection = declaration.get("file_selection", {})
+            if not isinstance(file_selection, dict):
+                raise LifecycleError(
+                    "Invalid operation file selection declaration.",
+                    status=400,
+                )
+            count = file_selection.get("count")
+            if count is not None:
+                if type(count) is not int or count < 0 or count > 5:
+                    raise LifecycleError(
+                        "Invalid operation file selection declaration.",
+                        status=400,
+                    )
+                if len(selected_files) != count:
+                    raise LifecycleError(
+                        f"This operation requires exactly {count} selected file(s).",
+                        status=400,
+                    )
+            formats = file_selection.get("formats")
+            if formats is not None:
+                if not isinstance(formats, list) or not all(
+                    isinstance(value, str) and value
+                    for value in formats
+                ):
+                    raise LifecycleError(
+                        "Invalid operation file selection declaration.",
+                        status=400,
+                    )
+                allowed_suffixes = {f".{value.lower().lstrip('.')}" for value in formats}
+                if any(
+                    not item.name.lower().endswith(tuple(allowed_suffixes))
+                    for item in selected_files
+                ):
+                    format_labels = sorted(
+                        value.upper().lstrip(".")
+                        for value in allowed_suffixes
+                    )
+                    expected = ", ".join(format_labels)
+                    raise LifecycleError(
+                        f"This operation requires one of these file formats: {expected}.",
                         status=400,
                     )
             payload = declaration.get("payload", {})
@@ -422,6 +500,96 @@ def request_execution(
                     f"Missing required payload field: {missing[0]}.",
                     status=400,
                 )
+            filename_suffix = payload.get("filename_suffix")
+            if filename_suffix is not None and "filename" in request:
+                filename = request["filename"]
+                if (
+                    not isinstance(filename, str)
+                    or not filename
+                    or len(filename) > 120
+                    or Path(filename).name != filename
+                    or any(char in filename for char in "\\/\x00\r\n")
+                    or not filename.lower().endswith(filename_suffix)
+                ):
+                    raise LifecycleError(
+                        f"filename must be a simple {filename_suffix} filename at most 120 characters.",
+                        status=400,
+                    )
+            if "text" in request:
+                text = request["text"]
+                text_max = payload.get("text_max_length")
+                if not isinstance(text, str) or (
+                    isinstance(text_max, int) and len(text) > text_max
+                ):
+                    raise LifecycleError(
+                        "text exceeds the declared operation limit.",
+                        status=400,
+                    )
+                if payload.get("text_encoding") == "latin-1":
+                    try:
+                        text.encode("latin-1")
+                    except UnicodeEncodeError:
+                        raise LifecycleError(
+                            "The text does not match the declared Latin-1 encoding.",
+                            status=400,
+                        ) from None
+            if "title" in request:
+                title = request["title"]
+                title_max = payload.get("title_max_length")
+                if not isinstance(title, str) or (
+                    isinstance(title_max, int) and len(title) > title_max
+                ):
+                    raise LifecycleError(
+                        "title exceeds the declared operation limit.",
+                        status=400,
+                    )
+            if "sheets" in request:
+                sheets = request["sheets"]
+                sheets_max = payload.get("sheets_max_count", 5)
+                rows_max = payload.get("rows_max_count", 1000)
+                values_max = payload.get("values_max_count", 30)
+                if not isinstance(sheets, list) or len(sheets) > sheets_max:
+                    raise LifecycleError(
+                        "sheets exceeds the declared operation limit.",
+                        status=400,
+                    )
+                names = set()
+                for sheet in sheets:
+                    if not isinstance(sheet, dict) or not isinstance(sheet.get("rows"), list):
+                        raise LifecycleError(
+                            "The sheets payload is invalid.",
+                            status=400,
+                        )
+                    sheet_name = sheet.get("name")
+                    if (
+                        not isinstance(sheet_name, str)
+                        or not 1 <= len(sheet_name) <= 31
+                        or any(char in sheet_name for char in r'\/*?:[]')
+                        or sheet_name.casefold() in names
+                    ):
+                        raise LifecycleError(
+                            "Sheet names must be unique, valid and at most 31 characters.",
+                            status=400,
+                        )
+                    names.add(sheet_name.casefold())
+                    if len(sheet["rows"]) > rows_max:
+                        raise LifecycleError(
+                            "A sheet exceeds the declared row limit.",
+                            status=400,
+                        )
+                    for row in sheet["rows"]:
+                        if (
+                            not isinstance(row, list)
+                            or len(row) > values_max
+                            or any(
+                                not isinstance(value, (str, int, float, bool, type(None)))
+                                for value in row
+                            )
+                        ):
+                            raise LifecycleError(
+                                "A row exceeds the declared value limit.",
+                                status=400,
+                            )
         outcome = preparation_outcome(preparation, directory)
         if outcome is None or outcome.get("status") != "complete":
             raise LifecycleError("Prepare this skill before running it.", status=409)
@@ -466,6 +634,9 @@ def request_execution(
         if operation:
             payload["skill_operation"] = operation
             payload["validated_operation"] = operation
+            handler = declaration.get("handler")
+            if isinstance(handler, str) and handler in executable_handler_names(skill.files):
+                payload["entrypoint"] = handler
         if selected_files:
             payload["input_files"] = [
                 {
