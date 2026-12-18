@@ -237,6 +237,8 @@ def available_chat_skills(owner=None, *, routing=False):
         except (OSError, UnicodeError, ValueError):
             continue
     visible_local_skills = VmSkill.objects.filter(
+        owner__is_active=True,
+    ).filter(
         Q(owner__profile__isnull=True) | Q(owner__profile__deletion_pending=False)
     )
     repository_names = set(repository_definitions(SKILLS_DIRECTORY))
@@ -1735,9 +1737,9 @@ def retry(request, conversation_id, reply_id):
         mention_names = skill_mentions_in_text(attempt.prompt.content)
     if selected_name and selected_name.casefold() not in {name.casefold() for name in mention_names}:
         mention_names.append(selected_name)
-    skills = available_chat_skills(attempt.owner)
+    skills = available_chat_skills(attempt.conversation.owner)
     selected_skill = next((item for item in skills if item["name"] == selected_name), None) if selected_name else None
-    skill_mentions = describe_skill_mentions(mention_names, attempt.owner) if mention_names else None
+    skill_mentions = describe_skill_mentions(mention_names, attempt.conversation.owner) if mention_names else None
     def create_reply():
         if attempt.complete or attempt.in_progress or attempt.prompt.replies.filter(pk__gt=attempt.pk).exists():
             raise AdmissionDenied("Reload the conversation for the latest reply.", 409)

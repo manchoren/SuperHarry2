@@ -273,6 +273,8 @@ def validate_local_operation_dispatch(run, payload):
     skill = run.skill
     if skill is None:
         return
+    if not skill.owner.is_active:
+        raise ValueError("The local skill owner is inactive.")
     declarations = skill.operations
     if not declarations:
         return
@@ -324,7 +326,7 @@ def validate_local_operation_dispatch(run, payload):
         handler
         if isinstance(handler, str)
         and handler in executable_handler_names(skill.files)
-        else payload.get("entrypoint")
+        else preparation.payload.get("entrypoint")
     )
     if payload.get("entrypoint") != expected_entrypoint:
         raise ValueError("The validated operation handler changed during dispatch.")

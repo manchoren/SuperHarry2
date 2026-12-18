@@ -362,6 +362,8 @@ def load_skill_operation_guidance(name, operation, owner=None):
 
     if local_skill is not None:
         from .skill_lifecycle import definition_fingerprint, preparation_status
+        if not local_skill.owner.is_active:
+            raise ValueError("The skill owner is inactive.")
         profile = getattr(local_skill.owner, "profile", None)
         if profile is not None and profile.deletion_pending:
             raise ValueError("The skill is not eligible because its owner is being removed.")

@@ -256,7 +256,9 @@ def request_preparation(
             "Wait for the current preparation or worker recovery.",
             status=409,
         )
-    if entrypoint not in skill.files:
+    if entrypoint not in skill.files or not entrypoint.lower().endswith(
+        (".py", ".js", ".mjs")
+    ):
         raise LifecycleError(
             "Choose an existing skill file as the entrypoint.",
             status=400,
@@ -350,6 +352,8 @@ def request_execution(
         raise LifecycleError("This account is inactive.", status=403)
     if not lock_account(skill.owner_id):
         raise LifecycleError("Skill not found.", status=404)
+    if not skill.owner.is_active:
+        raise LifecycleError("The skill owner is inactive.", status=403)
     if UserProfile.objects.filter(
         user_id=skill.owner_id,
         deletion_pending=True,
