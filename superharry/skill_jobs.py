@@ -202,6 +202,10 @@ def validate_repository_operation_dispatch(run, payload):
                 except UnicodeEncodeError:
                     raise ValueError("PDF creation supports Latin-1 text only.") from None
         if name == "docx":
+            allowed_fields = {"operation"} if operation == "read" else {"operation", "filename", "title", "text"}
+            unknown_fields = set(request) - allowed_fields
+            if unknown_fields:
+                raise ValueError(f"Unknown payload field: {sorted(unknown_fields)[0]}.")
             text = request.get("text")
             title = request.get("title", "")
             if not isinstance(text, str) or len(text) > payload_declaration.get("text_max_length", 20000):

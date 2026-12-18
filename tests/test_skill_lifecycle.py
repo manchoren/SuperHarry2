@@ -83,6 +83,56 @@ class SkillLifecycleStatusTests(TestCase):
                 retry_execution(original, owner)
             self.assertEqual(denied.exception.status, 404)
 
+    def test_retry_execution_preserves_legacy_docx_alias_history(self):
+        owner = get_user_model().objects.create_user(username="docx-retry-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Legacy DOCX retry")
+        prompt = Message.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Read the earlier DOCX",
+        )
+        reply = Message.objects.create(
+            conversation=conversation,
+            prompt=prompt,
+            role="assistant",
+            content="Running",
+            complete=False,
+        )
+        selected = ChatInput.objects.create(
+            owner=owner,
+            message=prompt,
+            name="earlier.docx",
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            payload=b"PK synthetic",
+        )
+        original = SkillRun.objects.create(
+            owner=owner,
+            reply=reply,
+            skill_name="read-docx",
+            repository_skill=True,
+            operation="read",
+            execution_payload={
+                "operation": "run",
+                "entrypoint": "main.py",
+                "input": '{"operation":"read"}',
+                "dependencies": [],
+                "wheels": {},
+                "output_protocol": "structured",
+            },
+            selected_input_ids=[selected.pk],
+            lifecycle_uncertain=True,
+        )
+
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            replacement = retry_execution(original, owner)
+
+        self.assertEqual(replacement.skill_name, "read-docx")
+        self.assertEqual(replacement.operation, "read")
+        payload = SkillOutbox.objects.get(job_id=replacement.job_id).payload
+        self.assertEqual(payload["input"], '{"operation":"read"}')
+        self.assertEqual(payload["input_files"][0]["id"], selected.pk)
+        self.assertEqual(payload["input_files"][0]["name"], "earlier.docx")
+
     def test_worker_availability_uses_a_fresh_heartbeat_independently_of_spool_configuration(self):
         from superharry.skill_jobs import worker_available
 
@@ -252,6 +302,102 @@ class SkillLifecycleRecoveryTests(TransactionTestCase):
             queued = Path(directory, f"{run.job_id}.skill-input")
             self.assertTrue(queued.is_file())
             self.assertEqual(outbox.__class__.objects.filter(job_id=run.job_id).count(), 0)
+
+    def test_repository_dispatch_validates_docx_operations_aliases_and_owner_selection(self):
+        from superharry.skill_jobs import validate_repository_operation_dispatch
+
+        owner = get_user_model().objects.create_user(username="docx-dispatch-owner")
+        docx_source = (
+            Path(__file__).resolve().parent.parent
+            / "superharry"
+            / "skills"
+            / "docx"
+            / "main.py"
+        ).read_text(encoding="utf-8")
+
+        read_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="docx",
+            repository_skill=True,
+            operation="read",
+            selected_input_ids=[17],
+        )
+        read_payload = {
+            "operation": "run",
+            "files": {"main.py": docx_source},
+            "entrypoint": "main.py",
+            "input": '{"operation":"read"}',
+            "dependencies": [],
+            "wheels": {},
+            "output_protocol": "structured",
+            "skill_operation": "read",
+            "validated_operation": "read",
+            "input_files": [{
+                "id": 17,
+                "name": "owned.docx",
+                "data": "UEsgc3ludGhldGlj",
+            }],
+            "requires_file_inputs": True,
+        }
+        validate_repository_operation_dispatch(read_run, read_payload)
+
+        with self.assertRaisesRegex(ValueError, "not owned"):
+            foreign_payload = dict(read_payload)
+            foreign_payload["input_files"] = [{
+                "id": 18,
+                "name": "foreign.docx",
+                "data": "UEsgZm9yZWlnbg==",
+            }]
+            validate_repository_operation_dispatch(read_run, foreign_payload)
+
+        create_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="docx",
+            repository_skill=True,
+            operation="create",
+        )
+        create_payload = {
+            "operation": "run",
+            "files": {"main.py": docx_source},
+            "entrypoint": "main.py",
+            "input": '{"operation":"create","filename":"report.docx","title":"Title","text":"Body"}',
+            "dependencies": [],
+            "wheels": {},
+            "output_protocol": "structured",
+            "skill_operation": "create",
+            "validated_operation": "create",
+        }
+        validate_repository_operation_dispatch(create_run, create_payload)
+
+        invalid_payloads = (
+            '{"operation":"create","filename":"../escape.docx","title":"Title","text":"Body"}',
+            '{"operation":"create","filename":"report.docx","title":7,"text":"Body"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":7}',
+            '{"operation":"create","filename":"report.docx","title":"' + ("T" * 201) + '","text":"Body"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":"' + ("x" * 20001) + '"}',
+            '{"operation":"create","filename":"report.docx","title":"T","text":"Body","extra":true}',
+        )
+        for input_text in invalid_payloads:
+            with self.subTest(input_text=input_text[:80]):
+                invalid = dict(create_payload)
+                invalid["input"] = input_text
+                with self.assertRaises(ValueError):
+                    validate_repository_operation_dispatch(create_run, invalid)
+
+        alias_run = SkillRun.objects.create(
+            owner=owner,
+            skill_name="read-docx",
+            repository_skill=True,
+            operation="read",
+            selected_input_ids=[17],
+        )
+        alias_payload = dict(read_payload)
+        alias_payload["input"] = '{"operation":"read"}'
+        validate_repository_operation_dispatch(alias_run, alias_payload)
+        conflict_payload = dict(alias_payload)
+        conflict_payload["input"] = '{"operation":"create","text":"wrong"}'
+        with self.assertRaisesRegex(ValueError, "fixes operation read"):
+            validate_repository_operation_dispatch(alias_run, conflict_payload)
 
     def test_local_operation_declaration_rejects_unknown_operation(self):
         owner = get_user_model().objects.create_user(username="operation-owner")
