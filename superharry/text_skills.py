@@ -339,25 +339,26 @@ def load_skill_operation_guidance(name, operation, owner=None):
             set(definition["handlers"]) | {operation},
         )
         reference = declaration.get("guidance") or definition["references"].get(operation)
-        if not isinstance(reference, str) or not reference:
-            raise ValueError("The operation has no declared guidance reference.")
-        _safe_guidance_reference(reference)
-        reference_path = (path.parent / reference).resolve()
-        skill_root = path.parent.resolve()
-        if not (reference_path == skill_root or skill_root in reference_path.parents):
-            raise ValueError("The declared guidance reference is outside the skill.")
-        if not reference_path.is_file():
-            raise ValueError("The declared guidance reference is unavailable.")
-        try:
-            text = reference_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            raise ValueError("The declared guidance reference is unavailable.") from None
+        guidance = ""
+        if isinstance(reference, str) and reference:
+            _safe_guidance_reference(reference)
+            reference_path = (path.parent / reference).resolve()
+            skill_root = path.parent.resolve()
+            if not (reference_path == skill_root or skill_root in reference_path.parents):
+                raise ValueError("The declared guidance reference is outside the skill.")
+            if not reference_path.is_file():
+                raise ValueError("The declared guidance reference is unavailable.")
+            try:
+                text = reference_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                raise ValueError("The declared guidance reference is unavailable.") from None
+            guidance = _guidance_text(text)
         return {
             "status": "guidance",
             "skill": name,
             "operation": operation,
             "instructions": _shared_instructions(definition["instructions"]),
-            "guidance": _guidance_text(text),
+            "guidance": guidance,
         }
 
     if local_skill is not None:
@@ -390,17 +391,18 @@ def load_skill_operation_guidance(name, operation, owner=None):
             if isinstance(local_skill.references, dict)
             else None
         )
-        if not isinstance(reference, str) or not reference:
-            raise ValueError("The operation has no declared guidance reference.")
-        _safe_guidance_reference(reference)
-        if reference not in files or not isinstance(files[reference], str):
-            raise ValueError("The declared guidance reference is unavailable.")
+        guidance = ""
+        if isinstance(reference, str) and reference:
+            _safe_guidance_reference(reference)
+            if reference not in files or not isinstance(files[reference], str):
+                raise ValueError("The declared guidance reference is unavailable.")
+            guidance = _guidance_text(files[reference])
         return {
             "status": "guidance",
             "skill": name,
             "operation": operation,
             "instructions": _shared_instructions(local_skill.instructions),
-            "guidance": _guidance_text(files[reference]),
+            "guidance": guidance,
         }
 
     raise ValueError("Guidance is unavailable for this skill.")

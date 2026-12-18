@@ -245,6 +245,12 @@ def validate_repository_operation_dispatch(run, payload):
     selected_names = [item.get("name") for item in input_files if isinstance(item, dict)]
     if len(selected_names) != len(input_files):
         raise ValueError("The selected file payload is invalid.")
+    if any(
+        not isinstance(item.get("data"), str)
+        for item in input_files
+        if isinstance(item, dict)
+    ):
+        raise ValueError("The selected file payload is invalid.")
     if operation == "read":
         if len(selected_names) != 1 or not selected_names[0].lower().endswith(f".{name}"):
             raise ValueError(f"Select exactly one owned {name.upper()} file.")
@@ -275,6 +281,9 @@ def validate_local_operation_dispatch(run, payload):
         return
     if not skill.owner.is_active:
         raise ValueError("The local skill owner is inactive.")
+    profile = getattr(skill.owner, "profile", None)
+    if profile is not None and profile.deletion_pending:
+        raise ValueError("The local skill owner is being removed.")
     declarations = skill.operations
     if not declarations:
         return
@@ -291,6 +300,8 @@ def validate_local_operation_dispatch(run, payload):
         raise ValueError("The local skill is not prepared.")
     if preparation.fingerprint != definition_fingerprint(skill):
         raise ValueError("The local skill preparation is stale.")
+    if payload.get("wheels", {}) != preparation.payload.get("wheels", {}):
+        raise ValueError("The local skill wheel payload changed from preparation.")
     if preparation_status(skill) != "Prepared":
         raise ValueError("The local skill preparation is not eligible for dispatch.")
     if payload.get("operation") != "run":
@@ -426,6 +437,15 @@ def validate_local_operation_dispatch(run, payload):
     file_selection = declaration.get("file_selection", {})
     count = file_selection.get("count")
     input_files = payload.get("input_files", [])
+    if not isinstance(input_files, list):
+        raise ValueError("The selected file payload is invalid.")
+    for item in input_files:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not isinstance(item.get("data"), str)
+        ):
+            raise ValueError("The selected file payload is invalid.")
     if count is not None and len(input_files) != count:
         raise ValueError(f"This operation requires exactly {count} selected file(s).")
     formats = file_selection.get("formats")

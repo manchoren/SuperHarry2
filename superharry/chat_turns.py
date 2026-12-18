@@ -1792,6 +1792,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                                 raise ValueError("PDF-to-DOCX requires exactly one selected PDF.")
                                             if converter_operation == "office-to-pdf" and selected_name.endswith(".pdf"):
                                                 raise ValueError("Office-to-PDF requires an office file, not a PDF.")
+                                            if converter_operation == "office-to-pdf" and not (
+                                                selected_name.endswith((".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"))
+                                            ):
+                                                raise ValueError("Office-to-PDF requires a supported Office document.")
                                             operation = (
                                                 converter_operation
                                                 if converter_operation in {"office-to-pdf", "pdf-to-docx"}
