@@ -19,6 +19,16 @@ python -m django test tests.test_chat_turns.CoordinatedTurnTests.test_document_c
 
 Result: passed, 1 test.
 
+Additional lifecycle check:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-lifecycle'
+python -m django test tests.test_skill_lifecycle.SkillLifecycleStatusTests tests.test_skill_lifecycle.OperationDispatchTests tests.test_account_lifecycle.AccountLifecycleTests.test_skill_cancellation_waits_for_worker_confirmation_and_keeps_external_uncertainty
+```
+
+Result: passed, 16 tests.
+
 ```powershell
 $env:DJANGO_SETTINGS_MODULE='superharry.settings'
 $env:DJANGO_SECRET_KEY='issue-308-test'
@@ -41,6 +51,16 @@ python -m tests.document_skills_smoke
 Result: `Document skill Docker smoke passed`.
 
 The smoke creates and reads synthetic PDF, DOCX, and XLSX files, exercises all six hidden aliases, rejects alias conflicts, and runs a synthetic local skill with `create` and `read` operations.
+
+The real Docker chat paths were also checked:
+
+```powershell
+$env:SKILL_NETWORK_DOCKER_SMOKE='1'
+$env:SKILL_TEST_IMAGE='superharry-docs-test:local'
+python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_creates_and_reads_repository_documents_in_real_sandbox tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_creates_and_reads_legacy_document_aliases_in_real_sandbox
+```
+
+Result: passed, 2 Docker tests.
 
 ### Deployment
 
