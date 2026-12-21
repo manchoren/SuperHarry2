@@ -29,6 +29,26 @@ python -m django test tests.test_chat.ChatTests.test_provider_capture_for_docume
 
 Result: passed, 1 test covering PDF, DOCX, and XLSX direct and guided captured provider calls.
 
+Guided create and conversion guidance checks:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-guided-create'
+python -m django test tests.test_chat.ChatTests.test_provider_capture_for_document_families_separates_direct_and_guided_context tests.test_chat.ChatTests.test_conversion_guidance_is_dedicated_and_starts_no_run
+```
+
+Result: passed, 2 tests. Captured provider context covers direct/guided read and guided create for PDF, DOCX, and XLSX. The conversion-guidance command rejects DOCX conversion guidance and starts no Skill run.
+
+Single-purpose local skill check:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-single-purpose'
+python -m django test tests.test_skill_lifecycle.SkillLifecycleRecoveryTests.test_single_purpose_local_skill_still_accepts_plain_text
+```
+
+Result: passed, 1 test. The existing `plain` local skill accepts plain text and remains operation-free.
+
 Saved-call/history check:
 
 ```powershell

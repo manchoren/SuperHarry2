@@ -3715,6 +3715,89 @@ class ChatTests(TestCase):
                 self.assertNotIn("LICENSE.txt", guidance)
                 self.assertNotIn("20,000", guidance)
 
+            with self.subTest(family=family, mode="guided-create"):
+                conversation = Conversation.objects.create(owner=self.user, title=f"Guided create {family}")
+                create_input = {
+                    "operation": "create",
+                    "filename": f"guided.{family}",
+                }
+                if family == "docx":
+                    create_input.update({"title": "Guided title", "text": "Guided create text"})
+                elif family == "xlsx":
+                    create_input["sheets"] = [{"name": "Guided", "rows": [["Synthetic", 308]]}]
+                else:
+                    create_input["text"] = "Guided create text"
+                lookup = {"name": family, "operation": "create"}
+                invocation = {"name": family, "input": json.dumps(create_input)}
+                lookup_event = {"choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": f"lookup-create-{family}",
+                    "function": {"name": "load_skill_guidance", "arguments": json.dumps(lookup)},
+                }]}}]}
+                invoke_event = {"choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": f"guided-create-{family}",
+                    "function": {"name": "invoke_skill", "arguments": json.dumps(invocation)},
+                }]}}]}
+                self.gateway_responses.extend((
+                    (200, b"data: " + json.dumps(lookup_event).encode() + b"\n\ndata: [DONE]\n\n"),
+                    (200, b"data: " + json.dumps(invoke_event).encode() + b"\n\ndata: [DONE]\n\n"),
+                ))
+                start = len(self.requests)
+                with TemporaryDirectory() as directory, self.settings(
+                    SKILL_SPOOL=directory,
+                    SKILL_INTERACTIVE_WAIT_SECONDS=0,
+                ):
+                    response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": f"Guided create {family}"})
+                    list(response.streaming_content)
+                guided_payloads = [payload for _, _, payload in self.requests[start:]]
+                tool_contents = [
+                    message["content"]
+                    for payload in guided_payloads
+                    for message in payload["messages"]
+                    if message.get("role") == "tool"
+                ]
+                guidance = next(content for content in tool_contents if '"status": "guidance"' in content)
+                parsed = json.loads(guidance)
+                self.assertEqual(parsed["skill"], family)
+                self.assertEqual(parsed["operation"], "create")
+                self.assertNotIn("UPSTREAM-SKILL.md", guidance)
+                self.assertNotIn("LICENSE.txt", guidance)
+                self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name=family, operation="create").exists())
+
+    def test_conversion_guidance_is_dedicated_and_starts_no_run(self):
+        from superharry.models import SkillOutbox, SkillRun
+
+        lookup = {"name": "docx", "operation": "office-to-pdf"}
+        lookup_event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "conversion-guidance",
+            "function": {"name": "load_skill_guidance", "arguments": json.dumps(lookup)},
+        }]}}]}
+        completion = {"choices": [{"delta": {"content": "Use the convert skill."}}]}
+        self.gateway_responses.extend((
+            (200, b"data: " + json.dumps(lookup_event).encode() + b"\n\ndata: [DONE]\n\n"),
+            (200, b"data: " + json.dumps(completion).encode() + b"\n\ndata: [DONE]\n\n"),
+        ))
+        with TemporaryDirectory() as directory, self.settings(
+            SKILL_SPOOL=directory,
+            SKILL_INTERACTIVE_WAIT_SECONDS=0,
+        ):
+            response = self.client.post("/chat/send/", {"message": "Convert this DOCX to PDF"})
+            list(response.streaming_content)
+
+        tool_results = [
+            message["content"]
+            for _, _, payload in self.requests
+            for message in payload["messages"]
+            if message.get("role") == "tool"
+        ]
+        rejection = next(content for content in tool_results if '"error_code"' in content)
+        parsed = json.loads(rejection)
+        self.assertIn(parsed["error_code"], {"guidance_unavailable", "wrong_skill", "unsupported_operation"})
+        self.assertFalse(SkillRun.objects.filter(owner=self.user).exists())
+        self.assertFalse(SkillOutbox.objects.filter(requested_by=self.user).exists())
+
     def test_guided_pdf_lookup_excludes_create_details_then_executes(self):
         from superharry.models import ChatInput, Conversation, SkillOutbox, SkillRun
 
