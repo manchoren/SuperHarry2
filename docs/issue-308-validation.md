@@ -9,6 +9,34 @@
 
 ## Reproducible checks
 
+### Final post-rebase validation
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-final-targeted'
+python -m django test tests.test_chat.ChatTests.test_provider_capture_for_document_families_separates_direct_and_guided_context tests.test_chat.ChatTests.test_conversion_guidance_is_dedicated_and_starts_no_run tests.test_skill_lifecycle.SkillLifecycleRecoveryTests.test_single_purpose_local_skill_still_accepts_plain_text tests.test_skill_lifecycle.SkillLifecycleStatusTests.test_retry_execution_preserves_saved_calls_for_all_document_aliases
+```
+
+Result: passed, 4 tests.
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-final-lifecycle'
+python -m django test tests.test_account_lifecycle.AccountLifecycleTests.test_skill_cancellation_waits_for_worker_confirmation_and_keeps_external_uncertainty tests.test_skills.SkillCatalogTests.test_recovery_preserves_a_result_published_before_worker_interruption tests.test_skill_artifacts.SkillArtifactTests.test_imports_results_once_and_enforces_owner
+```
+
+Result: passed, 3 tests.
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-final-isolation'
+$env:SKILL_NETWORK_DOCKER_SMOKE='1'
+$env:SKILL_TEST_IMAGE='superharry-docs-test:local'
+python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_passes_only_selected_conversation_file_to_real_sandbox tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_creates_and_reads_repository_documents_in_real_sandbox tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_creates_and_reads_legacy_document_aliases_in_real_sandbox
+```
+
+Result: passed, 3 real-Docker tests.
+
 ### Local
 
 ```powershell
