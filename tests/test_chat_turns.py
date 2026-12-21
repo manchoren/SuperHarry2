@@ -82,6 +82,35 @@ class CoordinatedTurnTests(TestCase):
         self.assertNotIn("exactly one", pdf["usage"].lower())
         self.assertNotIn("20,000", pdf["usage"])
 
+    def test_document_catalog_mentions_and_aliases_expose_one_family_each(self):
+        from superharry.chat import (
+            available_chat_skills,
+            describe_skill_mentions,
+            skill_mentions_in_text,
+        )
+
+        aliases = {
+            "read-pdf", "create-pdf",
+            "read-docx", "create-docx",
+            "read-xlsx", "create-xlsx",
+        }
+        catalog = available_chat_skills(routing=True)
+        names = {item["name"] for item in catalog}
+        self.assertTrue({"pdf", "docx", "xlsx"}.issubset(names))
+        self.assertTrue(names.isdisjoint(aliases))
+
+        mention_text = " ".join(f"/{alias}" for alias in sorted(aliases))
+        resolved = skill_mentions_in_text(mention_text)
+        self.assertCountEqual(resolved, ["pdf", "docx", "xlsx"])
+        mentions = describe_skill_mentions(resolved)
+        self.assertTrue(all(mention["available"] for mention in mentions))
+        self.assertTrue(all(mention["name"] not in aliases for mention in mentions))
+
+        for family in ("pdf", "docx", "xlsx"):
+            item = next(item for item in catalog if item["name"] == family)
+            self.assertEqual(item["operations"], ["read", "create"])
+            self.assertNotIn("guidance", item)
+
     def test_guidance_lookup_rejects_unknown_missing_and_unsafe_references(self):
         from superharry.text_skills import load_skill_operation_guidance
 
