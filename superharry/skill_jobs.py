@@ -331,7 +331,7 @@ def validate_local_operation_dispatch(run, payload):
         _validate_operation_declaration(
             operation,
             declaration,
-            executable_handler_names(skill.files) | set(operations) | {operation},
+            executable_handler_names(skill.files) | {operation},
         )
     except ValueError as error:
         raise ValueError(str(error)) from None

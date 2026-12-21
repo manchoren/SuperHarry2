@@ -121,6 +121,42 @@ class SkillLifecycleStatusTests(TestCase):
                 request_preparation(skill, owner, "main.py")
         self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
 
+    def test_preparation_rejects_cross_operation_handler_alias(self):
+        owner = get_user_model().objects.create_user(username="cross-handler-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="cross-handler",
+            purpose="Example",
+            instructions="Run",
+            files={"main.py": "print(input())", "create.py": "print('create')"},
+            dependencies=[],
+            operations=[
+                {"name": "read", "handler": "read"},
+                {"name": "create", "handler": "read"},
+            ],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError) as failure:
+                request_preparation(skill, owner, "main.py")
+        self.assertEqual(failure.exception.status, 400)
+        self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
+
+    def test_preparation_rejects_malformed_dependency_specification(self):
+        owner = get_user_model().objects.create_user(username="dependency-owner")
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="dependency-example",
+            purpose="Example",
+            instructions="Run",
+            files={"main.py": "print(input())"},
+            dependencies=["reportlab; python_version < '3.10'"],
+        )
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            with self.assertRaises(LifecycleError) as failure:
+                request_preparation(skill, owner, "main.py")
+        self.assertEqual(failure.exception.status, 400)
+        self.assertFalse(SkillPreparation.objects.filter(skill=skill).exists())
+
     def test_retry_execution_preserves_selection_revalidates_access_and_deduplicates(self):
         owner = get_user_model().objects.create_user(username="retry-owner")
         other = get_user_model().objects.create_user(username="retry-other")
