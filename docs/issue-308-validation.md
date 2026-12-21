@@ -23,6 +23,15 @@ python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_l
 
 Result: passed, 1 real-Docker test. A synthetic local skill declares `read` and `create`, is prepared through Django, is dispatched through `request_preparation` and `request_execution`, executes both operations in the isolated Docker worker, rejects stale preparation, and becomes eligible after refreshing the guidance and preparation fingerprint.
 
+The post-rebase Docker smoke also passed:
+
+```powershell
+$env:SKILL_TEST_IMAGE='superharry-docs-test:local'
+python -m tests.document_skills_smoke
+```
+
+Result: `Document skill Docker smoke passed`.
+
 ```powershell
 $env:DJANGO_SETTINGS_MODULE='superharry.settings'
 $env:DJANGO_SECRET_KEY='issue-308-final-targeted'
