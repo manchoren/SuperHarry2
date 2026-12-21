@@ -20,6 +20,115 @@ from django.test import TransactionTestCase, override_settings
 class AgentSkillDockerTests(TransactionTestCase):
     serialized_rollback = True
 
+    def test_local_two_operation_skill_prepares_dispatches_and_refreshes_in_docker(self):
+        from scripts.run_skill_jobs import process_queue, validate_runtime
+        from superharry.models import ChatInput, Conversation, Message, SkillRun, VmSkill
+        from superharry.skill_lifecycle import (
+            LifecycleError,
+            preparation_status,
+            request_execution,
+            request_preparation,
+        )
+
+        owner = get_user_model().objects.create_user(username="local-two-docker-owner")
+        self.client.force_login(owner)
+        code = r'''
+import json
+import os
+import sys
+from pathlib import Path
+
+request = json.load(sys.stdin)
+operation = request.get("operation")
+if operation == "create":
+    filename = request.get("filename", "local-synthetic.txt")
+    if not isinstance(filename, str) or Path(filename).name != filename or not filename.endswith(".txt"):
+        print(json.dumps({"ok": False, "message": "Invalid local create filename"}))
+    else:
+        target = Path(os.environ["SKILL_OUTPUT_DIR"]) / filename
+        target.write_text(request.get("text", "Synthetic local create"), encoding="utf-8")
+        print(json.dumps({"ok": True, "message": "Created " + filename}))
+elif operation == "read":
+    manifest = json.loads(os.environ.get("SKILL_INPUT_MANIFEST", "[]"))
+    if len(manifest) != 1 or not manifest[0]["name"].lower().endswith(".txt"):
+        print(json.dumps({"ok": False, "message": "Select exactly one TXT file"}))
+    else:
+        text = Path(manifest[0]["path"]).read_text(encoding="utf-8")
+        print(json.dumps({"ok": True, "message": text}))
+else:
+    print(json.dumps({"ok": False, "message": "Unsupported local operation"}))
+'''
+        skill = VmSkill.objects.create(
+            owner=owner,
+            name="docker-two-operation",
+            purpose="Declared local read and create operations",
+            instructions="Shared local constraints",
+            files={
+                "main.py": code,
+                "READ.md": "Read exactly one synthetic TXT file.",
+                "CREATE.md": "Create one synthetic TXT artifact.",
+            },
+            dependencies=[],
+            operations=[
+                {"name": "read", "handler": "main.py", "guidance": "READ.md",
+                 "file_selection": {"count": 1, "formats": ["txt"]}},
+                {"name": "create", "handler": "main.py", "guidance": "CREATE.md",
+                 "file_selection": {"count": 0}},
+            ],
+            references={"read": "READ.md", "create": "CREATE.md"},
+        )
+        image = os.environ.get("SKILL_TEST_IMAGE", "superharry-skill-worker:local")
+        with TemporaryDirectory() as directory, override_settings(SKILL_SPOOL=directory):
+            root = Path(directory)
+            request_preparation(skill, owner, "main.py")
+            process_queue(root, runtime_check=validate_runtime, image=image)
+            self.assertEqual(preparation_status(skill), "Prepared")
+
+            skill.files["READ.md"] = "Changed guidance requires fresh preparation."
+            skill.save(update_fields=["files"])
+            self.assertEqual(preparation_status(skill), "Preparation required")
+            with self.assertRaises(LifecycleError) as stale:
+                request_execution(skill, owner, '{"operation":"create","filename":"stale.txt","text":"must not dispatch"}')
+            self.assertEqual(stale.exception.status, 409)
+
+            request_preparation(skill, owner, "main.py")
+            process_queue(root, runtime_check=validate_runtime, image=image)
+            self.assertEqual(preparation_status(skill), "Prepared")
+
+            create_run = request_execution(
+                skill,
+                owner,
+                '{"operation":"create","filename":"local-created.txt","text":"Synthetic Django Docker create"}',
+            )
+            process_queue(root, runtime_check=validate_runtime, image=image)
+            create_result = create_run.__class__.objects.get(pk=create_run.pk)
+            self.assertEqual(create_result.operation, "create")
+            artifacts = self.client.get(f"/skill-runs/{create_result.job_id}/artifacts/").json()["artifacts"]
+            self.assertEqual([item["name"] for item in artifacts], ["local-created.txt"])
+            self.assertEqual(self.client.get(artifacts[0]["url"]).content, b"Synthetic Django Docker create")
+
+            conversation = Conversation.objects.create(owner=owner, title="Local Docker operations")
+            prompt = Message.objects.create(conversation=conversation, role="user", content="Read synthetic TXT")
+            selected = ChatInput.objects.create(
+                owner=owner,
+                message=prompt,
+                name="local-read.txt",
+                media_type="text/plain",
+                payload=b"Synthetic Django Docker read",
+            )
+            read_run = request_execution(
+                skill,
+                owner,
+                '{"operation":"read"}',
+                selected_files=[selected],
+                selected_input_ids=[selected.pk],
+            )
+            process_queue(root, runtime_check=validate_runtime, image=image)
+            read_result = read_run.__class__.objects.get(pk=read_run.pk)
+            self.assertEqual(read_result.operation, "read")
+            outcome = json.loads((root / f"{read_result.job_id}.skill-result").read_text(encoding="utf-8"))
+            self.assertEqual(outcome["status"], "complete")
+
     def test_account_deactivation_stops_a_real_running_skill_container(self):
         from scripts.run_skill_jobs import process_queue, validate_runtime
         from scripts.skill_sandbox import container_name
@@ -390,13 +499,21 @@ class AgentSkillDockerTests(TransactionTestCase):
 
     def test_agent_passes_only_selected_conversation_file_to_real_sandbox(self):
         from scripts.run_skill_jobs import process_queue, validate_runtime
-        from superharry.models import ChatInput, Conversation, Message, SkillArtifact, SkillRun
+        from superharry.models import ChatInput, ChatLimits, Conversation, Message, SkillArtifact, SkillRun
+
+        ChatLimits.objects.get_or_create(pk=1)
 
         selected_id = []
         selected_kind = ['input']
         calls = []
 
         class Gateway(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'data': [{'id': 'test/model'}]}).encode())
+
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append(payload)
@@ -432,6 +549,8 @@ class AgentSkillDockerTests(TransactionTestCase):
             self.client.post('/skills/file-probe/prepare/', {'entrypoint': 'main.py'})
             process_queue(Path(directory), runtime_check=validate_runtime, image=os.environ.get('SKILL_TEST_IMAGE', 'superharry-skill-worker:local'))
             response = self.client.post(f'/chat/{conversation.pk}/send/', {'message': 'Read chosen.txt'})
+            if not hasattr(response, 'streaming_content'):
+                raise AssertionError(response.content.decode('utf-8'))
             list(response.streaming_content)
             run = SkillRun.objects.get(owner=owner, skill_name='file-probe')
             process_queue(Path(directory), runtime_check=validate_runtime, image=os.environ.get('SKILL_TEST_IMAGE', 'superharry-skill-worker:local'))

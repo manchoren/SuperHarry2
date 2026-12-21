@@ -64,28 +64,72 @@ def main():
         if name == "xlsx":
             extra = invoke(name, {"operation": "create", "filename": "extra.xlsx", "sheets": [{"name": "Data", "rows": []}], "unexpected": "bad"})
             assert extra["status"] == "failed" and not extra.get("artifacts"), extra
-    canonical_create, normalized_create, operation = normalize_document_skill_invocation(
-        "create-docx",
-        json.dumps({"filename": "alias.docx", "title": "Alias title", "text": "Alias synthetic DOCX content"}),
+    alias_cases = (
+        ("create-pdf", "pdf", "read-pdf", "alias.pdf", {"operation": "create", "filename": "alias.pdf", "text": "Synthetic alias PDF content"}, "Synthetic alias PDF content"),
+        ("create-docx", "docx", "read-docx", "alias.docx", {"operation": "create", "filename": "alias.docx", "title": "Alias title", "text": "Synthetic alias DOCX content"}, "Synthetic alias DOCX content"),
+        ("create-xlsx", "xlsx", "read-xlsx", "alias.xlsx", {"operation": "create", "filename": "alias.xlsx", "sheets": [{"name": "Alias", "rows": [["Synthetic alias XLSX", 308]]}]}, "Synthetic alias XLSX"),
     )
-    assert canonical_create == "docx" and operation == "create"
-    assert validate_action_document_skill(canonical_create, normalized_create) == "create"
-    alias_created = invoke(canonical_create, json.loads(normalized_create))
-    assert alias_created["status"] == "complete", alias_created
-    alias_content = base64.b64decode(alias_created["artifacts"][0]["data"])
-    canonical_read, normalized_read, operation = normalize_document_skill_invocation("read-docx", "{}")
-    assert canonical_read == "docx" and operation == "read"
-    alias_read = invoke(canonical_read, json.loads(normalized_read), [("alias.docx", alias_content)])
-    assert alias_read["status"] == "complete" and "Alias synthetic DOCX content" in alias_read["output"], alias_read
-    try:
-        normalize_document_skill_invocation(
-            "read-docx",
-            json.dumps({"operation": "create", "text": "Wrong alias operation"}),
-        )
-    except SkillInvocationRejection as rejection:
-        assert rejection.payload["error_code"] == "alias_conflict"
+    for create_alias, family, read_alias, filename, payload, expected in alias_cases:
+        canonical_create, normalized_create, operation = normalize_document_skill_invocation(create_alias, json.dumps(payload))
+        assert canonical_create == family and operation == "create"
+        alias_created = invoke(canonical_create, json.loads(normalized_create))
+        assert alias_created["status"] == "complete", alias_created
+        alias_content = base64.b64decode(alias_created["artifacts"][0]["data"])
+        canonical_read, normalized_read, operation = normalize_document_skill_invocation(read_alias, "{}")
+        assert canonical_read == family and operation == "read"
+        alias_read = invoke(canonical_read, json.loads(normalized_read), [(filename, alias_content)])
+        assert alias_read["status"] == "complete" and expected in alias_read["output"], alias_read
+        try:
+            normalize_document_skill_invocation(
+                read_alias,
+                json.dumps({"operation": "create", "text": "Wrong alias operation"}),
+            )
+        except SkillInvocationRejection as rejection:
+            assert rejection.payload["error_code"] == "alias_conflict"
+        else:
+            raise AssertionError(f"{read_alias} accepted a conflicting create operation")
+        try:
+            normalize_document_skill_invocation(
+                create_alias,
+                json.dumps({"operation": "read", "text": "Wrong create alias operation"}),
+            )
+        except SkillInvocationRejection as rejection:
+            assert rejection.payload["error_code"] == "alias_conflict"
+        else:
+            raise AssertionError(f"{create_alias} accepted a conflicting read operation")
+
+    local_source = r'''
+import json
+import os
+import sys
+from pathlib import Path
+
+request = json.load(sys.stdin)
+operation = request.get("operation")
+if operation == "create":
+    filename = request.get("filename", "synthetic.txt")
+    target = Path(os.environ["SKILL_OUTPUT_DIR"]) / filename
+    target.write_text(request.get("text", ""), encoding="utf-8")
+    print(json.dumps({"ok": True, "message": "Created " + filename}))
+elif operation == "read":
+    files = json.loads(os.environ.get("SKILL_INPUT_MANIFEST", "[]"))
+    if len(files) != 1:
+        print(json.dumps({"ok": False, "message": "Select exactly one input."}))
     else:
-        raise AssertionError("DOCX read alias accepted a conflicting create operation")
+        print(json.dumps({"ok": True, "message": Path(files[0]["path"]).read_text(encoding="utf-8")}))
+else:
+    print(json.dumps({"ok": False, "message": "Unsupported local operation."}))
+'''
+    local_payload = {"operation": "run", "files": {"main.py": local_source}, "entrypoint": "main.py", "input": json.dumps({"operation": "create", "filename": "synthetic.txt", "text": "Synthetic local two-operation skill"}), "dependencies": [], "wheels": {}, "output_protocol": "structured"}
+    local_create = run_skill(local_payload, timeout=30, image=image)
+    assert local_create["status"] == "complete", local_create
+    assert [item["name"] for item in local_create["artifacts"]] == ["synthetic.txt"], local_create
+    local_payload["input"] = json.dumps({"operation": "read"})
+    local_payload["input_files"] = [{"id": 1, "name": "synthetic.txt", "data": base64.b64encode(b"Synthetic local two-operation skill").decode()}]
+    local_payload["requires_file_inputs"] = True
+    local_read = run_skill(local_payload, timeout=30, image=image)
+    assert local_read["status"] == "complete", local_read
+    assert "Synthetic local two-operation skill" in local_read["output"], local_read
     oversized_archive = io.BytesIO()
     with zipfile.ZipFile(oversized_archive, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("large.xml", b"0" * (33 * 1024 * 1024))
