@@ -3,13 +3,25 @@
 ## Acceptance mapping
 
 - Catalog, chat mentions and provider requests: the catalog and mentions expose one `pdf`, `docx`, and `xlsx` family and hide all six legacy names. Direct calls omit guidance; guided calls return only the selected operation.
-- Docker operations: PDF, DOCX, and XLSX run `read` and `create`; all six hidden aliases normalize to their canonical family and operation. A synthetic local skill runs `read` and `create`. Saved calls and alias history remain compatible.
+- Docker operations: PDF, DOCX, and XLSX run `read` and `create`; all six hidden aliases normalize to their canonical family and operation. A synthetic local skill runs `read` and `create` through Django preparation and `request_execution` dispatch in Docker, with stale refresh and fresh eligibility verified. Saved calls and alias history remain compatible.
 - Pre-dispatch and lifecycle: malformed payloads, conflicts, unauthorized files, unsafe references, stale preparation, cancellation, recovery, sandbox isolation, conversion guidance, and artifact ownership are covered by the targeted Django and Docker suites.
 - Environment evidence: local and Docker results are recorded below. Deployment and live-provider runs are explicitly unverified.
 
 ## Reproducible checks
 
 ### Final post-rebase validation
+
+Local two-operation Django/Docker seam:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-local-docker'
+$env:SKILL_NETWORK_DOCKER_SMOKE='1'
+$env:SKILL_TEST_IMAGE='superharry-skill-worker:local'
+python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_local_two_operation_skill_prepares_dispatches_and_refreshes_in_docker
+```
+
+Result: passed, 1 real-Docker test. A synthetic local skill declares `read` and `create`, is prepared through Django, is dispatched through `request_preparation` and `request_execution`, executes both operations in the isolated Docker worker, rejects stale preparation, and becomes eligible after refreshing the guidance and preparation fingerprint.
 
 ```powershell
 $env:DJANGO_SETTINGS_MODULE='superharry.settings'
@@ -31,7 +43,7 @@ Result: passed, 3 tests.
 $env:DJANGO_SETTINGS_MODULE='superharry.settings'
 $env:DJANGO_SECRET_KEY='issue-308-final-isolation'
 $env:SKILL_NETWORK_DOCKER_SMOKE='1'
-$env:SKILL_TEST_IMAGE='superharry-docs-test:local'
+$env:SKILL_TEST_IMAGE='superharry-skill-worker:local'
 python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_passes_only_selected_conversation_file_to_real_sandbox tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_creates_and_reads_repository_documents_in_real_sandbox tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_creates_and_reads_legacy_document_aliases_in_real_sandbox
 ```
 
@@ -135,7 +147,7 @@ Sandbox isolation and cross-owner delivery:
 $env:DJANGO_SETTINGS_MODULE='superharry.settings'
 $env:DJANGO_SECRET_KEY='issue-308-isolation'
 $env:SKILL_NETWORK_DOCKER_SMOKE='1'
-$env:SKILL_TEST_IMAGE='superharry-docs-test:local'
+$env:SKILL_TEST_IMAGE='superharry-skill-worker:local'
 python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_passes_only_selected_conversation_file_to_real_sandbox
 ```
 
