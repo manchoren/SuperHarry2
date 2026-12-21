@@ -1,8 +1,11 @@
+import json
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from unittest.mock import patch
 from django.utils import timezone
@@ -54,6 +57,65 @@ class SimulatedTelegramTransport:
                 "document": {"name": name, "chat_id": chat_id},
             }
         return {"confirmed": False, "status": "uncertain"}
+
+
+class TelegramWorkspaceTests(TransactionTestCase):
+    def test_workspace_command_sees_committed_submission_and_runs_once(self):
+        from superharry.telegram import handle_telegram_update
+
+        owner = get_user_model().objects.create_user(username="telegram-workspace")
+        conversation = Conversation.objects.create(owner=owner, preferred_model="test/free")
+        TelegramChatLink.objects.create(
+            account=owner, telegram_user_id=987654, private_chat_id=123456,
+            active_conversation=conversation,
+        )
+        update = {"update_id": 68, "message": {
+            "chat": {"id": 123456, "type": "private"},
+            "from": {"id": 987654}, "text": "Sum 1 through 100 in Python",
+        }}
+        command = 'python3 -c "print(sum(range(1, 101)))"'
+        calls = []
+
+        def submission_visible():
+            try:
+                return ChatSubmission.objects.filter(
+                    owner=owner, active=True, cancel_requested_at__isnull=True,
+                ).exists()
+            finally:
+                connection.close()
+
+        def runner(candidate, command, timeout, cancelled, **kwargs):
+            # Use a separate connection, like the cancellation watcher.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                calls.append((command, pool.submit(submission_visible).result(timeout=5)))
+            return {"status": "complete", "stdout": "5050\n", "stderr": "", "exit_status": 0}
+
+        def stream(messages, **kwargs):
+            if messages[-1]["role"] == "tool":
+                yield json.loads(messages[-1]["content"])["stdout"]
+            else:
+                yield {"tool_call": {
+                    "id": "sum", "name": "execute_workspace_command",
+                    "arguments": json.dumps({"command": command}),
+                }}
+
+        transport = SimulatedTelegramTransport()
+        with tempfile.TemporaryDirectory() as root, self.settings(
+            CONVERSATION_WORKSPACE_ROOT=root, SKILL_SPOOL=root, CHAT_MODEL="test/free",
+            OMNIROUTE_URL="http://synthetic-inference.invalid", OMNIROUTE_API_KEY="synthetic",
+        ), patch("superharry.chat.available_route_catalog", return_value={"test/free": {}}), patch(
+            "superharry.chat_turns.available_route_catalog", return_value={"test/free": {}},
+        ), patch(
+            "superharry.chat.stream_reply", side_effect=stream,
+        ), patch("scripts.workspace_sandbox.run_workspace_command", side_effect=runner):
+            result = handle_telegram_update(update, transport)
+            replay = handle_telegram_update(update, transport)
+
+        self.assertEqual(calls, [(command, True)])
+        self.assertEqual(result["state"], "delivered")
+        self.assertFalse(replay["created"])
+        self.assertEqual(conversation.workspace.revision, 1)
+        self.assertEqual(TelegramInboundUpdate.objects.get().chat_submission.reply.content.strip(), "5050")
 
 
 class TelegramRetrievalTests(TestCase):

@@ -1517,6 +1517,45 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
   });
 
   const form = document.querySelector("#source-upload-form");
+  const sources = panel.querySelector("#files-sources-list");
+  function addDeleteButton(row) {
+    const name = row.querySelector("strong").textContent;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sh-button sh-button-danger";
+    button.textContent = gettext("Delete");
+    button.setAttribute("aria-label", interpolate(gettext("Delete %(name)s"), {name}));
+    button.addEventListener("click", async () => {
+      if (!window.confirm(interpolate(gettext("Are you sure you want to permanently delete %(name)s?"), {name}))) return;
+      const status = panel.querySelector("#source-upload-status");
+      button.disabled = true;
+      try {
+        const response = await fetch(`/inputs/${row.dataset.sourceId}/delete/`, {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": form.elements.csrfmiddlewaretoken.value,
+            "X-Requested-With": "XMLHttpRequest",
+          },
+        });
+        if (response.status !== 204) throw new Error();
+        row.remove();
+        if (!sources.childElementCount) {
+          const empty = document.createElement("li");
+          empty.className = "sh-empty";
+          empty.textContent = gettext("No sources yet.");
+          sources.append(empty);
+        }
+        status.textContent = gettext("File deleted.");
+        form.querySelector("#source-upload").focus();
+      } catch {
+        button.disabled = false;
+        status.textContent = gettext("The file could not be deleted.");
+      }
+    });
+    row.querySelector(".conversation-file-actions").append(button);
+  }
+  sources.querySelectorAll("[data-source-id]").forEach(addDeleteButton);
+
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const status = document.querySelector("#source-upload-status");
@@ -1542,28 +1581,6 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
       if (payload.redirect_url) {
         continueWithFirstConversation(payload.redirect_url, payload.title);
         form.action = new URL("sources/upload/", new URL(payload.redirect_url, window.location.href)).pathname;
-        payload.sources.forEach((source) => {
-          const list = document.querySelector("#files-sources-list");
-          list?.querySelector(".sh-empty")?.remove();
-          if (list?.querySelector(`[data-source-id="${source.id}"]`)) return;
-          const row = document.createElement("li");
-          row.dataset.sourceId = String(source.id);
-          const name = document.createElement("strong");
-          name.textContent = source.name;
-          const actions = document.createElement("div");
-          actions.className = "conversation-file-actions";
-          const download = document.createElement("a");
-          download.className = "sh-button sh-button-secondary";
-          download.href = `/inputs/${source.id}/download/`;
-          download.textContent = gettext("Download");
-          actions.append(download);
-          row.append(name, actions);
-          list?.append(row);
-        });
-        status.textContent = gettext("Files added.");
-        input.value = "";
-        setPanel(true);
-        return;
       }
       const list = document.querySelector("#files-sources-list");
       list.querySelector(".sh-empty")?.remove();
@@ -1581,6 +1598,7 @@ document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
         download.textContent = gettext("Download");
         actions.append(download);
         row.append(name, actions);
+        addDeleteButton(row);
         list.append(row);
       });
       status.textContent = gettext("Files added.");

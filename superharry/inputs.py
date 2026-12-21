@@ -87,4 +87,6 @@ def delete(request, pk):
     with transaction.atomic():
         audit_entries(request.user, "delete", [item])
         delete_inputs([item])
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return HttpResponse(status=204)
     return redirect("inputs")

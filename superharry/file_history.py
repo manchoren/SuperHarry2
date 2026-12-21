@@ -219,9 +219,9 @@ def period_start(period, now):
 
 def delete_inputs(inputs):
     conversation_keys = {
-        (item.owner, item.message.conversation)
+        (item.owner, item.message.conversation if item.message_id else item.conversation)
         for item in inputs
-        if item.message_id and item.message_id is not None
+        if item.message_id or item.conversation_id
     }
     for item in inputs:
         if item.message_id:

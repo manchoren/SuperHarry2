@@ -1687,104 +1687,76 @@ def handle_telegram_update(update, transport=None):
                 "review_hold": held.review_hold,
             }
 
-        if attachment or not _is_retrieval_intent(text):
-            inbound.update_type = "chat"
-            inbound.save(update_fields=("update_type",))
-            result = _submit_regular_chat(account, link, text, update_id, transport, attachment)
-            if result.get("submission_id"):
-                submission = ChatSubmission.objects.select_related("reply").filter(
-                    owner=account,
-                    key=result["submission_id"],
-                ).first()
-                if submission is not None:
-                    inbound.chat_submission = submission
-                    inbound.save(update_fields=("chat_submission",))
-            return result
+        if not attachment and _is_retrieval_intent(text):
+            return _start_retrieval(inbound, account, text, update_id, transport)
 
-        retrieval = TelegramFileRetrievalRequest.objects.create(
-            account=account,
-            inbound_update_id=update_id,
-            original_intent=text,
-            state="pending",
+        inbound.update_type = "chat"
+        inbound.save(update_fields=("update_type",))
+
+    # Commit the update claim before streaming. The workspace cancellation watcher
+    # reads the new chat submission through a separate database connection.
+    result = _submit_regular_chat(account, link, text, update_id, transport, attachment)
+    if result.get("submission_id"):
+        submission = ChatSubmission.objects.select_related("reply").filter(
+            owner=account,
+            key=result["submission_id"],
+        ).first()
+        if submission is not None:
+            inbound.chat_submission = submission
+            inbound.save(update_fields=("chat_submission",))
+    return result
+
+
+def _start_retrieval(inbound, account, text, update_id, transport):
+    retrieval = TelegramFileRetrievalRequest.objects.create(
+        account=account,
+        inbound_update_id=update_id,
+        original_intent=text,
+        state="pending",
+    )
+    inbound.request = retrieval
+    inbound.save(update_fields=["request"])
+
+    matches = search_retrieval_matches(account, text)
+    retrieval.matches = matches
+
+    if not matches:
+        retrieval.state = "no_match"
+        retrieval.save(update_fields=["matches", "state", "updated_at"])
+        _acknowledge(retrieval, transport, "No accessible matching conversion file was found.")
+        return {"created": True, "state": "no_match", "request_id": retrieval.pk, "matches": [], "dispatched": False}
+
+    if len(matches) > 1:
+        retrieval.matching_evidence = [match.get("evidence") or {} for match in matches]
+        retrieval.review_hold = {
+            "original_intent": retrieval.original_intent,
+            "proposed_file": None,
+            "matching_evidence": retrieval.matching_evidence,
+            "resolution": "pending",
+        }
+        retrieval.state = "review_hold"
+        retrieval.save(update_fields=["matches", "matching_evidence", "review_hold", "state", "updated_at"])
+        buttons = {
+            "inline_keyboard": [
+                [{
+                    "text": f"{match['name']} — {match['conversation']} — {match['time'] or 'unknown time'}",
+                    "callback_data": f"retrieval:{retrieval.pk}:select:{match['kind']}:{match['id']}",
+                }]
+                for match in matches[:20]
+            ]
+            + [[{"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"}]]
+        }
+        lines = ["Multiple matching files:"]
+        lines.extend(
+            f"{index + 1}. {match['name']} — {match['time'] or 'unknown time'} — {match['conversation'] or 'unknown conversation'}"
+            for index, match in enumerate(matches)
         )
-        inbound.request = retrieval
-        inbound.save(update_fields=["request"])
+        _acknowledge(retrieval, transport, "\n".join(lines), buttons)
+        return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
 
-        matches = search_retrieval_matches(account, text)
+    match = matches[0]
+    if match["kind"] == "artifact":
         retrieval.matches = matches
-
-        if not matches:
-            retrieval.state = "no_match"
-            retrieval.save(update_fields=["matches", "state", "updated_at"])
-            _acknowledge(retrieval, transport, "No accessible matching conversion file was found.")
-            return {"created": True, "state": "no_match", "request_id": retrieval.pk, "matches": [], "dispatched": False}
-
-        if len(matches) > 1:
-            retrieval.matching_evidence = [match.get("evidence") or {} for match in matches]
-            retrieval.review_hold = {
-                "original_intent": retrieval.original_intent,
-                "proposed_file": None,
-                "matching_evidence": retrieval.matching_evidence,
-                "resolution": "pending",
-            }
-            retrieval.state = "review_hold"
-            retrieval.save(update_fields=["matches", "matching_evidence", "review_hold", "state", "updated_at"])
-            buttons = {
-                "inline_keyboard": [
-                    [{
-                        "text": f"{match['name']} — {match['conversation']} — {match['time'] or 'unknown time'}",
-                        "callback_data": f"retrieval:{retrieval.pk}:select:{match['kind']}:{match['id']}",
-                    }]
-                    for match in matches[:20]
-                ]
-                + [[{"text": "Cancel", "callback_data": f"retrieval:{retrieval.pk}:cancel"}]]
-            }
-            lines = ["Multiple matching files:"]
-            lines.extend(
-                f"{index + 1}. {match['name']} — {match['time'] or 'unknown time'} — {match['conversation'] or 'unknown conversation'}"
-                for index, match in enumerate(matches)
-            )
-            _acknowledge(retrieval, transport, "\n".join(lines), buttons)
-            return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
-
-        match = matches[0]
-        if match["kind"] == "artifact":
-            retrieval.matches = matches
-            retrieval.matching_evidence = match.get("evidence") or {}
-            retrieval.proposed_file = match
-            retrieval.review_hold = {
-                "original_intent": retrieval.original_intent,
-                "proposed_file": match,
-                "matching_evidence": match.get("evidence") or {},
-                "resolution": "pending",
-            }
-            retrieval.state = "review_hold"
-            retrieval.save(update_fields=["matches", "matching_evidence", "proposed_file", "review_hold", "state", "updated_at"])
-            buttons = {
-                "inline_keyboard": [[
-                    {
-                        "text": f"Send DOCX: {match['name']}",
-                        "callback_data": f"retrieval:{retrieval.pk}:select:artifact:{match['id']}",
-                    },
-                    {
-                        "text": "Cancel",
-                        "callback_data": f"retrieval:{retrieval.pk}:cancel",
-                    },
-                ]]
-            }
-            _acknowledge(
-                retrieval,
-                transport,
-                f"Only the DOCX is available: {match['name']} from {match['conversation'] or 'an unknown conversation'} at {match['time'] or 'unknown time'}. Choose it explicitly.",
-                buttons,
-            )
-            return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
-
-        # A unique match is still not dispatch-authorized until the owner proceeds.
-        retrieval.selected_kind = match["kind"]
-        retrieval.selected_id = match["id"]
-        retrieval.conversation_id = match.get("conversation_id")
-        retrieval.proposed_name = match["name"]
         retrieval.matching_evidence = match.get("evidence") or {}
         retrieval.proposed_file = match
         retrieval.review_hold = {
@@ -1794,31 +1766,66 @@ def handle_telegram_update(update, transport=None):
             "resolution": "pending",
         }
         retrieval.state = "review_hold"
-        retrieval.save(update_fields=[
-            "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
-            "matching_evidence", "proposed_file", "review_hold", "state", "updated_at",
-        ])
-        buttons = _review_proceed_hold_cancel_keyboard(retrieval.pk)
-        evidence = match.get("evidence") or {}
+        retrieval.save(update_fields=["matches", "matching_evidence", "proposed_file", "review_hold", "state", "updated_at"])
+        buttons = {
+            "inline_keyboard": [[
+                {
+                    "text": f"Send DOCX: {match['name']}",
+                    "callback_data": f"retrieval:{retrieval.pk}:select:artifact:{match['id']}",
+                },
+                {
+                    "text": "Cancel",
+                    "callback_data": f"retrieval:{retrieval.pk}:cancel",
+                },
+            ]]
+        }
         _acknowledge(
             retrieval,
             transport,
-            (
-                f"Review before delivery: {match['name']} — "
-                f"{match['conversation'] or 'unknown conversation'} — "
-                f"{match['time'] or 'unknown time'} "
-                f"(source: {evidence.get('source') or 'conversion metadata'})."
-            ),
+            f"Only the DOCX is available: {match['name']} from {match['conversation'] or 'an unknown conversation'} at {match['time'] or 'unknown time'}. Choose it explicitly.",
             buttons,
         )
-        return {
-            "created": True,
-            "state": "review_hold",
-            "request_id": retrieval.pk,
-            "matches": matches,
-            "dispatched": False,
-            "review_hold": retrieval.review_hold,
-        }
+        return {"created": True, "state": "review_hold", "request_id": retrieval.pk, "matches": matches, "dispatched": False, "review_hold": retrieval.review_hold}
+
+    # A unique match is still not dispatch-authorized until the owner proceeds.
+    retrieval.selected_kind = match["kind"]
+    retrieval.selected_id = match["id"]
+    retrieval.conversation_id = match.get("conversation_id")
+    retrieval.proposed_name = match["name"]
+    retrieval.matching_evidence = match.get("evidence") or {}
+    retrieval.proposed_file = match
+    retrieval.review_hold = {
+        "original_intent": retrieval.original_intent,
+        "proposed_file": match,
+        "matching_evidence": match.get("evidence") or {},
+        "resolution": "pending",
+    }
+    retrieval.state = "review_hold"
+    retrieval.save(update_fields=[
+        "matches", "selected_kind", "selected_id", "conversation_id", "proposed_name",
+        "matching_evidence", "proposed_file", "review_hold", "state", "updated_at",
+    ])
+    buttons = _review_proceed_hold_cancel_keyboard(retrieval.pk)
+    evidence = match.get("evidence") or {}
+    _acknowledge(
+        retrieval,
+        transport,
+        (
+            f"Review before delivery: {match['name']} — "
+            f"{match['conversation'] or 'unknown conversation'} — "
+            f"{match['time'] or 'unknown time'} "
+            f"(source: {evidence.get('source') or 'conversion metadata'})."
+        ),
+        buttons,
+    )
+    return {
+        "created": True,
+        "state": "review_hold",
+        "request_id": retrieval.pk,
+        "matches": matches,
+        "dispatched": False,
+        "review_hold": retrieval.review_hold,
+    }
 
 
 @login_required

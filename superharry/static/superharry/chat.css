@@ -358,7 +358,7 @@ pre { overflow-x: auto; }
 .conversation-files-panel[hidden] { display: none; }
 .conversation-files-panel header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .conversation-files-panel h2 { margin: 0; }
-.conversation-files-panel h3 { margin: 1.25rem 0 .55rem; font-size: 1rem; }
+.conversation-files-panel section h3 { margin: 1.25rem 0 .55rem; font-size: 1rem; }
 .source-upload-form { display: grid; gap: .55rem; margin-top: 1rem; padding: .75rem; border: 1px solid var(--line); border-radius: .75rem; }
 .source-upload-form input { width: 100%; }
 .source-upload-form button { justify-self: start; }

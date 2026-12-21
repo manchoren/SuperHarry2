@@ -197,6 +197,27 @@ with sync_playwright() as playwright:
     assert page.locator("#messages article[data-state='sending']").count() == 0
     assert page.locator("#messages article.sh-message-assistant").count() == 0
 
+    delete = page.get_by_role("button", name="Delete new-chat.txt", exact=True)
+    prompts = []
+
+    def cancel_delete(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", cancel_delete)
+    delete.click()
+    assert "new-chat.txt" in prompts[0]
+    page.reload()
+    if not panel.is_visible():
+        page.locator("#files-panel-toggle").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    delete.press("Enter")
+    page.locator("#files-sources-list .sh-empty").wait_for()
+    page.reload()
+    assert page.locator("#files-sources-list [data-source-id]").count() == 0
+    if not panel.is_visible():
+        page.locator("#files-panel-toggle").click()
+
     before_reject = page.locator(".conversation-nav .conversation-row").count()
     page.route("**/chat/2/sources/upload/", lambda route: route.fulfill(
         status=400,

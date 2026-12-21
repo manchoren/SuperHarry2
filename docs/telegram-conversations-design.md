@@ -4,6 +4,10 @@ Published as [issue #291](https://github.com/manchoren/SuperHarry2/issues/291).
 
 This approved design extends the [Telegram file retrieval integration](telegram-file-retrieval-spec.md) into a channel for regular SuperHarry2 conversations. The retrieval specification documents the existing feature.
 
+## Conversation titles
+
+New and reset conversations keep their initial label until the first regular user message triggers the [shared title generation rules](architecture.md). Use the linked account's interface language and the model route used for that message. Commands and duplicate updates do not trigger title requests. Show the saved title in conversation lists and keep it out of the Telegram reply.
+
 ## Problem
 
 Users can retrieve files from conversion history in Telegram. They need to use the same agent and conversation capabilities they already have in the web app, with control over their Telegram conversation history and model selection.

@@ -1475,6 +1475,7 @@ def _schedule_detail_return(request, schedule):
 
 def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
     from .chat_turns import ChatTurnOutcome, execute_coordinated_message
+    from .conversation_titles import generate_first_title
 
     execution = execute_coordinated_message(
         submission, route_id, max_response_characters, skill,
@@ -1495,6 +1496,9 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
                         "diagnostic_id": str(audit.diagnostic_id) if audit else "",
                     }) + "\n"
                 else:
+                    transaction.on_commit(
+                        lambda: generate_first_title(submission.reply, route_id), robust=True,
+                    )
                     yield json.dumps({"done": True}) + "\n"
             else:
                 yield json.dumps(event) + "\n"
@@ -1686,7 +1690,7 @@ def send(request, conversation_id=None):
         if conversation is None:
             UserProfile.objects.update_or_create(user=request.user, defaults={"preferred_model": model_selection})
         target = conversation or conversations.create(
-            owner=request.user, title=text[:100], memory_enabled=memory_enabled,
+            owner=request.user, title=" ".join(text.split())[:100], memory_enabled=memory_enabled,
             preferred_model=model_selection,
             reasoning_effort=reasoning_effort,
         )

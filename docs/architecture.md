@@ -71,6 +71,10 @@ The composer shows approximate context use as a small pie chart. The compaction 
 
 When Django first saves a new conversation, place it at the top of the conversation list and mark it as current in the tab that created it, without reloading the page. Use the title Django saved. The first accepted message triggers the update as soon as it is saved, while the assistant response can still be pending. A later response failure leaves the conversation visible. The first successful direct upload from the approved Files panel follows the same rule. Opening New Chat leaves the list unchanged until a conversation is saved. Other tabs show the new conversation on navigation or reload.
 
+After the first user message receives a successful response or enters a waiting state, request a short title once through the same model route. This applies to web and Telegram conversations, including conversations created before their first message. Auto uses the same configured route and the gateway may select a different underlying model. Send only a title instruction and the first user message, without tools, file contents, saved memories, or assistant output. Request Spanish for the account's Spanish interface and English for English.
+
+Keep the initial title until a usable result arrives. Collapse whitespace, remove surrounding double quotes, and store at most 100 characters. The sidebar picks up the saved title on its next refresh. The title request has an eight-second timeout and creates no transcript message or extra chat submission. Empty results, errors, cancellations, and failed first turns leave the initial title intact. Retries, replays, and later messages do not trigger generation. Existing history is not backfilled.
+
 The conversation list formats relative read times in the interface language, including the numeric value and the appropriate singular or plural form.
 
 Permanent conversation deletion requires server-side ownership and confirmation. Deleting the current conversation returns the owner to a valid chat page. Deleting another conversation keeps the current one open.

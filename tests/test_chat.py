@@ -37,6 +37,52 @@ class ContextUsageTests(SimpleTestCase):
 
 
 class ChatTests(TestCase):
+    def test_precreated_telegram_conversation_gets_english_title(self):
+        from superharry.models import Conversation
+
+        conversation = Conversation.objects.create(
+            owner=self.user, title="Telegram conversation", telegram_managed=True,
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Trip ideas"})
+            b"".join(response.streaming_content)
+        conversation.refresh_from_db()
+        self.assertIn("English", self.requests[-1][2]["messages"][0]["content"])
+        self.assertEqual(conversation.title, "Hello there")
+
+    def test_title_timeout_preserves_saved_answer_and_fallback(self):
+        from superharry.models import Conversation
+
+        with patch("superharry.conversation_titles.stream_reply", side_effect=TimeoutError):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post("/chat/send/", {"message": "Trip ideas"})
+                b"".join(response.streaming_content)
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertEqual(conversation.title, "Trip ideas")
+        self.assertEqual(conversation.messages.order_by("pk").last().content, "Hello there")
+
+    def test_first_title_uses_chat_route_and_profile_language_once(self):
+        from superharry.models import Conversation, UserProfile
+
+        UserProfile.objects.update_or_create(user=self.user, defaults={"interface_language": "es-419"})
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post("/chat/send/", {"message": "Plan\nmy trip", "model": "test/alternate"})
+            self.assertEqual(response["X-Conversation-Title"], "Plan my trip")
+            b"".join(response.streaming_content)
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertEqual(conversation.title, "Hello there")
+        self.assertEqual(len(self.requests), 2)
+        payload = self.requests[1][2]
+        self.assertEqual(payload["model"], "test/alternate")
+        self.assertIn("Spanish", payload["messages"][0]["content"])
+        self.assertEqual(payload["messages"][1:], [{"role": "user", "content": "Plan\nmy trip"}])
+        self.assertNotIn("tools", payload)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "More"})
+            b"".join(response.streaming_content)
+        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(conversation.messages.count(), 4)
+
     def test_new_chat_keeps_send_when_another_conversation_can_be_cancelled(self):
         from superharry.models import ChatSubmission, Conversation, Message
 

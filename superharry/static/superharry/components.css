@@ -158,7 +158,7 @@
 .sh-status-info { background: var(--sh-selected); color: var(--sh-accent); }
 .sh-status-success { background: var(--sh-success-bg); color: var(--sh-success); }
 .sh-status-warning { background: var(--sh-warning-bg); color: var(--sh-warning); }
-.sh .sh-notice { padding: .65rem .8rem; border-inline-start: 3px solid currentColor; border-radius: .2rem; }
+.sh .sh-notice { margin: 0.5rem 0; padding: .65rem .8rem; border-inline-start: 3px solid currentColor; border-radius: .2rem; }
 .sh-notice-error { background: var(--sh-danger-bg); color: var(--sh-danger); }
 .sh-card { padding: 1rem; border: 1px solid var(--sh-line); border-radius: var(--sh-radius); background: var(--sh-surface); }
 

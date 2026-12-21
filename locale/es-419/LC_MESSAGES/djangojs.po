@@ -364,3 +364,21 @@ msgid ""
 msgstr ""
 "¿Deshabilitar %(count)d modelos seleccionados? Se quitarán sus favoritos "
 "guardados."
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Delete %(name)s"
+msgstr "Eliminar %(name)s"
+
+msgid "Are you sure you want to permanently delete %(name)s?"
+msgstr "¿Seguro que quieres eliminar %(name)s de forma permanente?"
+
+msgid "No sources yet."
+msgstr "Aún no hay fuentes."
+
+msgid "File deleted."
+msgstr "Archivo eliminado."
+
+msgid "The file could not be deleted."
+msgstr "No se pudo eliminar el archivo."
