@@ -2013,7 +2013,7 @@ class ChatTests(TestCase):
             self.assertFalse(SkillRun.objects.filter(skill=skill).exists())
 
     def test_multiple_attachments_are_private_and_removed_with_conversation(self):
-        from superharry.models import ChatInput, Conversation
+        from superharry.models import Conversation
         files = [SimpleUploadedFile('table.csv', b'a,b\n1,2\n'), SimpleUploadedFile('report.pdf', b'%PDF synthetic')]
         response = self.client.post('/chat/send/', {'message': 'Save these', 'attachment': files})
         list(response.streaming_content)
@@ -3039,6 +3039,73 @@ class ChatTests(TestCase):
             "read-xlsx",
             "create-xlsx",
         }.isdisjoint(names))
+
+    def test_provider_capture_exposes_exact_document_families_without_aliases(self):
+        from superharry.models import ChatInput, Conversation
+
+        discover_event = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0,
+            "id": "exact-families",
+            "function": {"name": "discover_skills", "arguments": "{}"},
+        }]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(discover_event).encode() + b"\n\ndata: [DONE]\n\n"))
+
+        start = len(self.requests)
+        response = self.client.post("/chat/send/", {"message": "List document skills"})
+        list(response.streaming_content)
+
+        catalog_payload = next(
+            message["content"]
+            for _, _, payload in self.requests[start:]
+            for message in payload["messages"]
+            if message.get("role") == "tool"
+        )
+        catalog = json.loads(catalog_payload)
+        document_names = {
+            item["name"] for item in catalog
+            if item["name"] in {"pdf", "docx", "xlsx"}
+        }
+        aliases = {
+            "read-pdf", "create-pdf",
+            "read-docx", "create-docx",
+            "read-xlsx", "create-xlsx",
+        }
+        self.assertEqual(document_names, {"pdf", "docx", "xlsx"})
+        self.assertTrue(aliases.isdisjoint({item["name"] for item in catalog}))
+
+        conversation = Conversation.objects.create(owner=self.user, title="Exact captured families")
+        create_payloads = (
+            ("pdf", {"operation": "create", "filename": "captured.pdf", "text": "Synthetic"}),
+            ("docx", {"operation": "create", "filename": "captured.docx", "title": "Synthetic", "text": "Synthetic"}),
+            ("xlsx", {"operation": "create", "filename": "captured.xlsx", "sheets": [{"name": "Data", "rows": [["Synthetic"]]}]}),
+        )
+        captured_invocation_names = set()
+        for family, payload in create_payloads:
+            captured_invocation_names.add(family)
+            event = {"choices": [{"delta": {"tool_calls": [{
+                "index": 0,
+                "id": f"capture-{family}",
+                "function": {
+                    "name": "invoke_skill",
+                    "arguments": json.dumps({"name": family, "input": json.dumps(payload)}),
+                },
+            }]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+            with TemporaryDirectory() as directory, self.settings(
+                SKILL_SPOOL=directory,
+                SKILL_INTERACTIVE_WAIT_SECONDS=0,
+            ):
+                response = self.client.post(
+                    f"/chat/{conversation.pk}/send/",
+                    {"message": f"Create a {family} file"},
+                )
+                list(response.streaming_content)
+
+        captured = json.dumps(self.requests, ensure_ascii=False)
+        self.assertEqual(captured_invocation_names, {"pdf", "docx", "xlsx"})
+        self.assertTrue(captured_invocation_names.isdisjoint(aliases))
+        for alias in aliases:
+            self.assertFalse(alias in captured)
 
     def test_scheduled_gateway_quota_failure_is_visible_in_the_conversation(self):
         from superharry.models import Conversation, Schedule

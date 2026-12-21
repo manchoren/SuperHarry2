@@ -11,6 +11,16 @@
 
 ### Final post-rebase validation
 
+Provider declaration/family capture:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-provider-exact'
+python -m django test tests.test_chat.ChatTests.test_provider_capture_exposes_exact_document_families_without_aliases
+```
+
+Result: passed, 1 test. Captured provider discovery exposes exactly `pdf`, `docx`, and `xlsx` as document families and excludes `read-pdf`, `create-pdf`, `read-docx`, `create-docx`, `read-xlsx`, and `create-xlsx`. Captured create invocations use only the three canonical family names.
+
 Local two-operation Django/Docker seam:
 
 ```powershell
