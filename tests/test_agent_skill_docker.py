@@ -390,13 +390,21 @@ class AgentSkillDockerTests(TransactionTestCase):
 
     def test_agent_passes_only_selected_conversation_file_to_real_sandbox(self):
         from scripts.run_skill_jobs import process_queue, validate_runtime
-        from superharry.models import ChatInput, Conversation, Message, SkillArtifact, SkillRun
+        from superharry.models import ChatInput, ChatLimits, Conversation, Message, SkillArtifact, SkillRun
+
+        ChatLimits.objects.get_or_create(pk=1)
 
         selected_id = []
         selected_kind = ['input']
         calls = []
 
         class Gateway(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'data': [{'id': 'test/model'}]}).encode())
+
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append(payload)
@@ -432,6 +440,8 @@ class AgentSkillDockerTests(TransactionTestCase):
             self.client.post('/skills/file-probe/prepare/', {'entrypoint': 'main.py'})
             process_queue(Path(directory), runtime_check=validate_runtime, image=os.environ.get('SKILL_TEST_IMAGE', 'superharry-skill-worker:local'))
             response = self.client.post(f'/chat/{conversation.pk}/send/', {'message': 'Read chosen.txt'})
+            if not hasattr(response, 'streaming_content'):
+                raise AssertionError(response.content.decode('utf-8'))
             list(response.streaming_content)
             run = SkillRun.objects.get(owner=owner, skill_name='file-probe')
             process_queue(Path(directory), runtime_check=validate_runtime, image=os.environ.get('SKILL_TEST_IMAGE', 'superharry-skill-worker:local'))

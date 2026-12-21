@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
@@ -260,6 +261,65 @@ class SkillLifecycleStatusTests(TestCase):
         self.assertEqual(payload["input"], '{"operation":"read"}')
         self.assertEqual(payload["input_files"][0]["id"], selected.pk)
         self.assertEqual(payload["input_files"][0]["name"], "earlier.docx")
+
+    def test_retry_execution_preserves_saved_calls_for_all_document_aliases(self):
+        owner = get_user_model().objects.create_user(username="document-alias-history-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Document alias history")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier document calls")
+        reply = Message.objects.create(
+            conversation=conversation,
+            prompt=prompt,
+            role="assistant",
+            content="Running",
+            complete=False,
+        )
+        cases = (
+            ("read-pdf", "pdf", "read", "earlier.pdf", "application/pdf"),
+            ("create-pdf", "pdf", "create", None, "application/pdf"),
+            ("read-docx", "docx", "read", "earlier.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            ("create-docx", "docx", "create", None, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            ("read-xlsx", "xlsx", "read", "earlier.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            ("create-xlsx", "xlsx", "create", None, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        )
+        for alias, canonical, operation, filename, media_type in cases:
+            with self.subTest(alias=alias):
+                selected_ids = []
+                if filename is not None:
+                    selected = ChatInput.objects.create(
+                        owner=owner,
+                        message=prompt,
+                        name=filename,
+                        media_type=media_type,
+                        payload=b"PK synthetic",
+                    )
+                    selected_ids = [selected.pk]
+                original = SkillRun.objects.create(
+                    owner=owner,
+                    reply=reply,
+                    skill_name=alias,
+                    repository_skill=True,
+                    operation=operation,
+                    execution_payload={
+                        "operation": "run",
+                        "entrypoint": "main.py",
+                        "input": json.dumps({"operation": operation}),
+                        "dependencies": [],
+                        "wheels": {},
+                        "output_protocol": "structured",
+                    },
+                    selected_input_ids=selected_ids,
+                    lifecycle_uncertain=True,
+                )
+                with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+                    replacement = retry_execution(original, owner)
+                self.assertEqual(replacement.skill_name, alias)
+                self.assertEqual(replacement.operation, operation)
+                payload = SkillOutbox.objects.get(job_id=replacement.job_id).payload
+                self.assertEqual(json.loads(payload["input"])["operation"], operation)
+                if filename is not None:
+                    self.assertEqual(payload["input_files"][0]["name"], filename)
+                else:
+                    self.assertEqual(payload.get("input_files", []), [])
 
     def test_worker_availability_uses_a_fresh_heartbeat_independently_of_spool_configuration(self):
         from superharry.skill_jobs import worker_available

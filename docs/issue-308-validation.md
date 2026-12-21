@@ -19,6 +19,26 @@ python -m django test tests.test_chat_turns.CoordinatedTurnTests.test_document_c
 
 Result: passed, 1 test.
 
+Provider-capture check:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-provider-capture'
+python -m django test tests.test_chat.ChatTests.test_provider_capture_for_document_families_separates_direct_and_guided_context
+```
+
+Result: passed, 1 test covering PDF, DOCX, and XLSX direct and guided captured provider calls.
+
+Saved-call/history check:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-history'
+python -m django test tests.test_skill_lifecycle.SkillLifecycleStatusTests.test_retry_execution_preserves_saved_calls_for_all_document_aliases
+```
+
+Result: passed, 1 test covering read/create aliases for PDF, DOCX, and XLSX.
+
 Additional lifecycle check:
 
 ```powershell
@@ -28,6 +48,50 @@ python -m django test tests.test_skill_lifecycle.SkillLifecycleStatusTests tests
 ```
 
 Result: passed, 16 tests.
+
+### Individual lifecycle evidence
+
+Cancellation:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-cancellation'
+python -m django test tests.test_account_lifecycle.AccountLifecycleTests.test_skill_cancellation_waits_for_worker_confirmation_and_keeps_external_uncertainty
+```
+
+Result: passed, 1 test.
+
+Recovery:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-recovery'
+python -m django test tests.test_skills.SkillCatalogTests.test_recovery_preserves_a_result_published_before_worker_interruption
+```
+
+Result: passed, 1 test.
+
+Artifact ownership:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-artifacts'
+python -m django test tests.test_skill_artifacts.SkillArtifactTests.test_imports_results_once_and_enforces_owner
+```
+
+Result: passed, 1 test.
+
+Sandbox isolation and cross-owner delivery:
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='issue-308-isolation'
+$env:SKILL_NETWORK_DOCKER_SMOKE='1'
+$env:SKILL_TEST_IMAGE='superharry-docs-test:local'
+python -m django test tests.test_agent_skill_docker.AgentSkillDockerTests.test_agent_passes_only_selected_conversation_file_to_real_sandbox
+```
+
+Result: passed, 1 Docker test. It verifies only the selected Conversation file reaches the isolated worker, the other input is absent, generated artifact ownership is owner-scoped, and cross-owner download is denied.
 
 ```powershell
 $env:DJANGO_SETTINGS_MODULE='superharry.settings'

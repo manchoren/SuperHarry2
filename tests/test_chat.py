@@ -3613,6 +3613,108 @@ class ChatTests(TestCase):
         self.assertEqual(run.operation, "read")
         self.assertTrue(SkillOutbox.objects.filter(job_id=run.job_id).exists())
 
+    def test_provider_capture_for_document_families_separates_direct_and_guided_context(self):
+        from superharry.models import ChatInput, Conversation, SkillRun
+
+        for family, media_type, filename in (
+            ("pdf", "application/pdf", "source.pdf"),
+            ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "source.docx"),
+            ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "source.xlsx"),
+        ):
+            with self.subTest(family=family, mode="direct"):
+                conversation = Conversation.objects.create(owner=self.user, title=f"Direct {family}")
+                source = ChatInput.objects.create(
+                    owner=self.user,
+                    conversation=conversation,
+                    name=filename,
+                    media_type=media_type,
+                    payload=b"synthetic",
+                )
+                invocation = {
+                    "name": family,
+                    "input": json.dumps({"operation": "read"}),
+                    "input_ids": [source.pk],
+                }
+                event = {"choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": f"direct-{family}",
+                    "function": {"name": "invoke_skill", "arguments": json.dumps(invocation)},
+                }]}}]}
+                self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+                start = len(self.requests)
+                with TemporaryDirectory() as directory, self.settings(
+                    SKILL_SPOOL=directory,
+                    SKILL_INTERACTIVE_WAIT_SECONDS=0,
+                ):
+                    response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": f"Read {filename}"})
+                    list(response.streaming_content)
+                direct_payloads = [payload for _, _, payload in self.requests[start:]]
+                direct_names = [
+                    call["function"]["name"]
+                    for payload in direct_payloads
+                    for message in payload["messages"]
+                    for call in message.get("tool_calls", ())
+                ]
+                direct_capture = json.dumps(direct_payloads, ensure_ascii=False)
+                self.assertNotIn("load_skill_guidance", direct_names)
+                self.assertNotIn("UPSTREAM-SKILL.md", direct_capture)
+                self.assertNotIn("LICENSE.txt", direct_capture)
+                self.assertTrue(SkillRun.objects.filter(owner=self.user, skill_name=family, operation="read").exists())
+
+            with self.subTest(family=family, mode="guided"):
+                conversation = Conversation.objects.create(owner=self.user, title=f"Guided {family}")
+                source = ChatInput.objects.create(
+                    owner=self.user,
+                    conversation=conversation,
+                    name=filename,
+                    media_type=media_type,
+                    payload=b"synthetic",
+                )
+                lookup = {"name": family, "operation": "read"}
+                invocation = {
+                    "name": family,
+                    "input": json.dumps({"operation": "read"}),
+                    "input_ids": [source.pk],
+                }
+                lookup_event = {"choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": f"lookup-{family}",
+                    "function": {"name": "load_skill_guidance", "arguments": json.dumps(lookup)},
+                }]}}]}
+                invoke_event = {"choices": [{"delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": f"guided-{family}",
+                    "function": {"name": "invoke_skill", "arguments": json.dumps(invocation)},
+                }]}}]}
+                self.gateway_responses.extend((
+                    (200, b"data: " + json.dumps(lookup_event).encode() + b"\n\ndata: [DONE]\n\n"),
+                    (200, b"data: " + json.dumps(invoke_event).encode() + b"\n\ndata: [DONE]\n\n"),
+                ))
+                start = len(self.requests)
+                with TemporaryDirectory() as directory, self.settings(
+                    SKILL_SPOOL=directory,
+                    SKILL_INTERACTIVE_WAIT_SECONDS=0,
+                ):
+                    response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": f"Guided read {filename}"})
+                    list(response.streaming_content)
+                guided_payloads = [payload for _, _, payload in self.requests[start:]]
+                tool_contents = [
+                    message["content"]
+                    for payload in guided_payloads
+                    for message in payload["messages"]
+                    if message.get("role") == "tool"
+                ]
+                guidance = next(
+                    content for content in tool_contents
+                    if '"status": "guidance"' in content
+                )
+                parsed = json.loads(guidance)
+                self.assertEqual(parsed["skill"], family)
+                self.assertEqual(parsed["operation"], "read")
+                self.assertNotIn("UPSTREAM-SKILL.md", guidance)
+                self.assertNotIn("LICENSE.txt", guidance)
+                self.assertNotIn("20,000", guidance)
+
     def test_guided_pdf_lookup_excludes_create_details_then_executes(self):
         from superharry.models import ChatInput, Conversation, SkillOutbox, SkillRun
 

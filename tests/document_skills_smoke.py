@@ -88,6 +88,15 @@ def main():
             assert rejection.payload["error_code"] == "alias_conflict"
         else:
             raise AssertionError(f"{read_alias} accepted a conflicting create operation")
+        try:
+            normalize_document_skill_invocation(
+                create_alias,
+                json.dumps({"operation": "read", "text": "Wrong create alias operation"}),
+            )
+        except SkillInvocationRejection as rejection:
+            assert rejection.payload["error_code"] == "alias_conflict"
+        else:
+            raise AssertionError(f"{create_alias} accepted a conflicting read operation")
 
     local_source = r'''
 import json
