@@ -434,6 +434,17 @@ def load_skill_operation_guidance(name, operation, owner=None):
     raise ValueError("Guidance is unavailable for this skill.")
 
 
+def clock_reading():
+    from zoneinfo import ZoneInfo
+
+    from django.conf import settings
+    from django.utils import timezone
+
+    zone = ZoneInfo(settings.TIME_ZONE)
+    now = timezone.now().astimezone(zone).isoformat(timespec="seconds")
+    return f"{now} ({zone.key})"
+
+
 def text_skill(prompt):
     parts = prompt.split(maxsplit=1)
     if not parts or not parts[0].startswith("/"):
@@ -452,6 +463,9 @@ def text_skill(prompt):
         raise ValueError("The text skill is unavailable.") from None
     if definition["allowed_tools"] != []:
         return None
+    if name == "clock":
+        question = parts[1] if len(parts) > 1 else "What time is it?"
+        return f"{definition['instructions']}\n{clock_reading()}", question
     if len(parts) < 2:
         raise ValueError(f"Enter text after /{name}.")
     return definition["instructions"], parts[1]

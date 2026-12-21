@@ -69,7 +69,7 @@ from .chat_audit import ERROR_MAPPINGS, attach_diagnostic_to_attempt, update_pro
 from .skill_lifecycle import preparation_status
 from .skill_discovery import discover, suggest
 from .soul import guidance
-from .text_skills import text_skill
+from .text_skills import clock_reading, text_skill
 
 
 def tool_discovery_definition(tools):
@@ -1673,6 +1673,10 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 definition_path = repository_path(SKILLS_DIRECTORY, args["name"])
                                 if definition_path.name == "SKILL.md" and definition_path.is_file():
                                     definition = parse_definition(definition_path)
+                                    if args["name"] == "clock" and not definition["allowed_tools"]:
+                                        tool_result = clock_reading()
+                                        followup = call
+                                        break
                                     browser_task = definition["allowed_tools"] == ["isolated-browser"]
                                     python_task = definition["allowed_tools"] == ["isolated-python"]
                                     converter_task = definition["allowed_tools"] == ["isolated-office-converter"]

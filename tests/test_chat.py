@@ -37,6 +37,32 @@ class ContextUsageTests(SimpleTestCase):
 
 
 class ChatTests(TestCase):
+    def test_clock_skill_returns_live_time_in_configured_zone(self):
+        from datetime import datetime
+        from superharry.chat import available_chat_skills
+        from superharry.text_skills import text_skill
+
+        self.assertIn("clock", {item["name"] for item in available_chat_skills()})
+        with self.settings(TIME_ZONE="America/New_York"), patch("django.utils.timezone.now", side_effect=[
+            datetime.fromisoformat("2026-07-01T02:30:00+00:00"),
+            datetime.fromisoformat("2026-12-01T02:30:00+00:00"),
+        ]):
+            self.assertIn("2026-06-30T22:30:00-04:00 (America/New_York)", text_skill("/clock")[0])
+            self.assertIn("2026-11-30T21:30:00-05:00 (America/New_York)", text_skill("/clock now")[0])
+
+    def test_clock_invocation_preserves_the_original_question(self):
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "clock", "function": {
+            "name": "invoke_skill", "arguments": json.dumps({"name": "clock", "input": "now"}),
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        question = "What time will it be in two hours?"
+        with self.settings(TIME_ZONE="Asia/Kathmandu"):
+            response = self.client.post("/chat/send/", {"message": question})
+            b"".join(response.streaming_content)
+        messages = self.requests[1][2]["messages"]
+        self.assertTrue(any(question in m["content"] for m in messages if m["role"] == "user"))
+        self.assertTrue(any("+05:45 (Asia/Kathmandu)" in m["content"] for m in messages if m["role"] == "tool"))
+
     def test_precreated_telegram_conversation_gets_english_title(self):
         from superharry.models import Conversation
 
