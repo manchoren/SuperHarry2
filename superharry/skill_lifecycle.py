@@ -137,6 +137,8 @@ def execution_uncertain(run, directory=None):
         return False
     if run.lifecycle_uncertain:
         return True
+    if run_is_current(run, directory) and worker_available(directory):
+        return False
     if directory is not None and (
         (directory / f"{run.job_id}.skill-running").exists()
         or (directory / f"{run.job_id}.skill-external").exists()

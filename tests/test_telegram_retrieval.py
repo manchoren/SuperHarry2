@@ -977,6 +977,36 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(result["state"], "delivered")
         self.assertEqual(delivery.state, "delivered")
 
+    def test_late_pdf_is_sent_once_without_opening_chat(self):
+        from django.core.management import call_command
+        from superharry import telegram
+
+        self.docx.delete()
+        self.run.skill_name = "pdf"
+        self.run.operation = "create"
+        self.run.save()
+        submission = ChatSubmission.objects.create(
+            owner=self.owner, reply=self.reply, active=False,
+            key="33333333-3333-3333-3333-333333333333", fingerprint="late",
+        )
+        transport = SimulatedTelegramTransport()
+        with tempfile.TemporaryDirectory() as folder, self.settings(SKILL_SPOOL=folder):
+            result = telegram.telegram_reply_delivery(submission.pk, transport=transport)
+            self.assertEqual(result["state"], "awaiting_files")
+            telegram.recover_telegram_files(transport=transport)
+            self.assertFalse(transport.documents)
+            root = Path(folder)
+            (root / f"{self.run.job_id}.skill-artifacts").write_text(
+                '{"generation":0,"files":[{"name":"hello.pdf","data":"JVBERi0="}]}'
+            )
+            (root / f"{self.run.job_id}.skill-result").write_text('{"status":"complete"}')
+            with self.settings(TELEGRAM_RECEIVER_MODE="polling", TELEGRAM_DOCUMENT_TRANSPORT=transport):
+                call_command("recover_skill_dispatch")
+                call_command("recover_skill_dispatch")
+        self.assertEqual(len(transport.messages), 1)
+        self.assertEqual([doc["payload"] for doc in transport.documents], [b"%PDF-"])
+        self.assertEqual(TelegramReplyDelivery.objects.get(chat_submission=submission).state, "delivered")
+
     def test_file_delivery_outcomes_are_persisted_with_retry_state(self):
         from superharry.telegram import telegram_reply_delivery
 

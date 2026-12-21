@@ -746,6 +746,13 @@ def result(directory, job_id):
         return {"status": "failed"}
 
 
+def expected_artifact_suffix(run):
+    return {
+        ("pdf", "create"): ".pdf", ("docx", "create"): ".docx", ("xlsx", "create"): ".xlsx",
+        ("convert", "office-to-pdf"): ".pdf", ("convert", "pdf-to-docx"): ".docx",
+    }.get((run.skill_name, run.operation))
+
+
 def run_result(directory, run):
     outcome = result(directory, run.job_id)
     if outcome and run.lifecycle and outcome.get("generation", 0) < run.lifecycle_generation:
@@ -761,10 +768,7 @@ def run_result(directory, run):
         import_artifacts(directory, run, outcome)
     elif outcome and run.artifacts_imported and directory is not None:
         discard_artifact_spool(directory / f"{run.job_id}.skill-artifacts")
-    expected = {
-        ("pdf", "create"): ".pdf", ("docx", "create"): ".docx", ("xlsx", "create"): ".xlsx",
-        ("convert", "office-to-pdf"): ".pdf", ("convert", "pdf-to-docx"): ".docx",
-    }.get((run.skill_name, run.operation))
+    expected = expected_artifact_suffix(run)
     if (expected and outcome and outcome.get("status") == "complete" and run.repository_skill
             and not run.artifact_deliveries.filter(partial=False, name__iendswith=expected).exists()):
         return {"status": "failed", "reason": "missing_artifact",

@@ -717,6 +717,7 @@ async function readReply(body, output) {
           if (article && !article.querySelector(".skill-failure")) {
             const notice = document.createElement("div");
             notice.className = "sh-notice sh-notice-error skill-failure";
+            notice.dataset.resultUrl = failure.result_url || "";
             notice.setAttribute("role", "status");
             notice.setAttribute("aria-live", "polite");
             const label = document.createElement("strong");
@@ -1409,10 +1410,14 @@ function setupSkillArtifacts(container) {
         if (artifact.partial) row.append(document.createTextNode(" (partial result)"));
         container.append(row);
       });
+      const previousNotice = Array.from(container.closest("article")?.querySelectorAll(".skill-failure") || [])
+        .find((notice) => notice.dataset.resultUrl === value.result_url);
+      if (value.status === "complete") previousNotice?.remove();
       if ((value.status === "failed" || value.status === "timeout" || value.uncertain) &&
-          !container.closest("article")?.querySelector(".skill-failure")) {
+          !previousNotice) {
         const notice = document.createElement("div");
         notice.className = "sh-notice sh-notice-error skill-failure";
+        notice.dataset.resultUrl = value.result_url;
         notice.setAttribute("role", "status");
         notice.setAttribute("aria-live", "polite");
         const label = document.createElement("strong");

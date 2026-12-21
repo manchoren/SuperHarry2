@@ -1,9 +1,11 @@
 from uuid import UUID
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
 
 from superharry.skill_lifecycle import recover_dispatch, resolve_uncertain_delivery
+from superharry.telegram import recover_telegram_files
 
 
 class Command(BaseCommand):
@@ -23,3 +25,5 @@ class Command(BaseCommand):
                 raise CommandError(str(error)) from error
             return
         recover_dispatch()
+        if settings.TELEGRAM_RECEIVER_MODE in {"polling", "webhook"}:
+            recover_telegram_files()

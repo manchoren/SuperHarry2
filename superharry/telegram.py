@@ -720,6 +720,7 @@ def _is_retrieval_intent(text):
 
 TELEGRAM_REPLY_RETRY_BOUND = 3
 TELEGRAM_REPLY_BLOCKED_STATES = frozenset({
+    "awaiting_files",
     "awaiting_approval",
     "awaiting_execution",
     "denied",
@@ -883,11 +884,16 @@ def telegram_reply_delivery(submission_id, transport=None):
             for item in file_outcomes
             if isinstance(item, dict) and isinstance(item.get("name"), str)
         }
+    # Snapshot before reading artifacts so a concurrent import cannot be missed.
+    awaiting_files = bool(_pending_file_runs(submission))
     all_files_confirmed = True
     artifacts = SkillArtifact.objects.filter(
+        models.Q(run__reply=submission.reply) |
+        models.Q(deliveries__run__reply=submission.reply, deliveries__run__owner=submission.owner),
         run__owner=submission.owner,
-        run__reply=submission.reply,
-    ).exclude(payload=b"")
+        run__reply__conversation=submission.reply.conversation,
+        partial=False,
+    ).exclude(payload=b"").distinct() if submission.reply_id else SkillArtifact.objects.none()
     for artifact in artifacts:
         existing = file_outcomes_by_id.get(artifact.pk) or file_outcomes_by_id.get(artifact.name)
         if existing is not None and existing.get("state") == "confirmed":
@@ -949,6 +955,11 @@ def telegram_reply_delivery(submission_id, transport=None):
     delivery.save(update_fields=("file_delivery_outcomes", "last_attempt_at", "updated_at"))
 
     if all_chunks_confirmed and all_files_confirmed:
+        if awaiting_files:
+            delivery.state = "awaiting_files"
+            delivery.delivery_outcome = "execution_pending"
+            delivery.save(update_fields=("state", "delivery_outcome", "updated_at"))
+            return {"dispatched": True, "confirmed": False, "state": delivery.state}
         delivery.delivered_at = timezone.now()
         delivery.state = "delivered"
         delivery.delivery_outcome = "confirmed"
@@ -963,6 +974,39 @@ def telegram_reply_delivery(submission_id, transport=None):
 
 
 TELEGRAM_REPLY_RECOVERY_LIMIT = 25
+
+
+def _pending_file_runs(submission):
+    from .skill_jobs import expected_artifact_suffix
+
+    if not submission.reply_id:
+        return []
+    runs = SkillRun.objects.filter(
+        owner_id=submission.owner_id, reply_id=submission.reply_id,
+        repository_skill=True, artifacts_imported=False,
+    ).exclude(lifecycle__in=("deleted", "cancelled"))
+    return [run for run in runs if expected_artifact_suffix(run)]
+
+
+def recover_telegram_files(transport=None):
+    """Import finished runs even when nobody polls the web chat."""
+    from .skill_jobs import run_result, spool
+
+    directory = spool()
+    if directory is None:
+        return
+    waiting = TelegramReplyDelivery.objects.filter(state="awaiting_files")
+    for delivery in waiting.select_related("chat_submission").order_by("updated_at")[:TELEGRAM_REPLY_RECOVERY_LIMIT]:
+        runs = _pending_file_runs(delivery.chat_submission)
+        for run in runs:
+            run_result(directory, run)
+        if any(not run.artifacts_imported for run in runs):
+            waiting.filter(pk=delivery.pk).update(updated_at=timezone.now())
+            continue
+        if waiting.filter(pk=delivery.pk).update(
+            state="pending", delivery_outcome="sending_files", updated_at=timezone.now(),
+        ):
+            telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
 
 
 def recover_telegram_reply_deliveries(limit=None, transport=None):
@@ -1050,7 +1094,10 @@ def finalize_telegram_reply_delivery_for_run(job_id, outcome, transport=None):
     )
     if delivery is None:
         return {"dispatched": False, "state": "not_found"}
-    if delivery.state in {"delivered", "denied", "blocked"}:
+    # The scheduler owns late files, including while the transport is in flight.
+    if delivery.delivery_outcome == "sending_files" or delivery.state in {
+        "delivered", "denied", "blocked", "awaiting_files",
+    }:
         return {"dispatched": False, "state": delivery.state}
     if not isinstance(outcome, dict) or outcome.get("status") != "complete":
         delivery.state = "uncertain"

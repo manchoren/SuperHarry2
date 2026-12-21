@@ -138,6 +138,7 @@ class SkillArtifactTests(TestCase):
         payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
         self.assertTrue(payload["pending"])
         self.assertEqual(payload["status"], "running")
+        self.assertFalse(payload["uncertain"])
 
         self.write_result("complete")
         payload = self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()
@@ -176,6 +177,8 @@ class SkillArtifactTests(TestCase):
         self.assertEqual(self.client.get(url).content, b"private result")
         self.assertEqual(self.client.get(f"/skill-runs/{self.run.job_id}/artifacts/").json()["artifacts"], status["artifacts"])
         self.assertEqual(SkillArtifact.objects.count(), 1)
+        chat = self.client.get(f"/chat/{self.conversation.pk}/")
+        self.assertContains(chat, 'data-result-name="report.pdf"', count=1)
         self.assertFalse((Path(self.folder.name) / f"{self.run.job_id}.skill-artifacts").exists())
         other = Client()
         other.force_login(get_user_model().objects.create_user(username="artifact-other"))
