@@ -410,7 +410,7 @@ def load_skill_operation_guidance(name, operation, owner=None):
         if preparation_status(local_skill) != "Prepared":
             raise ValueError("The skill is not eligible to run.")
         files = local_skill.files if isinstance(local_skill.files, dict) else {}
-        handlers = executable_handler_names(files) | set(declarations) | {operation}
+        handlers = executable_handler_names(files) | {operation}
         _validate_operation_declaration(operation, declaration, handlers)
         reference = declaration.get("guidance") or (
             local_skill.references.get(operation)

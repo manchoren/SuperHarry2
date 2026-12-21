@@ -3,6 +3,7 @@
 import hashlib
 import base64
 import json
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -270,6 +271,15 @@ def request_preparation(
         for key, value in wheels.items()
     ):
         raise LifecycleError("Choose valid wheel files.", status=400)
+    if not isinstance(skill.dependencies, list) or any(
+        not isinstance(dependency, str)
+        or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]*(?:==[A-Za-z0-9][A-Za-z0-9._+!-]*)?",
+            dependency,
+        )
+        for dependency in skill.dependencies
+    ):
+        raise LifecycleError("Enter valid dependency specifications.", status=400)
     if skill.operations or skill.references:
         from .text_skills import (
             _guidance_text,
@@ -291,7 +301,7 @@ def request_preparation(
                 _validate_operation_declaration(
                     operation,
                     declaration,
-                    executable_handler_names(skill.files) | set(declarations) | {operation},
+                    executable_handler_names(skill.files) | {operation},
                 )
                 schema = declaration.get("payload", {})
                 if set(schema) - {
@@ -442,7 +452,6 @@ def request_execution(
             if handler is not None:
                 if not isinstance(handler, str) or (
                     handler != operation
-                    and handler not in declarations
                     and handler not in executable_handler_names(skill.files)
                 ):
                     raise LifecycleError(
