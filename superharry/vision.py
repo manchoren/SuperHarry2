@@ -164,14 +164,22 @@ def resolve_chat_vision_dispatch(
 ):
     if not has_image:
         return route_id
-    native_route = resolve_native_vision_route(model_selection, route_id, catalog)
+    selected_route_id = route_id
+    if model_selection == "free":
+        selected_route_id = getattr(settings, "CHAT_MODEL", "")
+    elif model_selection == "auto":
+        from .models import ChatRoute
+        selected_route_id = ChatRoute.active_id()
+    elif isinstance(model_selection, str) and model_selection not in ROUTE_ALIASES:
+        selected_route_id = model_selection
+    native_route = resolve_native_vision_route(model_selection, selected_route_id, catalog)
     if remote_vision_approval:
         from .models import VisionPolicy
 
         policy = VisionPolicy.objects.get_or_create(pk=1)[0]
         remote_route = recheck_remote_vision_dispatch(user, policy, catalog)
         if remote_route is not None:
-            if native_route is not None and route_id != remote_route:
+            if native_route is not None:
                 return None
             return remote_route
         return None

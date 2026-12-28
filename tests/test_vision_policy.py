@@ -513,6 +513,41 @@ class VisionPolicyApiTests(TestCase):
             list(approved.streaming_content)
         self.assertEqual(captured["route_id"], "provider/remote")
 
+    def test_remote_approval_is_invalid_when_native_route_matches_remote_destination(self):
+        from superharry.models import VisionPolicy
+
+        staff = get_user_model().objects.create_user(username="native-remote-same", is_staff=True)
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/native"
+        policy.save()
+        catalog = {
+            "provider/native": {
+                "id": "provider/native",
+                "capabilities": {"supportsVision": True},
+            }
+        }
+        self.client.force_login(staff)
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), self.settings(
+            CHAT_MODEL="provider/native",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Inspect without remote fallback",
+                "model": "provider/native",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+        self.assertEqual(response.status_code, 400)
+
     def test_route_change_after_admission_rechecks_remote_approval_and_native_support(self):
         from superharry.models import VisionPolicy
 
@@ -715,6 +750,63 @@ class VisionPolicyApiTests(TestCase):
         ))
         schedule.refresh_from_db()
         self.assertFalse(schedule.canceled)
+
+    def test_scheduled_unconfirmed_route_strips_image_parts_and_preserves_route(self):
+        from django.utils import timezone
+        from superharry.models import ChatInput, Conversation, Schedule
+        from superharry.scheduler import run_due
+
+        conversation = Conversation.objects.create(
+            owner=self.regular,
+            title="Scheduled text route",
+            preferred_model="provider/conversation",
+        )
+        selected = ChatInput.objects.create(
+            owner=self.regular,
+            name="scheduled.png",
+            media_type="image/png",
+            payload=b"\x89PNG\r\n\x1a\nsynthetic",
+        )
+        schedule = Schedule.objects.create(
+            owner=self.regular,
+            conversation=conversation,
+            prompt="Use the scheduled text route",
+            next_run=timezone.now() - timezone.timedelta(minutes=1),
+            timezone="America/Guayaquil",
+            repetition="once",
+            input_ids=[selected.pk],
+            preferred_model="provider/text",
+        )
+        catalog = {
+            "provider/text": {"id": "provider/text"},
+            "provider/conversation": {
+                "id": "provider/conversation",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            captured["messages"] = messages
+            yield "text reply"
+
+        with patch("superharry.scheduler.available_routes", return_value=["provider/text", "provider/conversation"]), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), patch("superharry.chat.stream_reply", fake_stream_reply), self.settings(
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            run_due()
+
+        self.assertEqual(captured["route_id"], "provider/text")
+        self.assertFalse(any(
+            part.get("type") == "image_url"
+            for message in captured.get("messages", [])
+            if isinstance(message.get("content"), list)
+            for part in message["content"]
+            if isinstance(part, dict)
+        ))
 
     def test_regular_user_image_dispatch_fails_closed_for_missing_metadata(self):
         self.client.force_login(self.regular)
