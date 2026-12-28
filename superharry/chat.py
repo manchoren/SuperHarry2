@@ -1768,6 +1768,10 @@ def send(request, conversation_id=None):
                 media = "text/plain"
             except UnicodeDecodeError:
                 pass
+        elif payload.startswith(b"\x89PNG\r\n\x1a\n"):
+            media = "image/png"
+        elif payload.startswith(b"\xff\xd8\xff"):
+            media = "image/jpeg"
         attachment_data.append((attachment.name[:255], payload, media))
     has_image = has_image_attachment([
         {"name": name, "media_type": media}

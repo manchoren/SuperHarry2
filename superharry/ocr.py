@@ -330,14 +330,32 @@ def process_pending_ocr(limit=25):
             processed += 1
             continue
         outcome = run_paddle_ocr(bytes(source.payload), weights_dir=os.environ.get("PADDLEOCR_WEIGHTS_DIR", ""))
-        if not ChatInput.objects.filter(pk=source.pk).exists():
+        reauthorized_source = ChatInput.objects.select_related("message", "conversation").filter(
+            pk=source.pk,
+            owner_id=pending.owner_id,
+            revision=pending.source_revision,
+        ).first()
+        reauthorized_conversation = resolved_source_conversation(reauthorized_source) if reauthorized_source else None
+        if (
+            reauthorized_source is None
+            or reauthorized_conversation is None
+            or reauthorized_conversation.owner_id != pending.owner_id
+            or reauthorized_conversation.pk != pending.conversation_id
+        ):
             OcrResult.objects.filter(pk=pending.pk).delete()
             processed += 1
             continue
         text = str(outcome.get("text", ""))[:OCR_MAX_TEXT_CHARS]
         blocks = outcome.get("blocks", [])[:OCR_MAX_BLOCKS]
         storage_bytes = len(text.encode("utf-8")) + len(str(blocks).encode("utf-8"))
-        updated = OcrResult.objects.filter(pk=pending.pk, status="running").update(
+        updated = OcrResult.objects.filter(
+            pk=pending.pk,
+            status="running",
+            owner_id=pending.owner_id,
+            conversation_id=pending.conversation_id,
+            source_id=reauthorized_source.pk,
+            source_revision=pending.source_revision,
+        ).update(
             status=outcome["status"],
             reason=outcome.get("reason", "") if outcome["status"] == "failed" else "",
             text=text,

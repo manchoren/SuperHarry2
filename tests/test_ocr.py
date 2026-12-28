@@ -11,6 +11,52 @@ class OcrPublicSeamTests(TestCase):
         Image.new("RGB", size, "white").save(buffer, "PNG")
         return buffer.getvalue()
 
+    def test_composer_png_and_jpeg_uploads_are_persisted_as_image_media_and_scheduled(self):
+        from unittest.mock import patch
+        from superharry.models import ChatInput, Conversation, OcrResult
+
+        owner = get_user_model().objects.create_user(username="ocr-composer-upload")
+        self.client.force_login(owner)
+        conversation = Conversation.objects.create(
+            owner=owner,
+            title="Composer upload",
+            preferred_model="test/model",
+        )
+        from io import BytesIO
+        from PIL import Image
+        jpeg = BytesIO()
+        Image.new("RGB", (24, 16), "white").save(jpeg, "JPEG")
+
+        def fake_stream(*args, **kwargs):
+            return iter(("OK",))
+
+        def persist_only(request, identity, create_reply, *args, **kwargs):
+            create_reply()
+            from django.http import JsonResponse
+            return JsonResponse({"persisted": True})
+
+        with (
+            patch("superharry.chat.available_route_catalog", return_value={"test/model": {}}),
+            patch("superharry.chat.stream_reply", side_effect=fake_stream),
+            patch("superharry.chat.start_submission", side_effect=persist_only),
+        ):
+            response = self.client.post(
+                f"/chat/{conversation.pk}/send/",
+                {
+                    "message": "Inspect these",
+                    "attachment": [
+                        SimpleUploadedFile("scan.png", self.image_png(), content_type="application/octet-stream"),
+                        SimpleUploadedFile("scan.jpg", jpeg.getvalue(), content_type="application/octet-stream"),
+                    ],
+                },
+            )
+            if hasattr(response, "streaming_content"):
+                list(response.streaming_content)
+
+        inputs = ChatInput.objects.filter(owner=owner, message__conversation=conversation).order_by("pk")
+        self.assertEqual(list(inputs.values_list("media_type", flat=True)), ["image/png", "image/jpeg"])
+        self.assertEqual(OcrResult.objects.filter(owner=owner, conversation=conversation).count(), 2)
+
     def test_composer_attachment_resolves_conversation_through_message(self):
         from superharry.models import ChatInput, Conversation, Message
         from superharry.ocr import resolved_source_conversation, schedule_ocr_for_saved_input
@@ -93,6 +139,36 @@ class OcrPublicSeamTests(TestCase):
         with self.assertRaises(PermissionDenied):
             inspect_ocr_result(owner, other_conversation, source)
 
+    def test_owner_conversation_ocr_inspection_exposes_bounded_text_and_denies_other_owner(self):
+        from superharry.models import ChatInput, Conversation
+        from superharry.ocr import schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-inspection-owner")
+        other = get_user_model().objects.create_user(username="ocr-inspection-other")
+        conversation = Conversation.objects.create(owner=owner, title="Inspection")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        result = schedule_ocr_for_saved_input(source)
+        result.status = "complete"
+        result.text = "Hola desde OCR"
+        result.blocks = [{"text": "Hola", "coordinates": [[1, 2, 3, 4]], "confidence": 0.91}]
+        result.save(update_fields=("status", "text", "blocks", "updated_at"))
+
+        self.client.force_login(owner)
+        response = self.client.get(f"/inputs/{source.pk}/ocr/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["text"], "Hola desde OCR")
+        self.assertEqual(response.json()["blocks"][0]["confidence"], 0.91)
+
+        self.client.force_login(other)
+        denied = self.client.get(f"/inputs/{source.pk}/ocr/")
+        self.assertEqual(denied.status_code, 404)
+
     def test_worker_rejects_malformed_input_and_reports_missing_weights_sanitized(self):
         from superharry.ocr import run_paddle_ocr
 
@@ -100,6 +176,10 @@ class OcrPublicSeamTests(TestCase):
         self.assertEqual(malformed["status"], "failed")
         self.assertEqual(malformed["reason"], "malformed_input")
         self.assertFalse(any("not an image" in str(value) for value in malformed.values()))
+
+        unavailable = run_paddle_ocr(self.image_png(), weights_dir="/definitely/missing/ocr-weights")
+        self.assertEqual(unavailable["status"], "failed")
+        self.assertEqual(unavailable["reason"], "unavailable_weights")
 
     def test_magic_format_and_malformed_payload_are_rejected_before_scheduling(self):
         from superharry.models import ChatInput, Conversation
@@ -208,6 +288,31 @@ class OcrPublicSeamTests(TestCase):
             self.assertEqual(process_pending_ocr(), 0)
         second_result.refresh_from_db()
         self.assertIn(second_result.status, {"blank", "complete"})
+
+    def test_revision_change_during_processing_prevents_result_write(self):
+        from unittest.mock import patch
+        from superharry.models import ChatInput, Conversation
+        from superharry.ocr import process_pending_ocr, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-postprocess-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Post-process revision")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        result = schedule_ocr_for_saved_input(source)
+
+        def revise_during_processing(*args, **kwargs):
+            source.revision += 1
+            source.save(update_fields=("revision",))
+            return {"status": "complete", "text": "late text", "blocks": []}
+
+        with patch("superharry.ocr.run_paddle_ocr", side_effect=revise_during_processing):
+            self.assertEqual(process_pending_ocr(), 1)
+        self.assertFalse(type(result).objects.filter(pk=result.pk).exists())
 
     def test_stale_source_revision_is_rejected_during_processing(self):
         from unittest.mock import patch
