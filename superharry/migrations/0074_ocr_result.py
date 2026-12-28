@@ -7,7 +7,7 @@ import uuid
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("superharry", "0072_message_auto_accept_browsing"),
+        ("superharry", "0073_vision_policy"),
     ]
 
     operations = [

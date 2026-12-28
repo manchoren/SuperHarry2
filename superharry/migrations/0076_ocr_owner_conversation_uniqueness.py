@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("superharry", "0074_ocr_result_claim_and_storage"),
+        ("superharry", "0075_ocr_result_claim_and_storage"),
     ]
 
     operations = [
