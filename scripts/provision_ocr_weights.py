@@ -12,8 +12,13 @@ def main():
         from paddleocr import PaddleOCR
     except (ImportError, OSError) as error:
         raise SystemExit(f"PaddleOCR is unavailable: {type(error).__name__}: {error}") from error
-    for language in ("en", "es"):
-        PaddleOCR(use_textline_orientation=True, lang=language, device="cpu")
+    for paddle_language in ("en", "es"):
+        PaddleOCR(
+            use_textline_orientation=True,
+            lang=paddle_language,
+            device="cpu",
+            ocr_version="PP-OCRv5",
+        )
     root_cache = os.path.expanduser("/root/.paddlex")
     if os.path.isdir(root_cache):
         shutil.copytree(root_cache, os.path.join(target, ".paddlex"), dirs_exist_ok=True)

@@ -728,6 +728,8 @@ class OcrResult(models.Model):
     reason = models.CharField(max_length=100, blank=True, default="")
     text = models.TextField(blank=True, default="")
     blocks = models.JSONField(default=list, blank=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    storage_bytes = models.PositiveBigIntegerField(default=0)
     diagnostic_id = models.UUIDField(default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)

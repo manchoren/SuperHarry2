@@ -1,7 +1,7 @@
 import io
 import os
 import time
-import uuid
+import threading
 
 try:
     from PIL import Image, UnidentifiedImageError
@@ -11,6 +11,7 @@ except ImportError:
 
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from .models import ChatInput, OcrResult
 
@@ -26,24 +27,55 @@ OCR_PARAMETERS = {
 OCR_MAX_INPUT_BYTES = 2 * 1024 * 1024
 OCR_MAX_TEXT_CHARS = 100 * 1024
 OCR_MAX_BLOCKS = 500
+OCR_MAX_STORAGE_BYTES = 5 * 1024 * 1024
+OCR_MAX_RESULTS_PER_CONVERSATION = 50
+OCR_RETENTION_DAYS = 30
+OCR_CLAIM_SECONDS = 90
 
 
-def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_result=None):
+def resolved_source_conversation(source):
+    if source is None:
+        return None
+    if getattr(source, "message_id", None):
+        message = getattr(source, "message", None)
+        if message is not None:
+            return message.conversation
+        return None
+    return getattr(source, "conversation", None)
+
+
+def validate_image_payload(payload, media_type):
     if not isinstance(payload, bytes) or len(payload) > OCR_MAX_INPUT_BYTES:
-        return {"status": "failed", "reason": "malformed_input", "text": "", "blocks": []}
+        return None
     if Image is None:
-        return {"status": "failed", "reason": "worker_unavailable", "text": "", "blocks": []}
+        return None
     try:
         with Image.open(io.BytesIO(payload)) as image:
             image.verify()
         with Image.open(io.BytesIO(payload)) as image:
+            detected = image.format
             width, height = image.size
+            if media_type == "image/png" and detected != "PNG":
+                return None
+            if media_type == "image/jpeg" and detected != "JPEG":
+                return None
+            if detected not in {"PNG", "JPEG"}:
+                return None
             if max(width, height) > OCR_PARAMETERS["max_side"]:
-                return {"status": "failed", "reason": "pixel_limit", "text": "", "blocks": []}
+                return "pixel_limit"
             if width * height > OCR_PARAMETERS["max_pixels"]:
-                return {"status": "failed", "reason": "pixel_limit", "text": "", "blocks": []}
+                return "pixel_limit"
     except (UnidentifiedImageError, OSError, ValueError):
+        return None
+    return "valid"
+
+
+def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_result=None):
+    validation = validate_image_payload(payload, "image/png" if payload.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg")
+    if validation is None:
         return {"status": "failed", "reason": "malformed_input", "text": "", "blocks": []}
+    if validation == "pixel_limit":
+        return {"status": "failed", "reason": "pixel_limit", "text": "", "blocks": []}
 
     if fixture_result is not None:
         return normalize_worker_result(fixture_result)
@@ -55,9 +87,51 @@ def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_res
     os.environ.setdefault("PADDLEOCR_HOME", weights_dir)
     try:
         from paddleocr import PaddleOCR
+        import numpy as np
     except (ImportError, OSError):
         return {"status": "failed", "reason": "worker_unavailable", "text": "", "blocks": []}
-    started = time.monotonic()
+
+    try:
+        with Image.open(io.BytesIO(payload)) as image:
+            image_array = np.asarray(image.convert("RGB"), dtype=np.uint8)
+    except (UnidentifiedImageError, OSError, ValueError):
+        return {"status": "failed", "reason": "malformed_input", "text": "", "blocks": []}
+
+    execution = {}
+
+    def execute():
+        try:
+            outputs = []
+            for language in ("en", "es"):
+                engine = PaddleOCR(
+                    use_textline_orientation=True,
+                    lang=language,
+                    device="cpu",
+                    ocr_version="PP-OCRv5",
+                )
+                raw = engine.predict(image_array)
+                outputs.append(normalize_paddle_output(raw))
+            text_parts = []
+            blocks = []
+            for output in outputs:
+                if output["text"]:
+                    text_parts.append(output["text"])
+                blocks.extend(output["blocks"])
+            text = " ".join(text_parts)[:OCR_MAX_TEXT_CHARS]
+            execution["result"] = {
+                "status": "blank" if not text else "complete",
+                "text": text,
+                "blocks": blocks[:OCR_MAX_BLOCKS],
+            }
+        except Exception:
+            execution["result"] = {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []}
+
+    worker = threading.Thread(target=execute, daemon=True)
+    worker.start()
+    worker.join(timeout_seconds)
+    if worker.is_alive():
+        return {"status": "failed", "reason": "timeout", "text": "", "blocks": []}
+    return execution.get("result", {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []})
     try:
         engine = PaddleOCR(
             use_textline_orientation=True,
@@ -101,7 +175,10 @@ def normalize_worker_result(result):
 
 def normalize_paddle_output(raw):
     if not isinstance(raw, (list, tuple)):
-        return {"status": "blank", "text": "", "blocks": []}
+        if isinstance(raw, dict):
+            raw = [raw]
+        else:
+            return {"status": "blank", "text": "", "blocks": []}
     text_parts = []
     blocks = []
     for page in raw[:1]:
@@ -148,12 +225,11 @@ def schedule_ocr_for_saved_input(item):
         return None
     if item.media_type not in {"image/png", "image/jpeg"}:
         return None
-    conversation = item.conversation
-    if conversation is None and item.message_id:
-        conversation = item.message.conversation
+    conversation = resolved_source_conversation(item)
     if conversation is None or conversation.owner_id != item.owner_id:
         return None
-    if not bytes(item.payload or b"").startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+    validation = validate_image_payload(bytes(item.payload or b""), item.media_type)
+    if validation != "valid":
         return None
     try:
         with transaction.atomic():
@@ -187,54 +263,93 @@ def schedule_saved_inputs(items):
 
 def process_pending_ocr(limit=25):
     processed = 0
-    for result in OcrResult.objects.filter(status="pending").select_related("source", "owner", "conversation").order_by("pk")[:limit]:
-        if not ChatInput.objects.filter(
-            pk=result.source_id,
-            owner_id=result.owner_id,
-            conversation_id=result.conversation_id,
-        ).exists():
-            result.delete()
-            processed += 1
+    stale_before = timezone.now() - timezone.timedelta(seconds=OCR_CLAIM_SECONDS)
+    OcrResult.objects.filter(status="running", claimed_at__lt=stale_before).update(status="pending", claimed_at=None)
+    for pending in OcrResult.objects.filter(status="pending").select_related("source", "source__message", "source__conversation", "owner", "conversation").order_by("pk")[:limit]:
+        claimed = OcrResult.objects.filter(pk=pending.pk, status="pending").update(
+            status="running",
+            claimed_at=timezone.now(),
+        )
+        if claimed != 1:
             continue
-        source = result.source
-        if source.owner_id != result.owner_id or (
-            source.conversation_id is not None
-            and result.conversation_id != source.conversation_id
+        source = pending.source
+        conversation = resolved_source_conversation(source)
+        if (
+            source.owner_id != pending.owner_id
+            or conversation is None
+            or conversation.owner_id != pending.owner_id
+            or conversation.pk != pending.conversation_id
         ):
-            result.status = "failed"
-            result.save(update_fields=("status", "updated_at"))
+            OcrResult.objects.filter(pk=pending.pk, status="running").update(status="failed", reason="source_removed")
             processed += 1
             continue
-        result.status = "running"
-        result.save(update_fields=("status", "updated_at"))
+        if not ChatInput.objects.filter(pk=source.pk, owner_id=pending.owner_id).exists():
+            OcrResult.objects.filter(pk=pending.pk).delete()
+            processed += 1
+            continue
         outcome = run_paddle_ocr(bytes(source.payload), weights_dir=os.environ.get("PADDLEOCR_WEIGHTS_DIR", ""))
         if not ChatInput.objects.filter(pk=source.pk).exists():
-            result.delete()
+            OcrResult.objects.filter(pk=pending.pk).delete()
             processed += 1
             continue
-        result.status = outcome["status"]
-        result.reason = outcome.get("reason", "") if outcome["status"] == "failed" else ""
-        result.text = outcome.get("text", "")
-        result.blocks = outcome.get("blocks", [])
-        result.save(update_fields=("status", "reason", "text", "blocks", "updated_at"))
+        text = str(outcome.get("text", ""))[:OCR_MAX_TEXT_CHARS]
+        blocks = outcome.get("blocks", [])[:OCR_MAX_BLOCKS]
+        storage_bytes = len(text.encode("utf-8")) + len(str(blocks).encode("utf-8"))
+        updated = OcrResult.objects.filter(pk=pending.pk, status="running").update(
+            status=outcome["status"],
+            reason=outcome.get("reason", "") if outcome["status"] == "failed" else "",
+            text=text,
+            blocks=blocks,
+            storage_bytes=min(storage_bytes, OCR_MAX_STORAGE_BYTES),
+            claimed_at=None,
+        )
+        if updated:
+            apply_ocr_caps(pending.owner, conversation)
         processed += 1
     return processed
 
 
+def apply_ocr_caps(owner, conversation):
+    retention_before = timezone.now() - timezone.timedelta(days=OCR_RETENTION_DAYS)
+    OcrResult.objects.filter(
+        owner=owner,
+        conversation=conversation,
+        status__in=("complete", "blank", "failed"),
+        updated_at__lt=retention_before,
+    ).delete()
+    results = list(OcrResult.objects.filter(owner=owner, conversation=conversation).exclude(status="running").order_by("-pk"))
+    if len(results) > OCR_MAX_RESULTS_PER_CONVERSATION:
+        OcrResult.objects.filter(pk__in=[item.pk for item in results[OCR_MAX_RESULTS_PER_CONVERSATION:]]).delete()
+        results = results[:OCR_MAX_RESULTS_PER_CONVERSATION]
+    total = sum(item.storage_bytes for item in results)
+    if total > OCR_MAX_STORAGE_BYTES:
+        for item in sorted(results, key=lambda row: row.pk):
+            total -= item.storage_bytes
+            item.delete()
+            if total <= OCR_MAX_STORAGE_BYTES:
+                break
+
+
+def purge_expired_ocr():
+    retention_before = timezone.now() - timezone.timedelta(days=OCR_RETENTION_DAYS)
+    return OcrResult.objects.filter(
+        status__in=("complete", "blank", "failed"),
+        updated_at__lt=retention_before,
+    ).delete()[0]
+
+
 def inspect_ocr_result(owner, conversation, source):
+    source_conversation = resolved_source_conversation(source)
     if (
         owner is None
         or conversation is None
         or source is None
         or source.owner_id != getattr(owner, "pk", None)
         or conversation.owner_id != getattr(owner, "pk", None)
-        or getattr(source, "conversation_id", None) != getattr(conversation, "pk", None)
+        or source_conversation is None
+        or source_conversation.pk != getattr(conversation, "pk", None)
     ):
         raise PermissionDenied("OCR result is not available.")
-    if source.message_id:
-        source_conversation_id = source.message.conversation_id
-        if source_conversation_id != conversation.pk:
-            raise PermissionDenied("OCR result is not available.")
     result = OcrResult.objects.filter(
         owner=owner,
         conversation=conversation,
