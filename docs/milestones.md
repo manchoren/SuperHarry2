@@ -19,6 +19,9 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Web and Telegram conversations receive a short title from the first user message through the same model route in the account's interface language. Verify fallback on title failure and no regeneration on later messages.
 - Uploaded and generated files remain owner-scoped except for the documented administrator file-history exception. Downloads, individual deletion, period deletion, and audit visibility enforce server-side authorization.
 - Common image and video attachments preview in the browser; office files and other formats remain downloadable. Exercise the Input detail and PDF preview spacing in desktop and narrow browser viewports according to the [UI contribution guide](ui-contribution.md).
+- Saved PNG and JPEG Conversation sources schedule idempotent OCR after persistence only. Composer and Files-panel uploads preserve PNG/JPEG media types, resolve message-backed attachments through their Conversation, and never create a reply or Chat submission from upload alone.
+- OCR acceptance requires pinned CPU PaddleOCR weight/cache identities, consistent `en`/`es-419` interface and `en`/`es` runtime provisioning with the shared Latin recognition model, bounded process execution and decoding, and Docker evidence for English, Latin American Spanish, rotated text, blank images, malformed input, unavailable weights, pixel limits, and timeout limits. Local fixture tests do not establish deployment acceptance.
+- OCR results are owner and Conversation scoped, reuse only matching source revision, payload identity, and engine parameters, reauthorize reads and writes, revalidate media type and payload identity before writing, clean up deleted or mismatched sources, replace stale terminal/pending work for the current revision through the public scheduler, and apply text/block/storage/count/retention caps immediately during scheduling and processing. Running, pending, and terminal rows participate in storage/count accounting. OCR text remains available through the approved inspection endpoint and is not silently added to model context.
 
 ## 3. Skills and isolated execution
 
@@ -54,6 +57,22 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Record live bot evidence for conversation context, reset, file delivery, and a tool approval through the web app. See the [Telegram conversations specification](telegram-conversations-design.md).
 
 ## Current evidence
+
+### Issue #318 OCR
+
+On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:
+
+```text
+docker run --rm -e DJANGO_SECRET_KEY=ocr-smoke-only -e DJANGO_DATABASE_PATH=/tmp/ocr-smoke.sqlite3 -e HOME=/opt/paddleocr -e PADDLEX_HOME=/opt/paddleocr -e PADDLEOCR_HOME=/opt/paddleocr issue-318-ocr-worker:latest python scripts/ocr_docker_smoke.py
+```
+
+Exact asserted evidence:
+
+```text
+OCR_DOCKER_EVIDENCE=[('english', 'complete', '', 'Hello from PaddleOCR'), ('spanish', 'complete', '', 'Hola desde PaddleOCR'), ('rotated', 'complete', '', 'Texto girado'), ('blank', 'blank', '', ''), ('malformed', 'failed', 'malformed_input', ''), ('unavailable_weights', 'failed', 'unavailable_weights', ''), ('pixel_limit', 'failed', 'pixel_limit', ''), ('timeout', 'failed', 'timeout', '')]
+```
+
+The build uses PaddleOCR `3.3.2`, PaddlePaddle `3.1.1`, PP-OCRv5, and a pinned Python `3.12-slim` digest. `/opt/paddleocr/weights.json` records package identities and SHA-256 cache-file identities; startup and dispatch reject missing or changed cache identities.
 
 Controlled development coverage is checked in as executable tests and Docker/browser smoke suites. The active operator commands and environment boundaries are in the [runbook](vm-runbook.md).
 

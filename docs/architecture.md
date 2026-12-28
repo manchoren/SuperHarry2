@@ -101,6 +101,16 @@ The [Files panel specification (#251)](https://github.com/manchoren/SuperHarry2/
 
 Clicking a PDF in Sources, Results, or a chat reply opens the existing viewer. The viewer uses the panel space beside chat on desktop and the available width on narrow screens. Closing it returns focus to the opener. Activating Files while a preview is open closes the preview and opens the Files panel, moving focus into that panel. Existing image and video previews, download actions, and removed-file notices remain available. File listings and downloads are scoped to the owner and the current conversation. Working file downloads serve committed regular files within `working/`.
 
+### Saved-image OCR
+
+After a PNG or JPEG Conversation source is persisted from the composer or Files panel, Django creates an idempotent **OCR extraction** record for that owner and Conversation. Standalone, pending, malformed, and unrelated files do not create work. Persistence does not create a Chat submission or an Assistant attempt.
+
+The OCR worker is a separate CPU-only Docker runtime pinned to Python `3.12-slim` by digest, PaddleOCR `3.3.2`, PaddlePaddle `3.1.1`, PP-OCRv5, and English plus Latin-recognition weights provisioned in the image. The canonical bilingual profile is centralized in `superharry/ocr_config.py` and uses `en` for English and `es-419` mapped to PaddleOCR's supported `es` runtime code for Latin American Spanish. The shared provision-manifest builder retains both interface and runtime identifiers and the shared Latin recognition model for both provisioning and worker validation. Execution validates PIL format and dimensions, caps input bytes, pixels, side length, output text and blocks, and worker initialization/prediction time. A spawned process enforces termination so a daemon thread join is not the only timeout boundary.
+
+NumPy is scoped to the OCR worker process for PIL-to-array conversion and is not a Django application or general skill dependency. The worker normalizes both PP-OCRv5 language outputs through one merger before persistence; the application does not maintain a second OCR decoder.
+
+**OCR result** reuse is owner, Conversation, source, source revision, payload SHA-256 identity, operation, engine version, and parameter scoped. The scheduler atomically claims pending work, reauthorizes media type, owner, Conversation, revision, and payload identity before processing and before writing, replaces stale pending or running work through `schedule_ocr_for_saved_input(source)` for the current source revision, cleans up removed sources, and applies a 30-day terminal retention cap, 50-result Conversation cap, and 5 MiB Conversation storage cap. Running, pending, and terminal rows are all included in result-count and storage-accounting caps. The approved public inspection endpoint exposes bounded text and blocks only to the source owner in the resolved Conversation; OCR text is not automatically inserted into chat model context.
+
 ## Memory and skills
 
 Chat rebuilds [skill suggestions](skill-operations-spec.md#discovery-and-invocation) from the current catalog, user turns and uploads in the conversation. This also works after context compaction. Only bounded metadata enters the hint. No separate routing memory is stored. Browsing runs through the Playwright skill with the existing consent checks.

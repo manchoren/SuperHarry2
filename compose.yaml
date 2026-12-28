@@ -1,4 +1,23 @@
 services:
+  ocr-worker:
+    build:
+      context: .
+      target: skill-ocr-worker
+    restart: unless-stopped
+    environment:
+      PADDLEOCR_WEIGHTS_DIR: /opt/paddleocr
+      PADDLEX_HOME: /opt/paddleocr
+      HOME: /opt/paddleocr
+      DJANGO_DATABASE_PATH: /data/db.sqlite3
+      DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-America/Guayaquil}
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+    volumes:
+      - django_data:/data
+    secrets:
+      - django_secret_key
+    depends_on:
+      django:
+        condition: service_healthy
   workspace-sandbox-image:
     build:
       context: .
@@ -29,10 +48,13 @@ services:
       workspace-sandbox-image:
         condition: service_completed_successfully
   scheduler:
-    build: .
+    build:
+      context: .
+      target: django
     restart: unless-stopped
     command: ["sh", "-ec", "while :; do if python -m django migrate --check >/dev/null 2>&1; then python -m django recover_skill_dispatch || true; python -m django run_schedules || true; fi; sleep 30; done"]
     environment:
+      PADDLEOCR_WEIGHTS_DIR: ${PADDLEOCR_WEIGHTS_DIR:-/opt/paddleocr}
       SANDBOX_MAX_ARTIFACT_SIZE: ${SANDBOX_MAX_ARTIFACT_SIZE:-256m}
       DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-268435456}
       DJANGO_DATABASE_PATH: /data/db.sqlite3
@@ -49,7 +71,9 @@ services:
     depends_on:
       - django
   django:
-    build: .
+    build:
+      context: .
+      target: django
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login/', timeout=2).read(1)\""]
       interval: 5s
@@ -59,6 +83,7 @@ services:
     ports:
       - "127.0.0.1:${SUPERHARRY_PORT:-8000}:8000"
     environment:
+      PADDLEOCR_WEIGHTS_DIR: ${PADDLEOCR_WEIGHTS_DIR:-/opt/paddleocr}
       SANDBOX_MAX_ARTIFACT_SIZE: ${SANDBOX_MAX_ARTIFACT_SIZE:-256m}
       DJANGO_SKILL_OUTPUT_MAX_BYTES: ${DJANGO_SKILL_OUTPUT_MAX_BYTES:-268435456}
       DJANGO_DATABASE_PATH: /data/db.sqlite3
@@ -89,7 +114,9 @@ services:
     depends_on:
       - workspace-worker
   telegram-receiver:
-    build: .
+    build:
+      context: .
+      target: django
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import os,pathlib; p=pathlib.Path('/data/telegram_receiver.lock'); m=os.environ.get('TELEGRAM_RECEIVER_MODE','disabled').lower(); raise SystemExit(0 if m!='polling' else (0 if p.exists() and pathlib.Path('/proc',p.read_text().strip(),'cmdline').exists() and b'telegram_receiver' in pathlib.Path('/proc',p.read_text().strip(),'cmdline').read_bytes() else 1))\""]

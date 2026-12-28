@@ -703,6 +703,52 @@ class ChatInput(models.Model):
     media_type = models.CharField(max_length=32)
     payload = models.BinaryField()
     created_at = models.DateTimeField(default=timezone.now, null=True, blank=True)
+    revision = models.PositiveBigIntegerField(default=1)
+
+
+class OcrResult(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        COMPLETE = "complete", "Complete"
+        BLANK = "blank", "Blank"
+        FAILED = "failed", "Failed"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    conversation = models.ForeignKey(
+        "Conversation",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="ocr_results",
+    )
+    source = models.ForeignKey(
+        ChatInput,
+        on_delete=models.CASCADE,
+        related_name="ocr_results",
+    )
+    source_revision = models.PositiveBigIntegerField(default=1)
+    source_payload_digest = models.CharField(max_length=64, blank=True, default="")
+    operation = models.CharField(max_length=32, default="extract-text")
+    engine_version = models.CharField(max_length=64, default="paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5-en-es-419")
+    parameters = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=32, choices=Status.choices, default=Status.PENDING)
+    reason = models.CharField(max_length=100, blank=True, default="")
+    text = models.TextField(blank=True, default="")
+    blocks = models.JSONField(default=list, blank=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    storage_bytes = models.PositiveBigIntegerField(default=0)
+    diagnostic_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("owner", "conversation", "source", "source_revision", "source_payload_digest", "operation", "engine_version", "parameters"),
+                name="unique_owner_conversation_ocr_source",
+            ),
+        ]
 
 
 class Message(models.Model):
