@@ -52,6 +52,11 @@
 .agent-card > p { margin-top: -.35rem; }
 .settings-workspaces-card { grid-column: 1 / -1; }
 .workspace-quota-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; max-width: 48rem; }
+.settings-vision-card { grid-column: 1 / -1; }
+.vision-policy-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; max-width: 48rem; }
+.vision-policy-form > .sh-field { margin: 0; }
+.vision-policy-form input, .vision-policy-form select { width: 100%; }
+.vision-policy-form > .sh-check, .vision-policy-feedback, .vision-policy-form > button { grid-column: 1 / -1; }
 .workspace-quota-form > .sh-field { margin: 0; }
 .workspace-quota-form input { width: 100%; }
 .workspace-quota-feedback { grid-column: 1 / -1; margin: 0; }
@@ -82,6 +87,7 @@
 @media (max-width: 48rem) {
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .workspace-quota-form { grid-template-columns: minmax(0, 1fr); }
+  .vision-policy-form { grid-template-columns: minmax(0, 1fr); }
   .profile-settings-columns { grid-template-columns: minmax(0, 1fr); }
   .profile-password-card { margin-top: .5rem; }
   .agent-card { grid-column: auto; }

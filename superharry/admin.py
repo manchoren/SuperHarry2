@@ -18,12 +18,61 @@ from django.views.decorators.debug import sensitive_post_parameters
 
 from . import route_admin  # noqa: F401  # Registers the chat route admin view.
 from .accounts import _audit, _sync_audit_target_privilege
-from .models import ChatLimits, UserChatLimits, UserProfile
+from .models import ChatLimits, UserChatLimits, UserProfile, VisionPolicy
+from .gateway import GatewayFailure, available_route_catalog
+from .vision import validate_concrete_remote_destination
 from .local_router import export_policy
 
 
 admin.site.unregister(User)
 admin.site.unregister(Group)
+
+
+class VisionPolicyForm(forms.ModelForm):
+    class Meta:
+        model = VisionPolicy
+        fields = "__all__"
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("remote_opt_in"):
+            try:
+                catalog = available_route_catalog()
+            except GatewayFailure as failure:
+                raise forms.ValidationError(str(failure))
+            destination = validate_concrete_remote_destination(
+                cleaned.get("remote_destination"),
+                catalog,
+            )
+            if destination is None:
+                raise forms.ValidationError(
+                    "Remote inspection requires a concrete OmniRoute vision destination; aliases are not allowed."
+                )
+        elif cleaned.get("remote_destination"):
+            cleaned["remote_destination"] = ""
+        return cleaned
+
+
+@admin.register(VisionPolicy)
+class VisionPolicyAdmin(admin.ModelAdmin):
+    form = VisionPolicyForm
+    list_display = (
+        "auxiliary_model",
+        "ocr_engine",
+        "ocr_device",
+        "placement",
+        "automatic_preparation",
+        "max_active_inspections",
+        "idle_seconds",
+        "remote_opt_in",
+        "remote_destination",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(ChatLimits)

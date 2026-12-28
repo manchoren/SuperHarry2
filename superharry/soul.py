@@ -15,7 +15,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from django.utils.translation import gettext, gettext_lazy, ngettext
 
 from .gateway import GatewayFailure, available_route_catalog
-from .models import ChatLimits, Conversation, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile
+from .models import ChatLimits, Conversation, ModelFavorite, ModelVisibility, TelegramLinkChallenge, UserProfile, VisionPolicy
 from .languages import SUPPORTED_INTERFACE_LANGUAGES
 from .telegram import active_telegram_link, create_telegram_challenge, revoke_telegram_link
 from .conversation_workspaces import close_workspace_admission
@@ -337,6 +337,7 @@ def settings(request):
     workspace_quota_form = WorkspaceQuotaForm(
         instance=ChatLimits.objects.get(pk=1),
     )
+    vision_policy = VisionPolicy.objects.get_or_create(pk=1)[0] if manage_models else None
     model_rows = []
     model_error = ""
     if manage_models:
@@ -391,6 +392,7 @@ def settings(request):
         "avatar_initial": request.user.first_name or request.user.username,
         "can_manage_models": manage_models,
         "workspace_quota_form": workspace_quota_form,
+        "vision_policy": vision_policy,
         "model_rows": model_rows,
         "model_error": model_error,
         "telegram_link": telegram_link,
