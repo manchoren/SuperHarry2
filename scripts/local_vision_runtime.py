@@ -2,26 +2,39 @@
 
 import argparse
 from collections import OrderedDict
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
+import ctypes
 
 
-def choose_vision_gpu_layers(free_vram_mib, chat_reservation_mib=4096):
-    """Choose GPU offload while keeping a chat-model VRAM reservation."""
+def choose_vision_gpu_layers(
+    free_vram_mib,
+    chat_reservation_mib=None,
+    chat_usage_mib=None,
+    total_vram_mib=None,
+):
+    """Choose GPU offload from live chat usage and GPU headroom."""
     if type(free_vram_mib) is not int or free_vram_mib < 0:
         return 0
-    if type(chat_reservation_mib) is not int or chat_reservation_mib < 0:
-        chat_reservation_mib = 4096
-    usable = free_vram_mib - chat_reservation_mib
-    if usable < 1024:
+    if type(chat_usage_mib) is int and chat_usage_mib >= 0:
+        usable = free_vram_mib
+        if type(total_vram_mib) is int and total_vram_mib > 0:
+            usable = max(0, total_vram_mib - chat_usage_mib)
+            usable = min(usable, free_vram_mib)
+    elif type(chat_reservation_mib) is int and chat_reservation_mib >= 0:
+        usable = max(0, free_vram_mib - chat_reservation_mib)
+    else:
+        usable = free_vram_mib
+    if usable < 2048:
         return 0
     if usable < 4096:
         return 12
@@ -54,6 +67,202 @@ def nvidia_smi_free_vram_mib():
     return max(values) if values else None
 
 
+def nvidia_smi_gpu_memory():
+    try:
+        result = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.total,memory.used,memory.free",
+                "--format=csv,noheader,nounits",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode:
+        return None
+    try:
+        total, used, free = [
+            int(value.strip())
+            for value in result.stdout.strip().split(",", 2)
+        ]
+    except (ValueError, AttributeError):
+        return None
+    return {"total_mib": total, "used_mib": used, "free_mib": free}
+
+
+def nvidia_smi_compute_apps():
+    try:
+        result = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,used_gpu_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return {}
+    if result.returncode:
+        return {}
+    applications = {}
+    for line in result.stdout.splitlines():
+        try:
+            pid_text, memory_text = (value.strip() for value in line.split(",", 1))
+            applications[int(pid_text)] = int(memory_text)
+        except (ValueError, AttributeError):
+            continue
+    return applications
+
+
+def windows_process_commands():
+    if os.name != "nt":
+        return {}
+    try:
+        result = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_Process | "
+                "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return {}
+    if result.returncode:
+        return {}
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return {}
+    rows = payload if isinstance(payload, list) else [payload] if isinstance(payload, dict) else []
+    commands = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        pid = row.get("ProcessId")
+        command = row.get("CommandLine")
+        if type(pid) is int and isinstance(command, str):
+            commands[pid] = command
+    return commands
+
+
+def chat_router_has_resident_model(chat_port=18084):
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{chat_port}/v1/models", timeout=3) as response:
+            payload = json.load(response)
+    except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError):
+        return False
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return False
+    return any(
+        isinstance(model, dict)
+        and isinstance(model.get("status"), dict)
+        and model["status"].get("value") not in (None, "unloaded")
+        for model in data
+    )
+
+
+def live_chat_vram_mib(chat_port=18084, vision_port=18086):
+    gpu = nvidia_smi_gpu_memory()
+    commands = windows_process_commands()
+    chat_matched = False
+    vision_gpu_layers = 0
+    for pid, command in commands.items():
+        command = commands.get(pid, "")
+        lowered = command.lower()
+        is_chat = (
+            f"--port {chat_port}" in lowered
+            or "router-active.ini" in lowered
+            or "ud-iq1_s" in lowered
+            or ("qwen3.5-4b.gguf" in lowered and "mmproj" not in lowered)
+        )
+        is_vision = (
+            f"--port {vision_port}" in lowered
+            or "vision.log" in lowered
+            or "qwen3.5-mmproj.gguf" in lowered
+        )
+        if is_chat and not is_vision:
+            chat_matched = True
+        if is_vision:
+            match = re.search(r"(?:^|\s)--n-gpu-layers\s+(\d+)", command)
+            if match:
+                vision_gpu_layers = max(vision_gpu_layers, int(match.group(1)))
+    if gpu is None:
+        return None
+    if not chat_matched and not chat_router_has_resident_model(chat_port):
+        return None
+    used = gpu["used_mib"]
+    if vision_gpu_layers:
+        vision_estimate = int(vision_gpu_layers * 45)
+        used = max(0, used - vision_estimate)
+    return max(0, used - 256)
+
+
+def windows_available_physical_mib():
+    if os.name != "nt":
+        try:
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            available = os.sysconf("SC_AVPHYS_PAGES")
+            return int(page_size * available / (1024 * 1024))
+        except (AttributeError, OSError, ValueError):
+            return None
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [
+            ("length", ctypes.c_ulong),
+            ("memory_load", ctypes.c_ulong),
+            ("total_phys", ctypes.c_ulonglong),
+            ("avail_phys", ctypes.c_ulonglong),
+            ("total_page_file", ctypes.c_ulonglong),
+            ("avail_page_file", ctypes.c_ulonglong),
+            ("total_virtual", ctypes.c_ulonglong),
+            ("avail_virtual", ctypes.c_ulonglong),
+            ("avail_extended_virtual", ctypes.c_ulonglong),
+        ]
+
+    status = MemoryStatus()
+    status.length = ctypes.sizeof(status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return int(status.avail_phys / (1024 * 1024))
+
+
+def vision_cpu_fit(
+    model_path,
+    mmproj_path,
+    *,
+    context_window=8192,
+    available_mib=None,
+):
+    model_path = Path(model_path)
+    mmproj_path = Path(mmproj_path)
+    try:
+        model_mib = model_path.stat().st_size / (1024 * 1024)
+        mmproj_mib = mmproj_path.stat().st_size / (1024 * 1024)
+    except OSError:
+        return False
+    context_mib = max(2048, int(context_window) // 4)
+    estimated_mib = model_mib + mmproj_mib + context_mib
+    available = windows_available_physical_mib() if available_mib is None else available_mib
+    if type(available) is not int or available < 0:
+        return False
+    return available - 2048 >= estimated_mib
+
+
 class AdaptiveVisionRuntime:
     def __init__(
         self,
@@ -63,6 +272,7 @@ class AdaptiveVisionRuntime:
         idle_seconds=300,
         process_starter=None,
         process_stop=None,
+        process_health=None,
         clock=None,
     ):
         if type(max_active_inspections) is not int or not 1 <= max_active_inspections <= 16:
@@ -76,6 +286,7 @@ class AdaptiveVisionRuntime:
         self.idle_seconds = idle_seconds
         self.process_starter = process_starter
         self.process_stop = process_stop
+        self.process_health = process_health
         self._clock = clock or time.monotonic
         self._lock = threading.Lock()
         self._ready = False
@@ -83,6 +294,7 @@ class AdaptiveVisionRuntime:
         self._active = 0
         self._pending = OrderedDict()
         self._jobs = {}
+        self._aborters = {}
         self._executor = ThreadPoolExecutor(
             max_workers=max_active_inspections,
             thread_name_prefix="superharry-local-vision",
@@ -91,14 +303,20 @@ class AdaptiveVisionRuntime:
 
     def warm(self):
         with self._lock:
-            if self._ready:
+            if self._ready and (
+                self.process_health is None or self.process_health()
+            ):
                 return True
+            if self._ready:
+                self._ready = False
             if self._starting:
                 return False
             self._starting = True
         ready = False
         try:
             ready = True if self.process_starter is None else bool(self.process_starter())
+            if ready and self.process_health is not None:
+                ready = bool(self.process_health())
         finally:
             with self._lock:
                 self._starting = False
@@ -124,6 +342,15 @@ class AdaptiveVisionRuntime:
             self._drain_locked()
             self._last_use = self._clock()
             return future
+
+    def register_abort(self, request_id, aborter):
+        if not callable(aborter):
+            return False
+        with self._lock:
+            if request_id not in self._jobs:
+                return False
+            self._aborters[request_id] = aborter
+            return True
 
     def _drain_locked(self):
         while self._active < self.max_active_inspections and self._pending:
@@ -152,37 +379,60 @@ class AdaptiveVisionRuntime:
             with self._lock:
                 self._active = max(0, self._active - 1)
                 self._jobs.pop(request_id, None)
+                self._aborters.pop(request_id, None)
                 self._last_use = self._clock()
                 self._drain_locked()
 
     def cancel(self, request_id):
+        aborter = None
         with self._lock:
             job = self._jobs.get(request_id)
             if job is None:
                 return False
             cancel_event, future = job
             cancel_event.set()
+            aborter = self._aborters.pop(request_id, None)
             if request_id in self._pending:
                 pending_future = self._pending.pop(request_id)[1]
                 pending_future.cancel()
                 self._jobs.pop(request_id, None)
-            return True
+        if aborter is not None:
+            try:
+                aborter()
+            except (OSError, RuntimeError):
+                pass
+        return True
 
     def idle_cleanup(self, now=None):
         stop = False
         with self._lock:
-            if not self._ready or self._active or self._pending or self._starting:
-                return False
-            current = self._clock() if now is None else now
-            if self._last_use is not None and current - self._last_use >= self.idle_seconds:
-                stop = True
+            if self._ready and self.process_health is not None and not self.process_health():
+                if self._active or self._pending or self._starting:
+                    return False
                 self._ready = False
                 self._last_use = None
+                stop = True
+            elif not self._ready or self._active or self._pending or self._starting:
+                return False
+            else:
+                current = self._clock() if now is None else now
+                if self._last_use is not None and current - self._last_use >= self.idle_seconds:
+                    stop = True
+                    self._ready = False
+                    self._last_use = None
         if stop and self.process_stop is not None:
             self.process_stop()
         return stop
 
     def status(self):
+        if self.process_health is not None:
+            try:
+                healthy = bool(self.process_health())
+            except (OSError, RuntimeError):
+                healthy = False
+            if not healthy:
+                with self._lock:
+                    self._ready = False
         with self._lock:
             return {
                 "ready": self._ready,
@@ -205,7 +455,7 @@ class VisionLlamaBackend:
         host="127.0.0.1",
         port=18086,
         context_window=8192,
-        chat_reservation_mib=4096,
+        chat_reservation_mib=0,
         log_file=None,
     ):
         self.server = str(server)
@@ -230,6 +480,23 @@ class VisionLlamaBackend:
                 return response.status == 200
         except (OSError, urllib.error.URLError, urllib.error.HTTPError):
             return False
+
+    def capacity_status(self):
+        gpu = nvidia_smi_gpu_memory()
+        chat_usage = live_chat_vram_mib()
+        if gpu is None:
+            gpu = {}
+        return {
+            "total_vram_mib": gpu.get("total_mib"),
+            "free_vram_mib": gpu.get("free_mib"),
+            "chat_vram_mib": chat_usage,
+            "cpu_available_mib": windows_available_physical_mib(),
+            "cpu_fit": vision_cpu_fit(
+                self.model,
+                self.mmproj,
+                context_window=self.context_window,
+            ),
+        }
 
     def command(self, gpu_layers):
         command = [
@@ -280,12 +547,25 @@ class VisionLlamaBackend:
             if self.process is not None and self.process.poll() is None and self.healthy():
                 return True
             self.stop()
-            free = nvidia_smi_free_vram_mib()
-            gpu_layers = choose_vision_gpu_layers(free, self.chat_reservation_mib)
+            gpu = nvidia_smi_gpu_memory()
+            free = gpu.get("free_mib") if gpu else nvidia_smi_free_vram_mib()
+            total = gpu.get("total_mib") if gpu else None
+            chat_usage = live_chat_vram_mib()
+            gpu_layers = choose_vision_gpu_layers(
+                free,
+                chat_usage_mib=chat_usage,
+                total_vram_mib=total,
+            )
             if gpu_layers and self._launch(gpu_layers) is not None:
                 return True
             if gpu_layers:
                 self.stop()
+            if not vision_cpu_fit(
+                self.model,
+                self.mmproj,
+                context_window=self.context_window,
+            ):
+                return False
             return self._launch(0) is not None
 
     def stop(self):
@@ -321,6 +601,7 @@ def run_vision_http_service(
         idle_seconds=idle_seconds,
         process_starter=backend.start_adaptive,
         process_stop=backend.stop,
+        process_health=backend.healthy,
     )
 
     class Handler(BaseHTTPRequestHandler):
@@ -360,6 +641,7 @@ def run_vision_http_service(
                 status = runtime.status()
                 status["gpu_layers"] = backend.gpu_layers
                 status["backend"] = backend.healthy()
+                status.update(backend.capacity_status())
                 self._send(200, _json_bytes(status))
                 return
             if path == "/v1/models":
@@ -425,8 +707,22 @@ def run_vision_http_service(
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
+                response = None
+                def abort_response():
+                    if response is not None:
+                        try:
+                            response.close()
+                        except (OSError, RuntimeError):
+                            pass
                 try:
                     with opener.open(request, timeout=600) as response:
+                        runtime.register_abort(request_id, abort_response)
+                        if cancel_event.is_set():
+                            try:
+                                response.close()
+                            except (OSError, RuntimeError):
+                                pass
+                            return {"status": 499, "body": b"", "content_type": "application/json"}
                         chunks = []
                         while True:
                             if cancel_event.is_set():
@@ -438,15 +734,22 @@ def run_vision_http_service(
                         content_type = response.headers.get("Content-Type", "application/json")
                         return {"status": response.status, "body": b"".join(chunks), "content_type": content_type}
                 except urllib.error.HTTPError as failure:
+                    if cancel_event.is_set():
+                        return {"status": 499, "body": b"", "content_type": "application/json"}
                     payload = failure.read(10 * 1024 * 1024)
                     return {"status": failure.code, "body": payload, "content_type": "application/json"}
                 except (OSError, urllib.error.URLError):
+                    if cancel_event.is_set():
+                        return {"status": 499, "body": b"", "content_type": "application/json"}
                     return {"status": 503, "body": _json_bytes({"error": "local vision inference unavailable"}), "content_type": "application/json"}
 
             try:
                 future = runtime.submit(request_id, forward)
                 try:
                     result = future.result(timeout=600)
+                except CancelledError:
+                    self._send(499, b"", "application/json", {"X-Vision-Request-ID": request_id})
+                    return
                 except TimeoutError:
                     runtime.cancel(request_id)
                     self._send(504, _json_bytes({"error": "local vision inference timed out"}))
@@ -488,7 +791,7 @@ def main(argv=None):
     parser.add_argument("--max-active", type=int, default=1)
     parser.add_argument("--max-queue", type=int, default=16)
     parser.add_argument("--idle-seconds", type=int, default=300)
-    parser.add_argument("--chat-reservation-mib", type=int, default=4096)
+    parser.add_argument("--chat-reservation-mib", type=int, default=0)
     parser.add_argument("--policy-file")
     parser.add_argument("--log-file")
     arguments = parser.parse_args(argv)

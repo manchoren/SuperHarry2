@@ -4,13 +4,48 @@ from unittest.mock import Mock
 
 
 class LocalVisionCapacityTests(unittest.TestCase):
-    def test_unknown_or_tight_vram_selects_cpu_and_headroom_selects_adaptive_gpu_layers(self):
+    def test_live_chat_usage_drives_gpu_headroom_not_a_fixed_reservation(self):
         from scripts.local_vision_runtime import choose_vision_gpu_layers
 
-        self.assertEqual(choose_vision_gpu_layers(None), 0)
-        self.assertEqual(choose_vision_gpu_layers(2334), 0)
-        self.assertEqual(choose_vision_gpu_layers(5120), 12)
-        self.assertEqual(choose_vision_gpu_layers(8192), 24)
+        self.assertEqual(choose_vision_gpu_layers(None, chat_usage_mib=4096), 0)
+        self.assertEqual(choose_vision_gpu_layers(2282, chat_usage_mib=3869), 12)
+        self.assertEqual(choose_vision_gpu_layers(4096, chat_usage_mib=2048), 24)
+
+    def test_cpu_fit_uses_model_projector_and_available_memory(self):
+        import tempfile
+        from pathlib import Path
+
+        from scripts.local_vision_runtime import vision_cpu_fit
+
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.gguf"
+            projector = Path(directory) / "projector.gguf"
+            model.write_bytes(b"x" * (1024 * 1024))
+            projector.write_bytes(b"x" * (1024 * 1024))
+            self.assertTrue(vision_cpu_fit(model, projector, context_window=8192, available_mib=16384))
+            self.assertFalse(vision_cpu_fit(model, projector, context_window=8192, available_mib=2048))
+
+    def test_live_chat_model_usage_is_measured_instead_of_reserved(self):
+        from unittest.mock import patch
+        from scripts.local_vision_runtime import live_chat_vram_mib
+
+        commands = {
+            19472: "llama-server --port 58446 --model UD-IQ1_S",
+            31340: "llama-server --port 18086 --n-gpu-layers 12 --mmproj Qwen3.5-mmproj.gguf",
+        }
+        with patch(
+            "scripts.local_vision_runtime.nvidia_smi_gpu_memory",
+            return_value={"total_mib": 6144, "used_mib": 5205, "free_mib": 939},
+        ), patch(
+            "scripts.local_vision_runtime.windows_process_commands",
+            return_value=commands,
+        ), patch(
+            "scripts.local_vision_runtime.chat_router_has_resident_model",
+            return_value=True,
+        ):
+            usage = live_chat_vram_mib()
+
+        self.assertEqual(usage, 4409)
 
 class LocalVisionRuntimeWarmupTests(unittest.TestCase):
     def test_concurrent_warm_requests_deduplicate_the_process_start(self):
@@ -87,3 +122,40 @@ class LocalVisionRuntimeWarmupTests(unittest.TestCase):
         self.assertEqual(first.result(timeout=2), "first")
         self.assertTrue(runtime.idle_cleanup(now=400))
         stopper.assert_called_once()
+
+    def test_cancel_closes_the_blocked_upstream_response(self):
+        from scripts.local_vision_runtime import AdaptiveVisionRuntime
+
+        abort = Mock()
+        runtime = AdaptiveVisionRuntime(
+            max_active_inspections=1,
+            max_queue=2,
+            idle_seconds=300,
+            process_starter=Mock(return_value=True),
+            process_stop=Mock(),
+        )
+        runtime.warm()
+        future = runtime.submit(
+            "blocked",
+            lambda cancel_event: (cancel_event.wait(2), "blocked")[1],
+        )
+        runtime.register_abort("blocked", abort)
+        self.assertTrue(runtime.cancel("blocked"))
+        abort.assert_called_once()
+
+    def test_warm_rechecks_backend_health_and_recovers_after_restart(self):
+        from scripts.local_vision_runtime import AdaptiveVisionRuntime
+
+        health = iter((False, True))
+        starter = Mock(return_value=True)
+        runtime = AdaptiveVisionRuntime(
+            max_active_inspections=1,
+            max_queue=2,
+            idle_seconds=300,
+            process_starter=starter,
+            process_health=lambda: next(health),
+            process_stop=Mock(),
+        )
+
+        self.assertFalse(runtime.warm())
+        self.assertTrue(runtime.warm())

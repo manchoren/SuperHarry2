@@ -7,7 +7,7 @@ import json
 from threading import Lock
 from urllib.request import ProxyHandler, Request, build_opener
 
-from .gateway import GatewayFailure, available_route_catalog
+from .gateway import GatewayFailure, available_route_catalog, stream_reply
 
 
 _WARMUP_EXECUTOR = ThreadPoolExecutor(
@@ -139,6 +139,23 @@ def native_vision_supported(selection, route_id, catalog):
     return resolve_native_vision_route(selection, route_id, catalog) is not None
 
 
+def resolve_local_vision_route(catalog):
+    if not isinstance(catalog, dict):
+        return None
+    routes = [
+        route_id
+        for route_id, route in catalog.items()
+        if isinstance(route_id, str)
+        and route_id.startswith("superharry-vision/")
+        and isinstance(route, dict)
+        and not any(
+            isinstance(route.get(field), list) and route.get(field)
+            for field in ("models", "targets", "routes", "autoTargets", "candidates")
+        )
+    ]
+    return sorted(routes)[0] if routes else None
+
+
 def should_warm_local_vision(
     selection,
     route_id,
@@ -174,8 +191,26 @@ def warm_local_vision(base_url=None, opener=None):
     )
     try:
         with client.open(request, timeout=5) as response:
-            return response.status in (200, 202)
-    except OSError:
+            payload = json.load(response)
+        if payload.get("ready") is not True:
+            return False
+        return local_vision_health(base_url=base_url, opener=opener)
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def local_vision_health(base_url=None, opener=None):
+    base_url = base_url or getattr(
+        settings,
+        "LOCAL_VISION_URL",
+        "http://host.docker.internal:18085",
+    )
+    client = opener or build_opener(ProxyHandler({}))
+    try:
+        with client.open(base_url.rstrip("/") + "/health", timeout=5) as response:
+            payload = json.load(response)
+            return response.status == 200 and payload.get("backend") is True
+    except (OSError, json.JSONDecodeError):
         return False
 
 
@@ -200,6 +235,46 @@ def cancel_local_vision_request(request_id, base_url=None, opener=None):
             return payload.get("cancelled") is True
     except (OSError, json.JSONDecodeError):
         return False
+
+
+def dispatch_local_vision_request(
+    messages,
+    *,
+    request_id=None,
+    catalog=None,
+    opener=None,
+):
+    """Dispatch one auxiliary image request only to the concrete local vision route."""
+    if not isinstance(messages, list) or not messages:
+        raise GatewayFailure("A local vision request requires messages.")
+    if catalog is None:
+        try:
+            catalog = available_route_catalog()
+        except GatewayFailure:
+            raise GatewayFailure("The local vision route catalog is unavailable.") from None
+    route = resolve_local_vision_route(catalog)
+    if route is None:
+        raise GatewayFailure("The local vision destination is unavailable.")
+    if not local_vision_health(opener=opener):
+        if not warm_local_vision(opener=opener):
+            raise GatewayFailure("The local vision runtime is unavailable.")
+    text = []
+    for event in stream_reply(
+        messages,
+        route_id=route,
+        max_tokens=512,
+        reasoning_effort="none",
+        total_timeout=600,
+        vision_request_id=request_id,
+    ):
+        if isinstance(event, str):
+            text.append(event)
+        elif isinstance(event, dict) and isinstance(event.get("text"), str):
+            text.append(event["text"])
+    return {
+        "route": route,
+        "text": "".join(text).strip(),
+    }
 
 
 def _warm_local_vision_rechecked(selection, route_id, policy, remote_vision_approval, source_key):
@@ -315,7 +390,7 @@ def resolve_chat_vision_dispatch(
     if native_route is not None:
         return native_route
     if vision_request:
-        return None
+        return resolve_local_vision_route(catalog)
     return route_id
 
 

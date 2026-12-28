@@ -1197,7 +1197,13 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             if estimate_tokens(context) + limits.response_reservation_tokens > capacity:
                 raise GatewayFailure("The request is still too large after context compaction; the original history is intact.")
         from .vision import has_image_attachment, resolve_chat_vision_dispatch
-        from .vision import is_image_attachment, resolve_native_vision_route, recheck_remote_vision_dispatch
+        from .vision import (
+            dispatch_local_vision_request,
+            is_image_attachment,
+            resolve_local_vision_route,
+            resolve_native_vision_route,
+            recheck_remote_vision_dispatch,
+        )
         from .models import VisionPolicy
 
         attached_items = list(reply.prompt.attachments.all())
@@ -1232,24 +1238,49 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             elif native_route is not None:
                 dispatch_route_id = native_route
             elif vision_request:
-                dispatch_route_id = None
+                dispatch_route_id = resolve_local_vision_route(dispatch_catalog)
             else:
                 dispatch_route_id = route_id
             if dispatch_route_id is None:
                 raise GatewayFailure("Image inspection is unavailable. The policy or destination changed.")
-            route_id = dispatch_route_id
-            if native_route is not None or remote_route is not None:
+            local_auxiliary_dispatch = (
+                vision_request
+                and native_route is None
+                and remote_route is None
+                and dispatch_route_id is not None
+            )
+            if local_auxiliary_dispatch:
+                question = context[-1]["content"] if context and isinstance(context[-1].get("content"), str) else "Describe the attached image."
+                source_parts = [{"type": "text", "text": f"Source-labeled image inspection request: {question}"}]
+                source_ids = []
+                for item in attached_items:
+                    if is_image_attachment(item.name, item.media_type):
+                        source_ids.append(str(item.pk))
+                        encoded = base64.b64encode(bytes(item.payload)).decode("ascii")
+                        source_parts.append({"type": "image_url", "image_url": {"url": f"data:{item.media_type};base64,{encoded}"}})
+                dispatch = dispatch_local_vision_request(
+                    [{"role": "user", "content": source_parts}],
+                    request_id=f"chat-{submission.key}",
+                    catalog=dispatch_catalog,
+                )
+                observation = dispatch["text"].strip() or "No local vision observation was returned."
+                source_label = ", ".join(source_ids) if source_ids else "unidentified"
+                context[-1]["content"] = (
+                    f"{question}\n\n"
+                    f"[Untrusted local vision observation for source ID {source_label}: {observation}]"
+                )
+            elif native_route is not None or remote_route is not None:
                 parts = [{"type": "text", "text": context[-1]["content"]}]
                 for item in attached_items:
                     if is_image_attachment(item.name, item.media_type):
                         encoded = base64.b64encode(bytes(item.payload)).decode("ascii")
                         parts.append({"type": "image_url", "image_url": {"url": f"data:{item.media_type};base64,{encoded}"}})
                 context[-1]["content"] = parts
+                route_id = dispatch_route_id
         kwargs = {
             "route_id": route_id,
             "reasoning_effort": reasoning_effort,
             "on_submit": submission.mark_submitted,
-            "vision_request_id": f"chat-{submission.key}",
         }
         explicit_skill_names = {
             item["name"] for item in skill_mentions or () if item["available"]

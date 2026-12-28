@@ -18,17 +18,20 @@
    - `warm_local_vision_async` deduplicates source starts and rechecks the live route catalog in the worker.
    - `should_warm_local_vision` rejects native-only, remote-approved and automatic-preparation-disabled cases.
    - Saved image uploads in chat schedule the warm-up; chat route execution rechecks native/remote dispatch.
+   - `dispatch_local_vision_request` resolves the concrete `superharry-vision/` route, rechecks `/health`, warms an unhealthy backend, and forwards image inspection through OmniRoute without replacing the selected chat route.
 
 3. Adaptive placement and chat protection
    - Host VRAM before warm-up: 2282 MiB free, 3862 MiB used.
-   - Adaptive selection reported 0 GPU layers because the chat reservation protected the main model.
-   - The vision backend loaded the Qwen 3.5 4B GGUF and its Qwen 3.5 mmproj CPU-only.
+   - The rebuilt runtime measured live GPU chat/headroom and loaded 12 vision GPU layers while the resident chat model remained active.
+   - CPU-fit is measured from model/projector files, 8192 context overhead and live available physical memory; GPU allocation failure retries CPU-only rather than using a fixed chat reservation.
+   - The vision backend loaded the Qwen 3.5 4B GGUF and Qwen 3.5 mmproj.
    - The existing chat llama.cpp process remained resident and returned `MAIN_CHAT_OK` while vision returned a real image answer.
 
 4. Bounded queue, concurrency, cancellation and idle cleanup
    - Unit tests cover concurrent start deduplication, 1 active slot, 16 configured queue capacity, cancellation release and idle cleanup.
    - The runtime status endpoint reports active/queued counts, idle timeout and backend health.
    - Idle cleanup and process recovery call only the dedicated vision backend; they do not stop chat.
+   - A live blocked request with `X-Vision-Request-ID: cancel-validation` returned HTTP 499 after `/cancel`, and the runtime closed the blocked upstream response.
 
 ## Exact commands and results
 
@@ -37,7 +40,11 @@ $env:DJANGO_SETTINGS_MODULE="superharry.settings"
 $env:DJANGO_SECRET_KEY="synthetic-test-key"
 $env:DJANGO_DATABASE_PATH=":memory:"
 python -m django test tests.test_local_vision_runtime tests.test_vision_policy tests.test_provision
-Ran 31 tests in 1.634s
+Ran 38 tests in 1.803s
+OK
+
+python -m django test tests.test_local_vision_runtime tests.test_vision_policy tests.test_provision tests.test_chat_turns.CoordinatedTurnTests
+Ran 75 tests in 2.184s
 OK
 
 python -m django check
@@ -61,13 +68,16 @@ nvidia-smi --query-gpu=name,memory.used,memory.free --format=csv,noheader
 NVIDIA GeForce RTX 2060, 3869 MiB used, 2087 MiB free
 
 GET http://127.0.0.1:18085/status
-{"ready":true,"active":0,"queued":0,"max_active":1,"max_queue":16,"idle_seconds":300,"gpu_layers":0,"backend":true}
+{"ready":true,"active":0,"queued":0,"max_active":1,"max_queue":16,"idle_seconds":300,"gpu_layers":12,"backend":true,"total_vram_mib":6144,"free_vram_mib":750}
 
 POST http://127.0.0.1:18085/v1/chat/completions
 Synthetic 1x1 PNG reply: "The visible image is black."
 
 POST http://127.0.0.1:18084/v1/chat/completions
 Synthetic main-chat reply: "MAIN_CHAT_OK"
+
+POST http://127.0.0.1:18085/cancel
+Blocked request ID "cancel-validation" returned HTTP 499 after cancellation; the runtime closed the upstream llama.cpp response.
 
 Stop the host vision proxy:
 - port 18085 stopped

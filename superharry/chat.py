@@ -1877,7 +1877,17 @@ def send(request, conversation_id=None):
             "Image inspection is unavailable for the selected route.",
             400,
         )
-    route_id = dispatch_route_id
+    from .vision import resolve_local_vision_route
+    local_vision_route = resolve_local_vision_route(route_catalog)
+    if (
+        has_image
+        and vision_request
+        and not remote_vision_approval
+        and dispatch_route_id == local_vision_route
+    ):
+        pass
+    else:
+        route_id = dispatch_route_id
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
     auto_tool_discovery = request.POST.get("auto_tool_discovery", "on") != "off"
     auto_accept_browsing = request.POST.get("auto_accept_browsing") == "on"

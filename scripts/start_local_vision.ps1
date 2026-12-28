@@ -33,6 +33,5 @@ Set-Location $root
     --max-active $maxActive `
     --max-queue 16 `
     --idle-seconds $idleSeconds `
-    --chat-reservation-mib 4096 `
     --log-file (Join-Path $ModelDirectory "vision.log")
 exit $LASTEXITCODE

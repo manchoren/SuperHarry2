@@ -8,6 +8,177 @@ from unittest.mock import patch
 
 
 class VisionRouteResolutionTests(SimpleTestCase):
+    databases = {"default"}
+    def test_text_and_unknown_chat_routes_resolve_the_concrete_local_vision_destination(self):
+        from superharry.vision import resolve_chat_vision_dispatch, resolve_local_vision_route
+
+        catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+
+        self.assertEqual(
+            resolve_local_vision_route(catalog),
+            "superharry-vision/qwen3.5:4b",
+        )
+        catalog["superharry-vision/qwen3.5:4b"].pop("capabilities")
+        self.assertEqual(
+            resolve_local_vision_route(catalog),
+            "superharry-vision/qwen3.5:4b",
+        )
+        self.assertEqual(
+            resolve_chat_vision_dispatch(
+                get_user_model()(username="local-vision"),
+                "explicit",
+                "provider/text",
+                catalog,
+                True,
+                vision_request=True,
+            ),
+            "superharry-vision/qwen3.5:4b",
+        )
+
+    def test_local_auxiliary_dispatch_warms_health_and_uses_the_local_route(self):
+        from superharry.vision import dispatch_local_vision_request
+
+        catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        messages = [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is in this image?"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,cGl4ZWw="}},
+            ],
+        }]
+
+        with patch(
+            "superharry.vision.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.local_vision_health",
+            return_value=True,
+        ), patch(
+            "superharry.vision.warm_local_vision",
+            return_value=True,
+        ) as warm, patch(
+            "superharry.vision.stream_reply",
+            return_value=iter(["A", " red", " box"]),
+        ) as stream:
+            result = dispatch_local_vision_request(
+                messages,
+                request_id="chat-local-test",
+                catalog=catalog,
+            )
+
+        self.assertEqual(result["route"], "superharry-vision/qwen3.5:4b")
+        self.assertEqual(result["text"], "A red box")
+        warm.assert_not_called()
+        self.assertEqual(stream.call_args.kwargs["route_id"], "superharry-vision/qwen3.5:4b")
+        self.assertEqual(stream.call_args.kwargs["vision_request_id"], "chat-local-test")
+
+    def test_local_auxiliary_dispatch_warms_a_unhealthy_backend_then_rechecks(self):
+        from superharry.vision import dispatch_local_vision_request
+
+        catalog = {
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+            },
+        }
+        messages = [{"role": "user", "content": "Inspect the image"}]
+        with patch(
+            "superharry.vision.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.local_vision_health",
+            return_value=False,
+        ), patch(
+            "superharry.vision.warm_local_vision",
+            return_value=True,
+        ) as warm, patch(
+            "superharry.vision.stream_reply",
+            return_value=iter(["Recovered"]),
+        ):
+            result = dispatch_local_vision_request(messages, request_id="health-recovery")
+
+        warm.assert_called_once()
+        self.assertEqual(result["text"], "Recovered")
+
+    def test_public_chat_keeps_text_route_and_dispatches_auxiliary_image_separately(self):
+        from superharry.models import VisionPolicy
+
+        staff = get_user_model().objects.create_user(
+            username="local-vision-chat",
+            is_staff=True,
+        )
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.automatic_preparation = True
+        policy.save()
+        catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured["messages"] = messages
+            captured.update(kwargs)
+            yield "The chat route answered."
+
+        self.client.force_login(staff)
+        with patch(
+            "superharry.chat.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.chat_turns.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.dispatch_local_vision_request",
+            return_value={"route": "superharry-vision/qwen3.5:4b", "text": "A red box"},
+        ) as local_dispatch, patch(
+            "superharry.chat.stream_reply",
+            fake_stream_reply,
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "What is in the image?",
+                "model": "provider/text",
+                "vision_request": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(response.streaming_content)
+
+        self.assertEqual(captured["route_id"], "provider/text")
+        local_dispatch.assert_called_once()
+        auxiliary = local_dispatch.call_args.args[0][0]["content"]
+        self.assertTrue(any(part["type"] == "image_url" for part in auxiliary if isinstance(part, dict)))
+
     def test_local_warmup_only_applies_to_eligible_unknown_or_text_routes(self):
         from superharry.vision import should_warm_local_vision
 
