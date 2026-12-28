@@ -7,6 +7,45 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from unittest.mock import patch
 
 
+class VisionSavedSourceWarmupTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(username="saved-source-vision", is_staff=True)
+
+    def test_remote_approved_saved_source_does_not_warm_local_vision(self):
+        from superharry.models import VisionPolicy
+
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/remote"
+        policy.save()
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+            "provider/remote": {"id": "provider/remote", "capabilities": {"supportsVision": True}},
+        }
+        self.client.force_login(self.staff)
+        with patch(
+            "superharry.chat.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision._WARMUP_EXECUTOR.submit",
+        ) as submit:
+            response = self.client.post("/chat/sources/upload/", {
+                "memory_enabled": "on",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "saved.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+
+        self.assertEqual(response.status_code, 200)
+        submit.assert_not_called()
+
+
 class VisionRouteResolutionTests(SimpleTestCase):
     databases = {"default"}
     def test_text_and_unknown_chat_routes_resolve_the_concrete_local_vision_destination(self):

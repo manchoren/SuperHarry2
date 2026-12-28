@@ -844,6 +844,7 @@ def upload_sources(request):
     except GatewayFailure:
         warm_catalog = {}
     warm_policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+    remote_vision_approval = request.POST.get("remote_vision_approval") in ("1", "true", "yes", "on")
     for source in _conversation_sources(request.user, conversation):
         if is_image_attachment(source.name, source.media_type):
             warm_local_vision_async(
@@ -852,6 +853,7 @@ def upload_sources(request):
                 warm_catalog,
                 warm_policy,
                 source_key=f"source:{source.pk}",
+                remote_vision_approval=remote_vision_approval,
             )
     return JsonResponse({
         "conversation_id": conversation.pk,
@@ -901,6 +903,7 @@ def upload_conversation_sources(request, conversation_id):
     except GatewayFailure:
         warm_catalog = {}
     warm_policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+    remote_vision_approval = request.POST.get("remote_vision_approval") in ("1", "true", "yes", "on")
     for source in created:
         if is_image_attachment(source.name, source.media_type):
             warm_local_vision_async(
@@ -909,6 +912,7 @@ def upload_conversation_sources(request, conversation_id):
                 warm_catalog,
                 warm_policy,
                 source_key=f"source:{source.pk}",
+                remote_vision_approval=remote_vision_approval,
             )
     return JsonResponse({
         "conversation_id": conversation.pk,
@@ -1940,6 +1944,7 @@ def send(request, conversation_id=None):
                     warm_catalog,
                     warm_policy,
                     source_key=f"source:{item.pk}",
+                    remote_vision_approval=remote_vision_approval,
                 )
         if ConversationWorkspace.objects.filter(conversation=target, owner=request.user).exists():
             from .conversation_workspaces import recover_workspace

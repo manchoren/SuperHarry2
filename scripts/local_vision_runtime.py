@@ -7,7 +7,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import threading
 import time
@@ -18,7 +17,6 @@ import ctypes
 
 def choose_vision_gpu_layers(
     free_vram_mib,
-    chat_reservation_mib=None,
     chat_usage_mib=None,
     total_vram_mib=None,
 ):
@@ -30,10 +28,8 @@ def choose_vision_gpu_layers(
         if type(total_vram_mib) is int and total_vram_mib > 0:
             usable = max(0, total_vram_mib - chat_usage_mib)
             usable = min(usable, free_vram_mib)
-    elif type(chat_reservation_mib) is int and chat_reservation_mib >= 0:
-        usable = max(0, free_vram_mib - chat_reservation_mib)
     else:
-        usable = free_vram_mib
+        return 0
     if usable < 2048:
         return 0
     if usable < 4096:
@@ -179,10 +175,17 @@ def chat_router_has_resident_model(chat_port=18084):
 
 def live_chat_vram_mib(chat_port=18084, vision_port=18086):
     gpu = nvidia_smi_gpu_memory()
+    if gpu is None:
+        return None
+    if not chat_router_has_resident_model(chat_port):
+        return None
+    applications = nvidia_smi_compute_apps()
+    if not applications:
+        return None
     commands = windows_process_commands()
-    chat_matched = False
-    vision_gpu_layers = 0
-    for pid, command in commands.items():
+    chat_usage = 0
+    matched = False
+    for pid, usage in applications.items():
         command = commands.get(pid, "")
         lowered = command.lower()
         is_chat = (
@@ -197,20 +200,9 @@ def live_chat_vram_mib(chat_port=18084, vision_port=18086):
             or "qwen3.5-mmproj.gguf" in lowered
         )
         if is_chat and not is_vision:
-            chat_matched = True
-        if is_vision:
-            match = re.search(r"(?:^|\s)--n-gpu-layers\s+(\d+)", command)
-            if match:
-                vision_gpu_layers = max(vision_gpu_layers, int(match.group(1)))
-    if gpu is None:
-        return None
-    if not chat_matched and not chat_router_has_resident_model(chat_port):
-        return None
-    used = gpu["used_mib"]
-    if vision_gpu_layers:
-        vision_estimate = int(vision_gpu_layers * 45)
-        used = max(0, used - vision_estimate)
-    return max(0, used - 256)
+            chat_usage += usage
+            matched = True
+    return chat_usage if matched else None
 
 
 def windows_available_physical_mib():
@@ -424,6 +416,17 @@ class AdaptiveVisionRuntime:
             self.process_stop()
         return stop
 
+    def stop(self):
+        with self._lock:
+            if self._active or self._pending or self._starting:
+                return False
+            self._ready = False
+            self._last_use = None
+            stop = self.process_stop
+        if stop is not None:
+            stop()
+        return True
+
     def status(self):
         if self.process_health is not None:
             try:
@@ -455,7 +458,6 @@ class VisionLlamaBackend:
         host="127.0.0.1",
         port=18086,
         context_window=8192,
-        chat_reservation_mib=0,
         log_file=None,
     ):
         self.server = str(server)
@@ -464,7 +466,6 @@ class VisionLlamaBackend:
         self.host = host
         self.port = port
         self.context_window = context_window
-        self.chat_reservation_mib = chat_reservation_mib
         self.log_file = str(log_file or "local-vision.log")
         self.process = None
         self.gpu_layers = 0
@@ -486,10 +487,15 @@ class VisionLlamaBackend:
         chat_usage = live_chat_vram_mib()
         if gpu is None:
             gpu = {}
+        if type(chat_usage) is int and chat_usage >= 0:
+            capacity_state = "process-specific"
+        else:
+            capacity_state = "chat-capacity-unknown"
         return {
             "total_vram_mib": gpu.get("total_mib"),
             "free_vram_mib": gpu.get("free_mib"),
             "chat_vram_mib": chat_usage,
+            "capacity_state": capacity_state,
             "cpu_available_mib": windows_available_physical_mib(),
             "cpu_fit": vision_cpu_fit(
                 self.model,
@@ -665,6 +671,10 @@ def run_vision_http_service(
                 cleaned = runtime.idle_cleanup()
                 self._send(200, _json_bytes({"cleaned": cleaned, "status": runtime.status()}))
                 return
+            if path == "/stop":
+                stopped = runtime.stop()
+                self._send(200, _json_bytes({"stopped": stopped, "status": runtime.status()}))
+                return
             if path == "/cancel":
                 try:
                     payload = json.loads(self._body())
@@ -791,7 +801,6 @@ def main(argv=None):
     parser.add_argument("--max-active", type=int, default=1)
     parser.add_argument("--max-queue", type=int, default=16)
     parser.add_argument("--idle-seconds", type=int, default=300)
-    parser.add_argument("--chat-reservation-mib", type=int, default=0)
     parser.add_argument("--policy-file")
     parser.add_argument("--log-file")
     arguments = parser.parse_args(argv)
@@ -822,7 +831,6 @@ def main(argv=None):
         host=arguments.host,
         port=arguments.backend_port,
         context_window=arguments.context_window,
-        chat_reservation_mib=arguments.chat_reservation_mib,
         log_file=arguments.log_file or str(model.parent / "vision.log"),
     )
     try:
