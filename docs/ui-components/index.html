@@ -151,8 +151,10 @@
                 <summary class="sh-button sh-button-quiet"><svg class="sh-icon"><use href="#icon-clip"/></svg> Attach files</summary>
                 <div class="sh-popover"><label class="sh-field">Choose files <input type="file" multiple></label></div>
               </details>
-              <label class="remote-full-image-consent sh-check" for="catalog-full-image-consent">
-                <input id="catalog-full-image-consent" type="checkbox" aria-describedby="catalog-full-image-help">
+              <label class="remote-full-image-control sh-check" for="catalog-full-image-consent">
+                <input type="hidden" name="vision_request" value="off">
+                <input type="hidden" name="remote_vision_approval" value="off">
+                <input id="catalog-full-image-consent" type="checkbox" name="remote_vision_approval" value="1" aria-describedby="catalog-full-image-help" data-policy-available="true">
                 <span>Approve remote full-image inspection</span>
                 <small id="catalog-full-image-help">Sends the complete attached image once to the approved concrete route provider/vision.</small>
               </label>

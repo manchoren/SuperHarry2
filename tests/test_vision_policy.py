@@ -174,17 +174,14 @@ class VisionPolicyApiTests(TestCase):
         response = self.client.get("/settings/vision-policy/")
         self.assertEqual(response.status_code, 403)
 
-    def test_explicit_staff_user_can_dispatch_confirmed_native_image_route(self):
-        staff = get_user_model().objects.create_user(
-            username="explicit-vision-staff",
-            is_staff=True,
-        )
-        self.client.force_login(staff)
+    def test_regular_user_can_dispatch_confirmed_native_image_route(self):
+        self.client.force_login(self.regular)
         png = b"\x89PNG\r\n\x1a\nsynthetic"
         captured = {}
 
         def fake_stream_reply(messages, **kwargs):
             captured.update(kwargs)
+            captured["messages"] = messages
             yield "inspected"
 
         catalog = {
@@ -212,6 +209,13 @@ class VisionPolicyApiTests(TestCase):
             list(response.streaming_content)
 
         self.assertEqual(captured["route_id"], "provider/vision")
+        self.assertTrue(any(
+            part.get("type") == "image_url"
+            for message in captured["messages"]
+            if isinstance(message.get("content"), list)
+            for part in message["content"]
+            if isinstance(part, dict)
+        ))
 
     def test_remote_opt_in_dispatches_concretely_then_revocation_fails_closed(self):
         from superharry.models import VisionPolicy
@@ -681,7 +685,7 @@ class VisionPolicyApiTests(TestCase):
             preferred_model="provider/scheduled",
         )
         catalog = {
-            "provider/scheduled": {"id": "provider/scheduled", "capabilities": {"supportsVision": False}},
+            "provider/scheduled": {"id": "provider/scheduled", "capabilities": {"supportsVision": True}},
             "provider/conversation": {"id": "provider/conversation", "capabilities": {"supportsVision": True}},
         }
         captured = {}
@@ -702,7 +706,7 @@ class VisionPolicyApiTests(TestCase):
             run_due()
 
         self.assertEqual(captured["route_id"], "provider/scheduled")
-        self.assertFalse(any(
+        self.assertTrue(any(
             part.get("type") == "image_url"
             for message in captured.get("messages", [])
             if isinstance(message.get("content"), list)
