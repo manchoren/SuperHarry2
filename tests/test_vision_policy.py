@@ -388,8 +388,23 @@ class VisionPolicyApiTests(TestCase):
         self.assertContains(page, 'name="remote_vision_approval"')
         self.assertContains(page, 'name="vision_request"')
         self.assertContains(page, "Approve remote full-image inspection")
-        self.assertContains(page, "complete attached image once")
-        self.assertNotContains(page, 'id="remote-pixel-inspection" disabled')
+        self.assertContains(page, 'data-policy-available="false" disabled')
+
+        text_catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+            "provider/remote": {"id": "provider/remote", "capabilities": {"supportsVision": True}},
+        }
+        policy.remote_destination = "provider/remote"
+        policy.save()
+        with patch("superharry.chat.available_route_catalog", return_value=text_catalog), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            remote_page = self.client.get("/")
+        self.assertContains(remote_page, 'id="remote-pixel-inspection"')
+        self.assertNotContains(remote_page, 'aria-describedby="remote-pixel-help" disabled')
+        self.assertContains(remote_page, "complete attached image once")
 
         policy.remote_opt_in = False
         policy.save()
@@ -401,7 +416,7 @@ class VisionPolicyApiTests(TestCase):
         ):
             page = self.client.get("/")
         self.assertContains(page, 'id="remote-pixel-inspection"')
-        self.assertContains(page, 'aria-describedby="remote-pixel-help" disabled')
+        self.assertContains(page, 'data-policy-available="false" disabled')
 
         self.client.force_login(self.regular)
         policy.remote_opt_in = True
@@ -414,7 +429,147 @@ class VisionPolicyApiTests(TestCase):
         ):
             regular_page = self.client.get("/")
         self.assertContains(regular_page, 'id="remote-pixel-inspection"')
-        self.assertContains(regular_page, 'aria-describedby="remote-pixel-help" disabled')
+        self.assertContains(regular_page, 'data-policy-available="false" disabled')
+
+    def test_native_route_rejects_remote_approval_and_remote_route_accepts_it(self):
+        staff = get_user_model().objects.create_user(
+            username="native-vs-remote-staff",
+            is_staff=True,
+        )
+        from superharry.models import VisionPolicy
+
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/remote"
+        policy.save()
+
+        native_catalog = {
+            "provider/native": {
+                "id": "provider/native",
+                "capabilities": {"supportsVision": True},
+            },
+            "provider/remote": {
+                "id": "provider/remote",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        self.client.force_login(staff)
+        with patch("superharry.chat.available_route_catalog", return_value=native_catalog), self.settings(
+            CHAT_MODEL="provider/native",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            denied = self.client.post("/chat/send/", {
+                "message": "Inspect the native image",
+                "model": "provider/native",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+        self.assertEqual(denied.status_code, 400)
+
+        remote_catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "provider/remote": {
+                "id": "provider/remote",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            yield "remote inspected"
+
+        with patch("superharry.chat.available_route_catalog", return_value=remote_catalog), patch(
+            "superharry.chat.stream_reply", fake_stream_reply
+        ), patch("superharry.chat_turns.available_route_catalog", return_value=remote_catalog), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            approved = self.client.post("/chat/send/", {
+                "message": "Inspect on the approved remote route",
+                "model": "provider/text",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(approved.streaming_content)
+        self.assertEqual(captured["route_id"], "provider/remote")
+
+    def test_route_change_after_admission_rechecks_remote_approval_and_native_support(self):
+        from superharry.models import VisionPolicy
+
+        staff = get_user_model().objects.create_user(username="route-change-staff", is_staff=True)
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/remote"
+        policy.save()
+        self.client.force_login(staff)
+
+        text_catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+            "provider/remote": {"id": "provider/remote", "capabilities": {"supportsVision": True}},
+        }
+        def fake_stream_reply(messages, **kwargs):
+            yield "remote inspected"
+        with patch("superharry.chat.available_route_catalog", return_value=text_catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=text_catalog
+        ), patch(
+            "superharry.chat.stream_reply", fake_stream_reply
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            first = self.client.post("/chat/send/", {
+                "message": "First remote request",
+                "model": "provider/text",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(first.streaming_content)
+
+        native_catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": True}},
+            "provider/remote": {"id": "provider/remote", "capabilities": {"supportsVision": True}},
+        }
+        with patch("superharry.chat.available_route_catalog", return_value=native_catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=native_catalog
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            changed = self.client.post("/chat/send/", {
+                "message": "Route changed to native",
+                "model": "provider/text",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+        self.assertEqual(changed.status_code, 400)
 
     def test_attachment_without_requested_inspection_preserves_normal_route(self):
         self.client.force_login(self.regular)

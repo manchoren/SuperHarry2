@@ -165,15 +165,19 @@ def resolve_chat_vision_dispatch(
     if not has_image or not vision_request:
         return route_id
     native_route = resolve_native_vision_route(model_selection, route_id, catalog)
-    if native_route is not None:
-        return native_route
     if not remote_vision_approval:
+        if native_route is not None:
+            return native_route
         return None
     from .models import VisionPolicy
 
     policy = VisionPolicy.objects.get_or_create(pk=1)[0]
     remote_route = recheck_remote_vision_dispatch(user, policy, catalog)
     if remote_route is not None:
+        if route_id == remote_route:
+            return remote_route
+        if native_route is not None:
+            return None
         return remote_route
     return None
 

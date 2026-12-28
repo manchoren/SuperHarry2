@@ -35,6 +35,7 @@ from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatS
 from .vision import (
     has_image_attachment,
     is_vision_staff_authorized,
+    resolve_native_vision_route,
     resolve_chat_vision_dispatch,
     validate_concrete_remote_destination,
 )
@@ -1084,6 +1085,9 @@ def page(request, conversation_id=None):
     for option in model_options:
         option_route = conversation_route_id(option["id"])
         option["context_limit"] = context_token_limit(option["id"], option_route, route_catalog, limits)
+        option["native_vision"] = (
+            resolve_native_vision_route(option["id"], option_route, route_catalog) is not None
+        )
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
     route_id = conversation_route_id(model_selection)
@@ -1104,6 +1108,11 @@ def page(request, conversation_id=None):
         remote_pixel_inspection_available = (
             policy.remote_opt_in
             and bool(approved_remote_destination)
+            and resolve_native_vision_route(
+                model_selection,
+                route_id,
+                route_catalog,
+            ) is None
         )
     return render(request, "chat.html", {
         "conversation_groups": conversation_groups(request.user, conversation),
