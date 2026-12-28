@@ -100,7 +100,7 @@ def _response_lines(response, deadline):
 
 
 def stream_reply(messages, *, route_id, max_tokens=None, reasoning_effort="none", on_submit=None, tools=None, gateway_url=None,
-                 gateway_api_key=None, total_timeout=None):
+                 gateway_api_key=None, total_timeout=None, vision_request_id=None):
     if total_timeout is not None and (
         isinstance(total_timeout, bool) or not isinstance(total_timeout, (int, float))
         or not math.isfinite(total_timeout) or total_timeout <= 0
@@ -113,6 +113,8 @@ def stream_reply(messages, *, route_id, max_tokens=None, reasoning_effort="none"
         payload["max_tokens"] = max_tokens
     if reasoning_effort != "none":
         payload["reasoning_effort"] = reasoning_effort
+    if isinstance(vision_request_id, str) and vision_request_id:
+        payload["user"] = vision_request_id
     gateway_url = settings.OMNIROUTE_URL if gateway_url is None else gateway_url
     gateway_api_key = settings.OMNIROUTE_API_KEY if gateway_api_key is None else gateway_api_key
     request = Request(
@@ -122,6 +124,7 @@ def stream_reply(messages, *, route_id, max_tokens=None, reasoning_effort="none"
             "Authorization": f"Bearer {gateway_api_key}",
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
+            **({"X-Vision-Request-ID": vision_request_id} if isinstance(vision_request_id, str) and vision_request_id else {}),
         },
     )
     opener = build_opener(ProxyHandler({}), NoRedirect())

@@ -50,6 +50,9 @@ The chat request path for confirmed image support on every concrete candidate ro
 **Remote vision destination**:
 A concrete OmniRoute route with confirmed vision support that staff explicitly opt into. Free and Auto aliases are prohibited.
 
+**Local vision runtime**:
+A separate host llama.cpp process for auxiliary image inspection. It is not a chat route, model fallback or native image input path.
+
 ## Skills and files
 
 **Skill operation**

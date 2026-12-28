@@ -8,6 +8,93 @@ from unittest.mock import patch
 
 
 class VisionRouteResolutionTests(SimpleTestCase):
+    def test_local_warmup_only_applies_to_eligible_unknown_or_text_routes(self):
+        from superharry.vision import should_warm_local_vision
+
+        policy = {
+            "automatic_preparation": True,
+            "remote_opt_in": False,
+            "remote_destination": "",
+        }
+        text_catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        native_catalog = {
+            "provider/native": {"id": "provider/native", "capabilities": {"supportsVision": True}},
+        }
+
+        self.assertTrue(
+            should_warm_local_vision(
+                "explicit",
+                "provider/text",
+                text_catalog,
+                policy,
+            )
+        )
+        self.assertTrue(
+            should_warm_local_vision(
+                "explicit",
+                "provider/unknown",
+                {},
+                policy,
+            )
+        )
+        self.assertFalse(
+            should_warm_local_vision(
+                "explicit",
+                "provider/native",
+                native_catalog,
+                policy,
+            )
+        )
+        self.assertFalse(
+            should_warm_local_vision(
+                "explicit",
+                "provider/text",
+                text_catalog,
+                policy,
+                remote_vision_approval=True,
+            )
+        )
+        policy["automatic_preparation"] = False
+        self.assertFalse(
+            should_warm_local_vision(
+                "explicit",
+                "provider/text",
+                text_catalog,
+                policy,
+            )
+        )
+
+    def test_async_warmup_deduplicates_only_eligible_text_or_unknown_sources(self):
+        from superharry.vision import warm_local_vision_async
+
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        policy = {"automatic_preparation": True}
+        executor = __import__("unittest.mock", fromlist=["Mock"]).Mock()
+        first = warm_local_vision_async(
+            "explicit",
+            "provider/text",
+            catalog,
+            policy,
+            executor=executor,
+            source_key="source-1",
+        )
+        second = warm_local_vision_async(
+            "explicit",
+            "provider/text",
+            catalog,
+            policy,
+            executor=executor,
+            source_key="source-1",
+        )
+
+        self.assertTrue(first)
+        self.assertFalse(second)
+        executor.submit.assert_called_once()
+
     def test_explicit_route_resolves_native_only_when_image_support_is_confirmed(self):
         from superharry.vision import resolve_native_vision_route
 

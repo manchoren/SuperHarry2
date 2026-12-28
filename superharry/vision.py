@@ -2,8 +2,20 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
+from concurrent.futures import ThreadPoolExecutor
+import json
+from threading import Lock
+from urllib.request import ProxyHandler, Request, build_opener
 
 from .gateway import GatewayFailure, available_route_catalog
+
+
+_WARMUP_EXECUTOR = ThreadPoolExecutor(
+    max_workers=1,
+    thread_name_prefix="superharry-local-vision-warmup",
+)
+_WARMUP_KEYS = set()
+_WARMUP_LOCK = Lock()
 
 
 ROUTE_ALIASES = frozenset({"free", "auto", "superharry-free", "superharry-auto"})
@@ -125,6 +137,123 @@ def resolve_native_vision_route(selection, route_id, catalog):
 
 def native_vision_supported(selection, route_id, catalog):
     return resolve_native_vision_route(selection, route_id, catalog) is not None
+
+
+def should_warm_local_vision(
+    selection,
+    route_id,
+    catalog,
+    policy,
+    *,
+    remote_vision_approval=False,
+):
+    """Whether saved image sources are eligible for local auxiliary warm-up."""
+    if remote_vision_approval:
+        return False
+    if isinstance(policy, dict):
+        automatic_preparation = policy.get("automatic_preparation")
+    else:
+        automatic_preparation = getattr(policy, "automatic_preparation", True)
+    if automatic_preparation is False:
+        return False
+    return resolve_native_vision_route(selection, route_id, catalog) is None
+
+
+def warm_local_vision(base_url=None, opener=None):
+    base_url = base_url or getattr(
+        settings,
+        "LOCAL_VISION_URL",
+        "http://host.docker.internal:18085",
+    )
+    client = opener or build_opener(ProxyHandler({}))
+    request = Request(
+        base_url.rstrip("/") + "/warm",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with client.open(request, timeout=5) as response:
+            return response.status in (200, 202)
+    except OSError:
+        return False
+
+
+def cancel_local_vision_request(request_id, base_url=None, opener=None):
+    if not isinstance(request_id, str) or not request_id:
+        return False
+    base_url = base_url or getattr(
+        settings,
+        "LOCAL_VISION_URL",
+        "http://host.docker.internal:18085",
+    )
+    client = opener or build_opener(ProxyHandler({}))
+    request = Request(
+        base_url.rstrip("/") + "/cancel",
+        data=json.dumps({"request_id": request_id}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with client.open(request, timeout=5) as response:
+            payload = json.load(response)
+            return payload.get("cancelled") is True
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def _warm_local_vision_rechecked(selection, route_id, policy, remote_vision_approval, source_key):
+    try:
+        catalog = available_route_catalog()
+    except GatewayFailure:
+        catalog = {}
+    try:
+        if should_warm_local_vision(
+            selection,
+            route_id,
+            catalog,
+            policy,
+            remote_vision_approval=remote_vision_approval,
+        ):
+            warm_local_vision()
+    finally:
+        with _WARMUP_LOCK:
+            _WARMUP_KEYS.discard(source_key)
+
+
+def warm_local_vision_async(
+    selection,
+    route_id,
+    catalog,
+    policy,
+    *,
+    remote_vision_approval=False,
+    source_key=None,
+    executor=None,
+):
+    if not should_warm_local_vision(
+        selection,
+        route_id,
+        catalog,
+        policy,
+        remote_vision_approval=remote_vision_approval,
+    ):
+        return False
+    key = source_key or f"{selection}:{route_id}"
+    with _WARMUP_LOCK:
+        if key in _WARMUP_KEYS:
+            return False
+        _WARMUP_KEYS.add(key)
+    runner = executor or _WARMUP_EXECUTOR
+    runner.submit(
+        _warm_local_vision_rechecked,
+        selection,
+        route_id,
+        policy,
+        remote_vision_approval,
+        key,
+    )
+    return True
 
 
 def validate_concrete_remote_destination(destination, catalog):
@@ -253,4 +382,9 @@ def vision_policy_api(request):
     policy.remote_opt_in = remote_opt_in
     policy.remote_destination = remote_destination
     policy.save()
+    from .local_router import export_vision_policy
+    try:
+        export_vision_policy(policy)
+    except OSError:
+        pass
     return JsonResponse({"policy": policy.as_dict(), "message": "Vision policy updated."})

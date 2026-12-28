@@ -52,6 +52,22 @@ async function registerLlamaFallback(model, credentials) {
   return routes;
 }
 
+async function registerLlamaVision(model, credentials) {
+  if (!model?.name) return {};
+  const routes = await registerLocalModels({
+    name: "SuperHarry2 local vision",
+    prefix: "superharry-vision",
+    baseUrl: "http://host.docker.internal:18085/v1",
+  }, [{
+    name: model.name,
+    available: true,
+    contextWindow: model.contextWindow,
+    timeoutMs: 600000,
+  }], credentials);
+  if (!routes[model.name]) throw new Error("The local vision route is missing from the gateway catalog.");
+  return routes;
+}
+
 async function registerLocalModels({name, prefix, baseUrl}, models, {cookie, inference, management}) {
   const routes = {};
   for (const model of models) {
@@ -140,7 +156,7 @@ async function bootstrap(input) {
   const cookie = login.cookies.find((value) => value.startsWith("auth_token="))?.split(";")[0];
   if (!cookie) throw new Error("OmniRoute did not issue a bootstrap session.");
 
-  if (input.llamaOnly || input.llamaCppModel) {
+  if (input.llamaOnly || input.llamaCppModel || input.llamaVisionModel) {
     if (!input.inference || !input.management || input.inference === input.management) {
       throw new Error("Provision the gateway credentials before adding the llama.cpp model.");
     }
@@ -153,7 +169,14 @@ async function bootstrap(input) {
       timeoutMs: input.llamaCppModel.startsWith("qwen4:") ? 600000 : undefined,
     }], credentials) : {};
     const fallback = input.llamaFallback ? await registerLlamaFallback(input.llamaFallback, credentials) : {};
-    return {localRoute: input.llamaCppModel ? routes[input.llamaCppModel] : fallback[input.llamaFallback.name]};
+    const vision = input.llamaVisionModel ? await registerLlamaVision({
+      name: input.llamaVisionModel,
+      contextWindow: input.llamaVisionContextWindow,
+    }, credentials) : {};
+    return {
+      localRoute: input.llamaCppModel ? routes[input.llamaCppModel] : fallback[input.llamaFallback?.name],
+      visionRoute: input.llamaVisionModel ? vision[input.llamaVisionModel] : "",
+    };
   }
 
   let inference = input.inference;
@@ -238,6 +261,11 @@ async function bootstrap(input) {
     name: "SuperHarry2 Ollama", prefix: "superharry-local",
     baseUrl: "http://host.docker.internal:11434/v1",
   }, ollamaModels, credentials);
+  const visionRoutes = input.llamaVisionModel ? await registerLlamaVision({
+    name: input.llamaVisionModel,
+    contextWindow: input.llamaVisionContextWindow,
+  }, credentials) : {};
+  const visionRoute = input.llamaVisionModel ? visionRoutes[input.llamaVisionModel] || "" : "";
   const fallbackModel = input.llamaFallback?.name || input.ollama?.model || "";
   const localRoute = localRoutes[fallbackModel] || "";
   provisioning.ollama = input.ollama?.model
@@ -276,7 +304,7 @@ async function bootstrap(input) {
       if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
-  return { inference, management, provisioning, route, verified, localRoute, localRoutes, autoRoute, autoTargets };
+  return { inference, management, provisioning, route, verified, localRoute, localRoutes, visionRoute, autoRoute, autoTargets };
 }
 
 bootstrap(JSON.parse(fs.readFileSync(0, "utf8"))).then(

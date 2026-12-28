@@ -1245,7 +1245,12 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         encoded = base64.b64encode(bytes(item.payload)).decode("ascii")
                         parts.append({"type": "image_url", "image_url": {"url": f"data:{item.media_type};base64,{encoded}"}})
                 context[-1]["content"] = parts
-        kwargs = {"route_id": route_id, "reasoning_effort": reasoning_effort, "on_submit": submission.mark_submitted}
+        kwargs = {
+            "route_id": route_id,
+            "reasoning_effort": reasoning_effort,
+            "on_submit": submission.mark_submitted,
+            "vision_request_id": f"chat-{submission.key}",
+        }
         explicit_skill_names = {
             item["name"] for item in skill_mentions or () if item["available"]
         }

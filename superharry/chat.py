@@ -836,6 +836,23 @@ def upload_sources(request):
             provision_workspace(request.user, conversation)
         except OSError:
             pass
+    from .gateway import GatewayFailure, available_route_catalog
+    from .models import VisionPolicy
+    from .vision import is_image_attachment, warm_local_vision_async
+    try:
+        warm_catalog = available_route_catalog()
+    except GatewayFailure:
+        warm_catalog = {}
+    warm_policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+    for source in _conversation_sources(request.user, conversation):
+        if is_image_attachment(source.name, source.media_type):
+            warm_local_vision_async(
+                conversation.preferred_model,
+                conversation_route_id(conversation.preferred_model),
+                warm_catalog,
+                warm_policy,
+                source_key=f"source:{source.pk}",
+            )
     return JsonResponse({
         "conversation_id": conversation.pk,
         "title": conversation.title,
@@ -876,6 +893,23 @@ def upload_conversation_sources(request, conversation_id):
             provision_workspace(request.user, conversation)
         except OSError:
             pass
+    from .gateway import GatewayFailure, available_route_catalog
+    from .models import VisionPolicy
+    from .vision import is_image_attachment, warm_local_vision_async
+    try:
+        warm_catalog = available_route_catalog()
+    except GatewayFailure:
+        warm_catalog = {}
+    warm_policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+    for source in created:
+        if is_image_attachment(source.name, source.media_type):
+            warm_local_vision_async(
+                conversation.preferred_model,
+                conversation_route_id(conversation.preferred_model),
+                warm_catalog,
+                warm_policy,
+                source_key=f"source:{source.pk}",
+            )
     return JsonResponse({
         "conversation_id": conversation.pk,
         "sources": [
@@ -1416,6 +1450,8 @@ def cancel_submission(request, submission_key):
         if submission.cancel_requested_at is None:
             submission.cancel_requested_at = timezone.now()
             submission.save(update_fields=("cancel_requested_at",))
+            from .vision import cancel_local_vision_request
+            cancel_local_vision_request(f"chat-{submission.key}")
 
         if reply is not None:
             close_workspace_admission(request.user, reply.conversation)
@@ -1879,6 +1915,22 @@ def send(request, conversation_id=None):
             item = ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
             from .ocr import schedule_ocr_for_saved_input
             schedule_ocr_for_saved_input(item)
+            if has_image_attachment([{"name": name, "media_type": media}]):
+                from .gateway import GatewayFailure, available_route_catalog
+                from .models import VisionPolicy
+                from .vision import warm_local_vision_async
+                try:
+                    warm_catalog = available_route_catalog()
+                except GatewayFailure:
+                    warm_catalog = {}
+                warm_policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+                warm_local_vision_async(
+                    model_selection,
+                    conversation_route_id(model_selection),
+                    warm_catalog,
+                    warm_policy,
+                    source_key=f"source:{item.pk}",
+                )
         if ConversationWorkspace.objects.filter(conversation=target, owner=request.user).exists():
             from .conversation_workspaces import recover_workspace
             recover_workspace(request.user, target)
