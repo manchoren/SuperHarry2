@@ -21,6 +21,26 @@ def export_policy(limits):
         Path(temp.name).unlink(missing_ok=True)
 
 
+def export_vision_policy(policy):
+    directory = os.environ.get("LOCAL_VISION_DIRECTORY")
+    if directory:
+        target = Path(directory)
+    else:
+        target = Path(__file__).resolve().parent.parent / ".local-vision"
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    payload = {
+        "max_active": policy.max_active_inspections,
+        "idle_seconds": policy.idle_seconds,
+        "automatic_preparation": policy.automatic_preparation,
+    }
+    with NamedTemporaryFile(dir=target, mode="w", delete=False) as temp:
+        json.dump(payload, temp)
+    try:
+        os.replace(temp.name, target / "policy.json")
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
 def preload_if_empty(startup):
     if startup not in ("large", "small"):
         return

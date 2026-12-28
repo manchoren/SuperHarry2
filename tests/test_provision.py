@@ -72,3 +72,23 @@ class OllamaProvisioningTests(unittest.TestCase):
         self.assertIn("qwen3.5:4b", run.call_args_list[0].args[0])
         self.assertIn("run", run.call_args_list[1].args[0])
         self.assertEqual(urlopen.call_args.args[0].full_url, "http://127.0.0.1:11434/api/tags")
+
+
+class LlamaVisionProvisioningTests(unittest.TestCase):
+    @patch("scripts.provision.subprocess.run")
+    def test_vision_context_probe_reads_the_dedicated_18085_host_port(self, run):
+        from scripts.provision import llama_vision_context_window
+
+        run.return_value = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="8192",
+            stderr="",
+        )
+        command = ["docker", "compose", "exec", "-T", "omniroute", "node", "-e"]
+        self.assertEqual(
+            llama_vision_context_window(command, {}, "qwen3.5:4b"),
+            8192,
+        )
+        probe = run.call_args.args[0][-1]
+        self.assertIn("18085", probe)

@@ -48,6 +48,7 @@ test("Qwen router preserves both route IDs and assigns each its own context and 
       },
     });
   });
+  console.log(JSON.stringify(result));
   assert.equal(result.localRoute, `superharry-llama/${model}`);
   assert.deepEqual(writes, [
     ["/api/providers/local-connection", { providerSpecificData: { timeoutMs: 600000 } }],

@@ -7,7 +7,304 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from unittest.mock import patch
 
 
+class VisionSavedSourceWarmupTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(username="saved-source-vision", is_staff=True)
+
+    def test_remote_approved_saved_source_does_not_warm_local_vision(self):
+        from superharry.models import VisionPolicy
+
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/remote"
+        policy.save()
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+            "provider/remote": {"id": "provider/remote", "capabilities": {"supportsVision": True}},
+        }
+        self.client.force_login(self.staff)
+        with patch(
+            "superharry.chat.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision._WARMUP_EXECUTOR.submit",
+        ) as submit:
+            response = self.client.post("/chat/sources/upload/", {
+                "memory_enabled": "on",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "saved.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+
+        self.assertEqual(response.status_code, 200)
+        submit.assert_not_called()
+
+
 class VisionRouteResolutionTests(SimpleTestCase):
+    databases = {"default"}
+    def test_text_and_unknown_chat_routes_resolve_the_concrete_local_vision_destination(self):
+        from superharry.vision import resolve_chat_vision_dispatch, resolve_local_vision_route
+
+        catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+
+        self.assertEqual(
+            resolve_local_vision_route(catalog),
+            "superharry-vision/qwen3.5:4b",
+        )
+        catalog["superharry-vision/qwen3.5:4b"].pop("capabilities")
+        self.assertEqual(
+            resolve_local_vision_route(catalog),
+            "superharry-vision/qwen3.5:4b",
+        )
+        self.assertEqual(
+            resolve_chat_vision_dispatch(
+                get_user_model()(username="local-vision"),
+                "explicit",
+                "provider/text",
+                catalog,
+                True,
+                vision_request=True,
+            ),
+            "superharry-vision/qwen3.5:4b",
+        )
+
+    def test_local_auxiliary_dispatch_warms_health_and_uses_the_local_route(self):
+        from superharry.vision import dispatch_local_vision_request
+
+        catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        messages = [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is in this image?"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,cGl4ZWw="}},
+            ],
+        }]
+
+        with patch(
+            "superharry.vision.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.local_vision_health",
+            return_value=True,
+        ), patch(
+            "superharry.vision.warm_local_vision",
+            return_value=True,
+        ) as warm, patch(
+            "superharry.vision.stream_reply",
+            return_value=iter(["A", " red", " box"]),
+        ) as stream:
+            result = dispatch_local_vision_request(
+                messages,
+                request_id="chat-local-test",
+                catalog=catalog,
+            )
+
+        self.assertEqual(result["route"], "superharry-vision/qwen3.5:4b")
+        self.assertEqual(result["text"], "A red box")
+        warm.assert_not_called()
+        self.assertEqual(stream.call_args.kwargs["route_id"], "superharry-vision/qwen3.5:4b")
+        self.assertEqual(stream.call_args.kwargs["vision_request_id"], "chat-local-test")
+
+    def test_local_auxiliary_dispatch_warms_a_unhealthy_backend_then_rechecks(self):
+        from superharry.vision import dispatch_local_vision_request
+
+        catalog = {
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+            },
+        }
+        messages = [{"role": "user", "content": "Inspect the image"}]
+        with patch(
+            "superharry.vision.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.local_vision_health",
+            return_value=False,
+        ), patch(
+            "superharry.vision.warm_local_vision",
+            return_value=True,
+        ) as warm, patch(
+            "superharry.vision.stream_reply",
+            return_value=iter(["Recovered"]),
+        ):
+            result = dispatch_local_vision_request(messages, request_id="health-recovery")
+
+        warm.assert_called_once()
+        self.assertEqual(result["text"], "Recovered")
+
+    def test_public_chat_keeps_text_route_and_dispatches_auxiliary_image_separately(self):
+        from superharry.models import VisionPolicy
+
+        staff = get_user_model().objects.create_user(
+            username="local-vision-chat",
+            is_staff=True,
+        )
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.automatic_preparation = True
+        policy.save()
+        catalog = {
+            "provider/text": {
+                "id": "provider/text",
+                "capabilities": {"supportsVision": False},
+            },
+            "superharry-vision/qwen3.5:4b": {
+                "id": "superharry-vision/qwen3.5:4b",
+                "capabilities": {"supportsVision": True},
+            },
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured["messages"] = messages
+            captured.update(kwargs)
+            yield "The chat route answered."
+
+        self.client.force_login(staff)
+        with patch(
+            "superharry.chat.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.chat_turns.available_route_catalog",
+            return_value=catalog,
+        ), patch(
+            "superharry.vision.dispatch_local_vision_request",
+            return_value={"route": "superharry-vision/qwen3.5:4b", "text": "A red box"},
+        ) as local_dispatch, patch(
+            "superharry.chat.stream_reply",
+            fake_stream_reply,
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "What is in the image?",
+                "model": "provider/text",
+                "vision_request": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(response.streaming_content)
+
+        self.assertEqual(captured["route_id"], "provider/text")
+        local_dispatch.assert_called_once()
+        auxiliary = local_dispatch.call_args.args[0][0]["content"]
+        self.assertTrue(any(part["type"] == "image_url" for part in auxiliary if isinstance(part, dict)))
+
+    def test_local_warmup_only_applies_to_eligible_unknown_or_text_routes(self):
+        from superharry.vision import should_warm_local_vision
+
+        policy = {
+            "automatic_preparation": True,
+            "remote_opt_in": False,
+            "remote_destination": "",
+        }
+        text_catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        native_catalog = {
+            "provider/native": {"id": "provider/native", "capabilities": {"supportsVision": True}},
+        }
+
+        self.assertTrue(
+            should_warm_local_vision(
+                "explicit",
+                "provider/text",
+                text_catalog,
+                policy,
+            )
+        )
+        self.assertTrue(
+            should_warm_local_vision(
+                "explicit",
+                "provider/unknown",
+                {},
+                policy,
+            )
+        )
+        self.assertFalse(
+            should_warm_local_vision(
+                "explicit",
+                "provider/native",
+                native_catalog,
+                policy,
+            )
+        )
+        self.assertFalse(
+            should_warm_local_vision(
+                "explicit",
+                "provider/text",
+                text_catalog,
+                policy,
+                remote_vision_approval=True,
+            )
+        )
+        policy["automatic_preparation"] = False
+        self.assertFalse(
+            should_warm_local_vision(
+                "explicit",
+                "provider/text",
+                text_catalog,
+                policy,
+            )
+        )
+
+    def test_async_warmup_deduplicates_only_eligible_text_or_unknown_sources(self):
+        from superharry.vision import warm_local_vision_async
+
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        policy = {"automatic_preparation": True}
+        executor = __import__("unittest.mock", fromlist=["Mock"]).Mock()
+        first = warm_local_vision_async(
+            "explicit",
+            "provider/text",
+            catalog,
+            policy,
+            executor=executor,
+            source_key="source-1",
+        )
+        second = warm_local_vision_async(
+            "explicit",
+            "provider/text",
+            catalog,
+            policy,
+            executor=executor,
+            source_key="source-1",
+        )
+
+        self.assertTrue(first)
+        self.assertFalse(second)
+        executor.submit.assert_called_once()
+
     def test_explicit_route_resolves_native_only_when_image_support_is_confirmed(self):
         from superharry.vision import resolve_native_vision_route
 

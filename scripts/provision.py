@@ -224,6 +224,75 @@ def llama_context_window(command, env, model):
     return available
 
 
+def llama_vision_context_window(command, env, model):
+    """Read the dedicated host vision process context from the OmniRoute container."""
+    probe = (
+        "fetch('http://host.docker.internal:18085/warm', {method:'POST',headers:{'Content-Type':'application/json'},"
+        "body:'{}',signal:AbortSignal.timeout(600000)})"
+        ".then(r=>r.ok?fetch('http://host.docker.internal:18085/v1/models',"
+        "{signal:AbortSignal.timeout(3000)}):Promise.reject(0))"
+        ".then(async r=>{if(!r.ok)throw 0;const j=await r.json();"
+        + "const id=" + json.dumps(model) + ";"
+        "const m=j.data.find(m=>m.id===id||m.aliases?.includes(id));"
+        "const n=m?.meta?.n_ctx||8192;"
+        "if(!Number.isSafeInteger(n)||n<=0)throw 0;"
+        "console.log(n)}).catch(()=>process.exit(1))"
+    )
+    result = subprocess.run(
+        command + [probe],
+        cwd=ROOT,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    if result.returncode:
+        return None
+    try:
+        value = int(result.stdout.strip())
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def start_windows_vision_task(launcher):
+    """Install the logon task and start the dedicated local vision runtime."""
+    task_script = r"""
+$ErrorActionPreference = 'Stop'
+$name = 'SuperHarry2-Vision'
+$launcher = $env:SUPERHARRY_VISION_LAUNCHER
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$powershell = (Get-Command powershell.exe).Source
+$arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $launcher + '"'
+$task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+if (!$task -or $task.Actions.Execute -ne $powershell -or $task.Actions.Arguments -ne $arguments) {
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+        -AllowStartIfOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force |
+        Out-Null
+    $task = Get-ScheduledTask -TaskName $name
+}
+if ($task.State -ne 'Running') {
+    Start-ScheduledTask -TaskName $name
+}
+"""
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", task_script],
+        env={**os.environ, "SUPERHARRY_VISION_LAUNCHER": str(launcher)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError(f"Could not start the SuperHarry2-Vision task: {result.stderr.strip()}")
+
+
 def ensure_omniroute_ready(command, env):
     compose(command + ["up", "-d", "omniroute"], env)
     health_check = (
@@ -247,15 +316,32 @@ def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
     command = (compose_command or BASE) + ["exec", "-T", "omniroute", "node", "-e"]
     model = configured_value(env_file, "LLAMA_CPP_MODEL").strip()
     fallback = configured_value(env_file, "LLAMA_CPP_FALLBACK").strip()
-    if not model and not fallback:
-        return
+    vision_model = configured_value(env_file, "LLAMA_CPP_VISION").strip() or "qwen3.5:4b"
     available = llama_context_window(command, env, model) if model else None
     if model and not available:
         if fallback:
             raise RuntimeError(f"llama.cpp model unavailable from Docker: {model}")
         print(f"llama.cpp model unavailable from Docker: {model}", flush=True)
+        model = ""
+    fallback_config = llama_fallback_config(command, env, fallback) if fallback else None
+
+    vision_available = None
+    if os.name == "nt":
+        local_app_data = os.getenv("LOCALAPPDATA")
+        model_directory = Path(local_app_data) / "SuperHarry2" / "qwen4" if local_app_data else None
+        vision_model_file = model_directory / "Qwen3.5-4B.gguf" if model_directory else None
+        vision_projector_file = model_directory / "Qwen3.5-mmproj.gguf" if model_directory else None
+        if vision_model_file and vision_model_file.is_file() and vision_projector_file and vision_projector_file.is_file():
+            start_windows_vision_task(ROOT / "scripts" / "start_local_vision.ps1")
+            for _ in range(30):
+                vision_available = llama_vision_context_window(command, env, vision_model)
+                if vision_available:
+                    break
+                time.sleep(1)
+    if vision_available is None:
+        vision_available = llama_vision_context_window(command, env, vision_model)
+    if not model and not fallback_config and not vision_available:
         return
-    fallback_config = llama_fallback_config(command, env, fallback)
 
     result = compose(command + [
         (ROOT / "scripts" / "bootstrap-gateway.cjs").read_text(encoding="utf-8"),
@@ -267,11 +353,20 @@ def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
         "llamaOnly": True,
         "llamaCppContextWindow": available,
         "llamaFallback": fallback_config,
+        "llamaVisionModel": vision_model if vision_available else "",
+        "llamaVisionContextWindow": vision_available,
     }), capture_output=True)
-    route = json.loads(result.stdout)["localRoute"]
-    if not route:
+    payload = json.loads(result.stdout)
+    local_route = payload.get("localRoute")
+    vision_route = payload.get("visionRoute")
+    if model and not local_route:
         raise RuntimeError(f"OmniRoute did not list the llama.cpp model: {model}")
-    print(f"llama.cpp route: {route}", flush=True)
+    if vision_available and not vision_route:
+        raise RuntimeError(f"OmniRoute did not list the local vision model: {vision_model}")
+    if local_route:
+        print(f"llama.cpp route: {local_route}", flush=True)
+    if vision_route:
+        print(f"llama.cpp vision route: {vision_route}", flush=True)
 
 
 def llama_fallback_config(command, env, fallback):

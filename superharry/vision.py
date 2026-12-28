@@ -2,8 +2,20 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
+from concurrent.futures import ThreadPoolExecutor
+import json
+from threading import Lock
+from urllib.request import ProxyHandler, Request, build_opener
 
-from .gateway import GatewayFailure, available_route_catalog
+from .gateway import GatewayFailure, available_route_catalog, stream_reply
+
+
+_WARMUP_EXECUTOR = ThreadPoolExecutor(
+    max_workers=1,
+    thread_name_prefix="superharry-local-vision-warmup",
+)
+_WARMUP_KEYS = set()
+_WARMUP_LOCK = Lock()
 
 
 ROUTE_ALIASES = frozenset({"free", "auto", "superharry-free", "superharry-auto"})
@@ -127,6 +139,198 @@ def native_vision_supported(selection, route_id, catalog):
     return resolve_native_vision_route(selection, route_id, catalog) is not None
 
 
+def resolve_local_vision_route(catalog):
+    if not isinstance(catalog, dict):
+        return None
+    routes = [
+        route_id
+        for route_id, route in catalog.items()
+        if isinstance(route_id, str)
+        and route_id.startswith("superharry-vision/")
+        and isinstance(route, dict)
+        and not any(
+            isinstance(route.get(field), list) and route.get(field)
+            for field in ("models", "targets", "routes", "autoTargets", "candidates")
+        )
+    ]
+    return sorted(routes)[0] if routes else None
+
+
+def should_warm_local_vision(
+    selection,
+    route_id,
+    catalog,
+    policy,
+    *,
+    remote_vision_approval=False,
+):
+    """Whether saved image sources are eligible for local auxiliary warm-up."""
+    if remote_vision_approval:
+        return False
+    if isinstance(policy, dict):
+        automatic_preparation = policy.get("automatic_preparation")
+    else:
+        automatic_preparation = getattr(policy, "automatic_preparation", True)
+    if automatic_preparation is False:
+        return False
+    return resolve_native_vision_route(selection, route_id, catalog) is None
+
+
+def warm_local_vision(base_url=None, opener=None):
+    base_url = base_url or getattr(
+        settings,
+        "LOCAL_VISION_URL",
+        "http://host.docker.internal:18085",
+    )
+    client = opener or build_opener(ProxyHandler({}))
+    request = Request(
+        base_url.rstrip("/") + "/warm",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with client.open(request, timeout=5) as response:
+            payload = json.load(response)
+        if payload.get("ready") is not True:
+            return False
+        return local_vision_health(base_url=base_url, opener=opener)
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def local_vision_health(base_url=None, opener=None):
+    base_url = base_url or getattr(
+        settings,
+        "LOCAL_VISION_URL",
+        "http://host.docker.internal:18085",
+    )
+    client = opener or build_opener(ProxyHandler({}))
+    try:
+        with client.open(base_url.rstrip("/") + "/health", timeout=5) as response:
+            payload = json.load(response)
+            return response.status == 200 and payload.get("backend") is True
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def cancel_local_vision_request(request_id, base_url=None, opener=None):
+    if not isinstance(request_id, str) or not request_id:
+        return False
+    base_url = base_url or getattr(
+        settings,
+        "LOCAL_VISION_URL",
+        "http://host.docker.internal:18085",
+    )
+    client = opener or build_opener(ProxyHandler({}))
+    request = Request(
+        base_url.rstrip("/") + "/cancel",
+        data=json.dumps({"request_id": request_id}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with client.open(request, timeout=5) as response:
+            payload = json.load(response)
+            return payload.get("cancelled") is True
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def dispatch_local_vision_request(
+    messages,
+    *,
+    request_id=None,
+    catalog=None,
+    opener=None,
+):
+    """Dispatch one auxiliary image request only to the concrete local vision route."""
+    if not isinstance(messages, list) or not messages:
+        raise GatewayFailure("A local vision request requires messages.")
+    if catalog is None:
+        try:
+            catalog = available_route_catalog()
+        except GatewayFailure:
+            raise GatewayFailure("The local vision route catalog is unavailable.") from None
+    route = resolve_local_vision_route(catalog)
+    if route is None:
+        raise GatewayFailure("The local vision destination is unavailable.")
+    if not local_vision_health(opener=opener):
+        if not warm_local_vision(opener=opener):
+            raise GatewayFailure("The local vision runtime is unavailable.")
+    text = []
+    for event in stream_reply(
+        messages,
+        route_id=route,
+        max_tokens=512,
+        reasoning_effort="none",
+        total_timeout=600,
+        vision_request_id=request_id,
+    ):
+        if isinstance(event, str):
+            text.append(event)
+        elif isinstance(event, dict) and isinstance(event.get("text"), str):
+            text.append(event["text"])
+    return {
+        "route": route,
+        "text": "".join(text).strip(),
+    }
+
+
+def _warm_local_vision_rechecked(selection, route_id, policy, remote_vision_approval, source_key):
+    try:
+        catalog = available_route_catalog()
+    except GatewayFailure:
+        catalog = {}
+    try:
+        if should_warm_local_vision(
+            selection,
+            route_id,
+            catalog,
+            policy,
+            remote_vision_approval=remote_vision_approval,
+        ):
+            warm_local_vision()
+    finally:
+        with _WARMUP_LOCK:
+            _WARMUP_KEYS.discard(source_key)
+
+
+def warm_local_vision_async(
+    selection,
+    route_id,
+    catalog,
+    policy,
+    *,
+    remote_vision_approval=False,
+    source_key=None,
+    executor=None,
+):
+    if not should_warm_local_vision(
+        selection,
+        route_id,
+        catalog,
+        policy,
+        remote_vision_approval=remote_vision_approval,
+    ):
+        return False
+    key = source_key or f"{selection}:{route_id}"
+    with _WARMUP_LOCK:
+        if key in _WARMUP_KEYS:
+            return False
+        _WARMUP_KEYS.add(key)
+    runner = executor or _WARMUP_EXECUTOR
+    runner.submit(
+        _warm_local_vision_rechecked,
+        selection,
+        route_id,
+        policy,
+        remote_vision_approval,
+        key,
+    )
+    return True
+
+
 def validate_concrete_remote_destination(destination, catalog):
     if not isinstance(destination, str):
         return None
@@ -186,7 +390,7 @@ def resolve_chat_vision_dispatch(
     if native_route is not None:
         return native_route
     if vision_request:
-        return None
+        return resolve_local_vision_route(catalog)
     return route_id
 
 
@@ -253,4 +457,9 @@ def vision_policy_api(request):
     policy.remote_opt_in = remote_opt_in
     policy.remote_destination = remote_destination
     policy.save()
+    from .local_router import export_vision_policy
+    try:
+        export_vision_policy(policy)
+    except OSError:
+        pass
     return JsonResponse({"policy": policy.as_dict(), "message": "Vision policy updated."})

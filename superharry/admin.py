@@ -21,7 +21,7 @@ from .accounts import _audit, _sync_audit_target_privilege
 from .models import ChatLimits, UserChatLimits, UserProfile, VisionPolicy
 from .gateway import GatewayFailure, available_route_catalog
 from .vision import is_vision_staff_authorized, validate_concrete_remote_destination
-from .local_router import export_policy
+from .local_router import export_policy, export_vision_policy
 
 
 admin.site.unregister(User)
@@ -76,6 +76,11 @@ class VisionPolicyAdmin(admin.ModelAdmin):
 
     def has_view_permission(self, request, obj=None):
         return is_vision_staff_authorized(request.user)
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if {"max_active_inspections", "idle_seconds", "automatic_preparation"}.intersection(form.changed_data):
+            transaction.on_commit(lambda: export_vision_policy(obj))
 
     def has_change_permission(self, request, obj=None):
         return is_vision_staff_authorized(request.user)
