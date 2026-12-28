@@ -184,6 +184,19 @@ reasoningControl?.addEventListener("input", () => {
   if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? gettext("Off") : effort[0].toUpperCase() + effort.slice(1);
 });
 
+function updateRemoteFullImageEligibility(selectedModel) {
+  const control = document.querySelector("#remote-pixel-inspection");
+  if (!(control instanceof HTMLInputElement)) return;
+  const row = selectedModel?.closest(".model-choice");
+  const policyAvailable = control.dataset.policyAvailable === "true";
+  const nativeVision = row?.dataset.nativeVision === "true";
+  control.disabled = !policyAvailable || nativeVision;
+  if (control.disabled) control.checked = false;
+}
+
+const initialRemoteModel = conversationModel?.querySelector('input[name="model"]:checked');
+if (initialRemoteModel) updateRemoteFullImageEligibility(initialRemoteModel);
+
 reasoningControl?.addEventListener("change", async () => {
   if (!reasoningControl.dataset.endpoint) return;
   const effort = reasoningControl.dataset.choices.split(",")[Number(reasoningControl.value)] || "none";
@@ -207,6 +220,7 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
     conversationModel.dataset.selection = selectedModel.value;
     if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || gettext("Model");
     applyReasoningOptions(selectedModel);
+    updateRemoteFullImageEligibility(selectedModel);
     const row = selectedModel.closest(".model-choice");
     const limit = Number(row?.dataset.contextLimit || 0);
     updateContextControls({context_limit: limit, context_estimate: 0, response_reservation_tokens: 0, context_used_percent: null, compact_eligible: false});
@@ -237,6 +251,7 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   }
   const result = await response.json().catch(() => ({}));
   conversationModel.dataset.selection = selectedModel.value;
+  updateRemoteFullImageEligibility(selectedModel);
   if (selectedModelLabel) selectedModelLabel.textContent = selectedModel.parentElement.textContent.trim() || gettext("Model");
   if (result.context) updateContextControls(result.context);
   if (reasoningControl) {
@@ -916,6 +931,10 @@ function cloneFormData(source) {
 
 function clearComposerAfterPersistence(form) {
   if (form !== composer) return;
+  const remoteFullImage = form.querySelector("#remote-pixel-inspection");
+  if (remoteFullImage instanceof HTMLInputElement) {
+    remoteFullImage.checked = false;
+  }
   const message = form.querySelector("#message");
   if (message) {
     message.value = "";
@@ -1229,6 +1248,16 @@ async function submitChat(event) {
   data.set("live_skills", "1");
   if (sendingMessage && reasoningControl) {
     data.set("reasoning_effort", reasoningControl.dataset.choices.split(",")[Number(reasoningControl.value)] || "none");
+  }
+  if (sendingMessage) {
+    const remotePixelInspection = form.querySelector("#remote-pixel-inspection");
+    if (remotePixelInspection?.checked && !remotePixelInspection.disabled) {
+      data.set("vision_request", "1");
+      data.set("remote_vision_approval", "1");
+    } else {
+      data.set("vision_request", "off");
+      data.set("remote_vision_approval", "off");
+    }
   }
   if (sendingMessage && window.chatFilePond) {
     data.delete("attachment");

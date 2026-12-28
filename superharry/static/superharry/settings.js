@@ -107,6 +107,35 @@
     });
   }
 
+  const visionPolicyForm = document.querySelector("[data-vision-policy-form]");
+  if (visionPolicyForm) {
+    visionPolicyForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const feedback = visionPolicyForm.querySelector("[data-vision-policy-feedback]");
+      const submit = visionPolicyForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      feedback.hidden = true;
+      try {
+        const response = await fetch(visionPolicyForm.getAttribute("action"), {
+          method: "POST",
+          body: new FormData(visionPolicyForm),
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || gettext("Vision policy could not be updated."));
+        feedback.textContent = data.message;
+        feedback.classList.remove("sh-notice-error");
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.classList.add("sh-notice-error");
+      } finally {
+        submit.disabled = false;
+        feedback.hidden = false;
+      }
+    });
+  }
+
   const modelsPanel = document.querySelector("[data-models-panel]");
   if (modelsPanel) {
     const search = modelsPanel.querySelector("#model-settings-search");

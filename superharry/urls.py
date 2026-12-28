@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from . import account_deletion, account_lifecycle, accounts, artifacts, chat, chat_audit_views, csv_views, file_history, inputs, memories, skill_views, soul, telegram, ui_components
+from . import account_deletion, account_lifecycle, accounts, artifacts, chat, chat_audit_views, csv_views, file_history, inputs, memories, skill_views, soul, telegram, ui_components, vision
 from .languages import InterfaceLoginView, InterfaceLogoutView, set_interface_language
 from django.views.i18n import JavaScriptCatalog
 
@@ -23,6 +23,7 @@ urlpatterns = [
     path("settings/avatar/", soul.avatar, name="account-avatar"),
     path("settings/models/", soul.update_model_setting, name="settings-model-update"),
     path("settings/workspaces/", soul.update_workspace_quota, name="settings-workspace-quota-update"),
+    path("settings/vision-policy/", vision.vision_policy_api, name="settings-vision-policy"),
     path("accounts/", accounts.account_list, name="account-list"),
     path("accounts/new/", accounts.account_create, name="account-create"),
     path("accounts/audit/", accounts.account_audit_log, name="account-audit"),

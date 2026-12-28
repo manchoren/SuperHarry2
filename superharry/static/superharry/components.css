@@ -136,6 +136,9 @@
 .sh-field small { color: var(--sh-muted); font-weight: 400; }
 .sh-check { display: flex; align-items: flex-start; gap: .5rem; font-size: .9rem; }
 .sh-check input { flex: none; width: 1.05rem; height: 1.05rem; margin: .17em 0 0; accent-color: var(--sh-accent); }
+.remote-full-image-control { display: inline-flex; width: 100%; min-height: 2.75rem; align-items: center; padding: .3rem .65rem; }
+.remote-full-image-control input { flex: 0 0 auto; }
+.remote-full-image-control small { max-width: 20rem; color: var(--sh-muted); font-weight: 400; }
 .sh-model-picker-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .75rem; }
 .sh-memory-toggle { position: relative; display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: .6rem; color: var(--sh-muted); cursor: pointer; }
 .sh-memory-toggle:hover, .sh-memory-toggle:focus-within { color: var(--sh-text); background: var(--sh-selected); }
@@ -375,6 +378,8 @@
 }
 
 @media (max-width: 48rem) {
+  .remote-full-image-control { align-items: flex-start; }
+  .remote-full-image-control small { max-width: none; }
   .sh-screen, .sh-chat-screen:has(.sh-history[open]) { grid-template-columns: 3.15rem minmax(0, 1fr); }
   .sh-history { grid-column: 2; border-inline-end: 0; border-bottom: 1px solid var(--sh-line); }
   .sh-history-header { justify-content: flex-start; gap: .6rem; }
