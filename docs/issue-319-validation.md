@@ -2,9 +2,10 @@
 
 ## Tested revision
 
-- Revision: `8697b06` after the runtime and Windows launcher commits.
+- Code revision: `296f16f` after the process-specific capacity, remote warmup and host-smoke fixes.
 - Branch: `copilot/issue-319-prepare-a-separate-adaptive-local-vision-runtime-without-evicting-chat`.
 - Environment: Docker Desktop host, Windows, NVIDIA GeForce RTX 2060 6144 MiB.
+- Live status: incomplete. The reproducible smoke ran, but this host could not prove vision GPU/CPU fit safely: chat VRAM remained `chat-capacity-unknown` and the backend did not become healthy. Docker, live-provider and deployment acceptance remain separate.
 
 ## Acceptance evidence
 
@@ -18,20 +19,21 @@
    - `warm_local_vision_async` deduplicates source starts and rechecks the live route catalog in the worker.
    - `should_warm_local_vision` rejects native-only, remote-approved and automatic-preparation-disabled cases.
    - Saved image uploads in chat schedule the warm-up; chat route execution rechecks native/remote dispatch.
+   - Public saved-source uploads pass `remote_vision_approval` and do not submit a local warm-up for remote-approved requests.
    - `dispatch_local_vision_request` resolves the concrete `superharry-vision/` route, rechecks `/health`, warms an unhealthy backend, and forwards image inspection through OmniRoute without replacing the selected chat route.
 
 3. Adaptive placement and chat protection
-   - Host VRAM before warm-up: 2282 MiB free, 3862 MiB used.
-   - The rebuilt runtime measured live GPU chat/headroom and loaded 12 vision GPU layers while the resident chat model remained active.
-   - CPU-fit is measured from model/projector files, 8192 context overhead and live available physical memory; GPU allocation failure retries CPU-only rather than using a fixed chat reservation.
-   - The vision backend loaded the Qwen 3.5 4B GGUF and Qwen 3.5 mmproj.
-   - The existing chat llama.cpp process remained resident and returned `MAIN_CHAT_OK` while vision returned a real image answer.
+   - GPU placement uses exact numeric `nvidia-smi --query-compute-apps` chat-process usage when that source is available.
+   - Windows WDDM in this environment returned unavailable/N/A process memory, so live placement reports `chat-capacity-unknown` and returns 0 GPU layers rather than guessing or reserving a fixed chat amount.
+   - CPU-fit is measured from model and projector file sizes, the configured 8192-token context cost and live available physical memory.
+   - There is no fixed chat MiB reservation; unknown chat capacity never permits speculative GPU offload.
 
 4. Bounded queue, concurrency, cancellation and idle cleanup
    - Unit tests cover concurrent start deduplication, 1 active slot, 16 configured queue capacity, cancellation release and idle cleanup.
    - The runtime status endpoint reports active/queued counts, idle timeout and backend health.
    - Idle cleanup and process recovery call only the dedicated vision backend; they do not stop chat.
-   - A live blocked request with `X-Vision-Request-ID: cancel-validation` returned HTTP 499 after `/cancel`, and the runtime closed the blocked upstream response.
+   - Cancellation aborts the registered upstream response handle and returns HTTP 499 for the bounded request.
+   - `python -m tests.local_vision_host_smoke` is the reproducible Windows pressure/coexistence entrypoint.
 
 ## Exact commands and results
 
@@ -39,12 +41,8 @@
 $env:DJANGO_SETTINGS_MODULE="superharry.settings"
 $env:DJANGO_SECRET_KEY="synthetic-test-key"
 $env:DJANGO_DATABASE_PATH=":memory:"
-python -m django test tests.test_local_vision_runtime tests.test_vision_policy tests.test_provision
-Ran 38 tests in 1.803s
-OK
-
 python -m django test tests.test_local_vision_runtime tests.test_vision_policy tests.test_provision tests.test_chat_turns.CoordinatedTurnTests
-Ran 75 tests in 2.184s
+Ran 76 tests in 2.614s
 OK
 
 python -m django check
@@ -53,36 +51,19 @@ System check identified no issues (0 tests).
 python -m django makemigrations --check --dry-run
 No changes detected
 
+python -m tests.local_vision_host_smoke
+exit 2
+{"status":"incomplete","main_chat_model":"large","vision_ready":false,
+"main_chat_reply":"not-run","coexistence":"not-verified",
+"capacity_state":"chat-capacity-unknown",
+"reason":"local vision backend could not become healthy or fit CPU/GPU safely"}
+
 node --test tests/qwen_gateway_provision.test.cjs tests/vision_gateway_provision.test.cjs
 pass: 2
 fail: 0
 
 python -m py_compile scripts/local_vision_runtime.py scripts/provision.py superharry/vision.py superharry/chat.py superharry/chat_turns.py superharry/gateway.py superharry/admin.py superharry/local_router.py
 exit 0
-```
-
-Real host evidence:
-
-```text
-nvidia-smi --query-gpu=name,memory.used,memory.free --format=csv,noheader
-NVIDIA GeForce RTX 2060, 3869 MiB used, 2087 MiB free
-
-GET http://127.0.0.1:18085/status
-{"ready":true,"active":0,"queued":0,"max_active":1,"max_queue":16,"idle_seconds":300,"gpu_layers":12,"backend":true,"total_vram_mib":6144,"free_vram_mib":750}
-
-POST http://127.0.0.1:18085/v1/chat/completions
-Synthetic 1x1 PNG reply: "The visible image is black."
-
-POST http://127.0.0.1:18084/v1/chat/completions
-Synthetic main-chat reply: "MAIN_CHAT_OK"
-
-POST http://127.0.0.1:18085/cancel
-Blocked request ID "cancel-validation" returned HTTP 499 after cancellation; the runtime closed the upstream llama.cpp response.
-
-Stop the host vision proxy:
-- port 18085 stopped
-- port 18086 process absent
-- main chat llama-server processes remained resident
 ```
 
 ## Merge danger
