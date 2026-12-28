@@ -19,6 +19,7 @@ from .models import ChatLimits, Conversation, ModelFavorite, ModelVisibility, Te
 from .languages import SUPPORTED_INTERFACE_LANGUAGES
 from .telegram import active_telegram_link, create_telegram_challenge, revoke_telegram_link
 from .conversation_workspaces import close_workspace_admission
+from .vision import is_vision_staff_authorized
 
 
 class ProfileForm(forms.ModelForm):
@@ -286,6 +287,7 @@ def settings(request):
         else:
             return HttpResponse(status=400)
     manage_models = can_manage_models(request.user)
+    vision_staff = is_vision_staff_authorized(request.user)
     telegram_link = active_telegram_link(request.user)
     telegram_conversations = (
         Conversation.objects.filter(owner=request.user).filter(
@@ -337,7 +339,7 @@ def settings(request):
     workspace_quota_form = WorkspaceQuotaForm(
         instance=ChatLimits.objects.get(pk=1),
     )
-    vision_policy = VisionPolicy.objects.get_or_create(pk=1)[0] if manage_models else None
+    vision_policy = VisionPolicy.objects.get_or_create(pk=1)[0] if vision_staff else None
     model_rows = []
     model_error = ""
     if manage_models:
@@ -391,6 +393,7 @@ def settings(request):
         "avatar_max_mb": django_settings.AVATAR_MAX_BYTES / (1024 * 1024),
         "avatar_initial": request.user.first_name or request.user.username,
         "can_manage_models": manage_models,
+        "can_manage_vision": vision_staff,
         "workspace_quota_form": workspace_quota_form,
         "vision_policy": vision_policy,
         "model_rows": model_rows,

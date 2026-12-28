@@ -359,8 +359,6 @@ class VisionPolicy(models.Model):
         }
 
 
-AuxiliaryModelPolicy = VisionPolicy
-
 
 class ChatLimits(models.Model):
     local_startup_model = models.CharField(

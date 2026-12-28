@@ -20,7 +20,7 @@ from . import route_admin  # noqa: F401  # Registers the chat route admin view.
 from .accounts import _audit, _sync_audit_target_privilege
 from .models import ChatLimits, UserChatLimits, UserProfile, VisionPolicy
 from .gateway import GatewayFailure, available_route_catalog
-from .vision import validate_concrete_remote_destination
+from .vision import is_vision_staff_authorized, validate_concrete_remote_destination
 from .local_router import export_policy
 
 
@@ -73,6 +73,12 @@ class VisionPolicyAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def has_view_permission(self, request, obj=None):
+        return is_vision_staff_authorized(request.user)
+
+    def has_change_permission(self, request, obj=None):
+        return is_vision_staff_authorized(request.user)
 
 
 @admin.register(ChatLimits)

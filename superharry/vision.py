@@ -9,6 +9,14 @@ from .gateway import GatewayFailure, available_route_catalog
 ROUTE_ALIASES = frozenset({"free", "auto", "superharry-free", "superharry-auto"})
 
 
+def is_vision_staff_authorized(user):
+    if not user or not getattr(user, "is_active", False) or not getattr(user, "is_staff", False):
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    return not user.groups.filter(name="Administrators").exists()
+
+
 def _confirmed_image_support(route):
     if not isinstance(route, dict):
         return False
@@ -121,22 +129,34 @@ def validate_concrete_remote_destination(destination, catalog):
 
 
 def recheck_remote_vision_dispatch(user, policy, catalog):
-    if not user or not getattr(user, "is_active", False):
-        return None
-    if not (getattr(user, "is_superuser", False) or getattr(user, "is_staff", False)):
+    if not is_vision_staff_authorized(user):
         return None
     if not policy or not policy.remote_opt_in:
         return None
     return validate_concrete_remote_destination(policy.remote_destination, catalog)
 
 
+def resolve_chat_vision_dispatch(user, model_selection, route_id, catalog, has_image):
+    if not has_image:
+        return route_id
+    native_route = resolve_native_vision_route(model_selection, route_id, catalog)
+    if native_route is not None:
+        return native_route
+    from .models import VisionPolicy
+
+    policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+    remote_route = recheck_remote_vision_dispatch(user, policy, catalog)
+    if remote_route is not None:
+        return remote_route
+    return None
+
+
 @login_required
 @require_http_methods(("GET", "POST"))
 def vision_policy_api(request):
-    from .soul import can_manage_models
     from .models import VisionPolicy
 
-    if not can_manage_models(request.user):
+    if not is_vision_staff_authorized(request.user):
         return JsonResponse({"error": "Staff authorization is required."}, status=403)
 
     policy = VisionPolicy.objects.get_or_create(pk=1)[0]

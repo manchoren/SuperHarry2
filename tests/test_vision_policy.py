@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import SimpleTestCase, TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
 from unittest.mock import patch
 
 
@@ -97,7 +98,6 @@ class VisionRouteResolutionTests(SimpleTestCase):
 class VisionPolicyApiTests(TestCase):
     def setUp(self):
         self.staff = get_user_model().objects.create_user(username="vision-admin", is_staff=True)
-        self.staff.groups.add(Group.objects.get(name="Administrators"))
         self.regular = get_user_model().objects.create_user(username="vision-user")
 
     def test_staff_can_save_and_load_vision_policy_but_regular_users_cannot(self):
@@ -163,3 +163,215 @@ class VisionPolicyApiTests(TestCase):
             payload[field] = value
             response = self.client.post("/settings/vision-policy/", payload)
             self.assertEqual(response.status_code, 400)
+
+    def test_delegated_model_administrator_cannot_manage_vision_policy(self):
+        delegated = get_user_model().objects.create_user(
+            username="delegated-model-admin",
+            is_staff=True,
+        )
+        delegated.groups.add(Group.objects.get(name="Administrators"))
+        self.client.force_login(delegated)
+        response = self.client.get("/settings/vision-policy/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_explicit_staff_user_can_dispatch_confirmed_native_image_route(self):
+        staff = get_user_model().objects.create_user(
+            username="explicit-vision-staff",
+            is_staff=True,
+        )
+        self.client.force_login(staff)
+        png = b"\x89PNG\r\n\x1a\nsynthetic"
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            yield "inspected"
+
+        catalog = {
+            "provider/vision": {
+                "id": "provider/vision",
+                "capabilities": {"supportsVision": True},
+            }
+        }
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat.stream_reply", fake_stream_reply
+        ), patch("superharry.chat_turns.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/vision",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Inspect this image",
+                "model": "provider/vision",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    png,
+                    content_type="image/png",
+                ),
+            })
+            list(response.streaming_content)
+
+        self.assertEqual(captured["route_id"], "provider/vision")
+
+    def test_remote_opt_in_dispatches_concretely_then_revocation_fails_closed(self):
+        from superharry.models import VisionPolicy
+
+        explicit_staff = get_user_model().objects.create_user(
+            username="remote-vision-staff",
+            is_staff=True,
+        )
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/vision"
+        policy.save()
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+            "provider/vision": {"id": "provider/vision", "capabilities": {"supportsVision": True}},
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            yield "inspected"
+
+        self.client.force_login(explicit_staff)
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat.stream_reply", fake_stream_reply
+        ), patch("superharry.chat_turns.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Inspect remotely",
+                "model": "provider/text",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(response.streaming_content)
+            self.assertEqual(captured["route_id"], "provider/vision")
+
+            policy.remote_opt_in = False
+            policy.save()
+            revoked = self.client.post("/chat/send/", {
+                "message": "Inspect after revoke",
+                "model": "provider/text",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            self.assertEqual(revoked.status_code, 400)
+
+    def test_free_and_mixed_auto_public_chat_dispatch_require_all_confirmed_routes(self):
+        self.client.force_login(self.regular)
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            yield "inspected"
+
+        cases = (
+            (
+                "free",
+                "provider/free",
+                {
+                    "provider/free": {
+                        "id": "provider/free",
+                        "capabilities": {"supportsVision": True},
+                    },
+                },
+                "provider/free",
+            ),
+            (
+                "auto",
+                "superharry-auto",
+                {
+                    "superharry-auto": {
+                        "id": "superharry-auto",
+                        "models": ["provider/free", "provider/local"],
+                    },
+                    "provider/free": {
+                        "id": "provider/free",
+                        "capabilities": {"supportsVision": True},
+                    },
+                    "provider/local": {
+                        "id": "provider/local",
+                        "capabilities": {"supportsVision": True},
+                    },
+                },
+                "provider/free",
+            ),
+        )
+        for selection, route_id, catalog, expected_route in cases:
+            with self.subTest(selection=selection), patch(
+                "superharry.chat.available_route_catalog",
+                return_value=catalog,
+            ), patch("superharry.chat.stream_reply", fake_stream_reply), patch(
+                "superharry.chat_turns.available_route_catalog",
+                return_value=catalog,
+            ), self.settings(
+                CHAT_MODEL="provider/free",
+                AUTO_CHAT_MODEL=route_id,
+                OMNIROUTE_URL="http://gateway.invalid",
+                OMNIROUTE_API_KEY="synthetic",
+            ):
+                if selection == "auto":
+                    from superharry.models import ChatRoute
+                    ChatRoute.select(route_id)
+                response = self.client.post("/chat/send/", {
+                    "message": "Inspect this image",
+                    "model": selection,
+                    "attachment": SimpleUploadedFile(
+                        "pixel.png",
+                        b"\x89PNG\r\n\x1a\nsynthetic",
+                        content_type="image/png",
+                    ),
+                })
+                list(response.streaming_content)
+                self.assertEqual(captured["route_id"], expected_route)
+
+        mixed_catalog = cases[1][2].copy()
+        mixed_catalog["provider/local"] = {
+            "id": "provider/local",
+            "capabilities": {"supportsVision": False},
+        }
+        with patch("superharry.chat.available_route_catalog", return_value=mixed_catalog), self.settings(
+            CHAT_MODEL="provider/free",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Inspect mixed Auto",
+                "model": "auto",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            self.assertEqual(response.status_code, 400)
+
+    def test_regular_user_image_dispatch_fails_closed_for_missing_metadata(self):
+        self.client.force_login(self.regular)
+        catalog = {
+            "provider/text": {"id": "provider/text"},
+        }
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), self.settings(CHAT_MODEL="provider/text"):
+            response = self.client.post("/chat/send/", {
+                "message": "Inspect this image",
+                "model": "provider/text",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+
+        self.assertEqual(response.status_code, 400)

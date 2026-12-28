@@ -32,6 +32,7 @@ from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
 from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile
+from .vision import resolve_chat_vision_dispatch
 from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
@@ -1690,7 +1691,15 @@ def send(request, conversation_id=None):
         payload = attachment.read(settings.CHAT_ATTACHMENT_MAX_BYTES + 1)
         if len(payload) > settings.CHAT_ATTACHMENT_MAX_BYTES:
             return _record_early_rejection(request, "malformed_request", "An attachment exceeds the size limit.")
-        media = "application/octet-stream"
+        media = getattr(attachment, "content_type", "") or "application/octet-stream"
+        if media.startswith("image/"):
+            pass
+        elif attachment.name.lower().endswith(".png"):
+            media = "image/png"
+        elif attachment.name.lower().endswith(".jpg") or attachment.name.lower().endswith(".jpeg"):
+            media = "image/jpeg"
+        else:
+            media = "application/octet-stream"
         if attachment.name.lower().endswith(".csv"):
             try:
                 payload.decode("utf-8")
@@ -1698,6 +1707,28 @@ def send(request, conversation_id=None):
             except UnicodeDecodeError:
                 pass
         attachment_data.append((attachment.name[:255], payload, media))
+    has_image = any(
+        media.startswith("image/")
+        or name.lower().endswith(".png")
+        or name.lower().endswith(".jpg")
+        or name.lower().endswith(".jpeg")
+        for name, _payload, media in attachment_data
+    )
+    dispatch_route_id = resolve_chat_vision_dispatch(
+        request.user,
+        model_selection,
+        route_id,
+        route_catalog,
+        has_image,
+    )
+    if has_image and dispatch_route_id is None:
+        return _record_early_rejection(
+            request,
+            "malformed_request",
+            "Image inspection is unavailable for the selected route.",
+            400,
+        )
+    route_id = dispatch_route_id
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
     auto_tool_discovery = request.POST.get("auto_tool_discovery", "on") != "off"
     auto_accept_browsing = request.POST.get("auto_accept_browsing") == "on"
