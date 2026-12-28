@@ -1,5 +1,7 @@
 import os
 import shutil
+import hashlib
+import json
 
 
 def main():
@@ -22,6 +24,26 @@ def main():
     root_cache = os.path.expanduser("/root/.paddlex")
     if os.path.isdir(root_cache):
         shutil.copytree(root_cache, os.path.join(target, ".paddlex"), dirs_exist_ok=True)
+    cache_root = os.path.join(target, ".paddlex", "official_models")
+    cache_files = {}
+    if os.path.isdir(cache_root):
+        for root, _, filenames in os.walk(cache_root):
+            for filename in filenames:
+                path = os.path.join(root, filename)
+                digest = hashlib.sha256()
+                with open(path, "rb") as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                cache_files[os.path.relpath(path, cache_root).replace("\\", "/")] = digest.hexdigest()
+    manifest = {
+        "paddleocr": "3.3.2",
+        "paddlepaddle": "3.1.1",
+        "ocr_version": "PP-OCRv5",
+        "languages": {"en": "en_PP-OCRv5_mobile_rec", "es": "latin_PP-OCRv5_mobile_rec"},
+        "cache_files": cache_files,
+    }
+    with open(os.path.join(target, "weights.json"), "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, sort_keys=True)
     marker = os.path.join(target, "provisioned-v1")
     with open(marker, "w", encoding="ascii") as handle:
         handle.write("PaddleOCR CPU English and Spanish weights provisioned\n")

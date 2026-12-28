@@ -126,6 +126,7 @@ WORKDIR /app
 RUN python -m pip install --no-cache-dir Django==5.2.19 gunicorn==27.0.1 whitenoise==6.12.0 tzdata==2026.6 Pillow==13.0.0 PyYAML==6.0.2
 COPY superharry/ ./superharry/
 COPY scripts/provision_ocr_weights.py ./scripts/provision_ocr_weights.py
+COPY scripts/ocr_docker_smoke.py ./scripts/ocr_docker_smoke.py
 RUN PADDLEOCR_HOME=/opt/paddleocr python scripts/provision_ocr_weights.py
 RUN useradd --uid 10001 --no-create-home app \
     && install -d -o app -g app /data \

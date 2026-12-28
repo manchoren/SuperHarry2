@@ -11,6 +11,14 @@ class OcrPublicSeamTests(TestCase):
         Image.new("RGB", size, "white").save(buffer, "PNG")
         return buffer.getvalue()
 
+    def test_ocr_status_values_are_explicit(self):
+        from superharry.models import OcrResult
+
+        self.assertEqual(
+            {status.value for status in OcrResult.Status},
+            {"pending", "running", "complete", "blank", "failed"},
+        )
+
     def test_composer_png_and_jpeg_uploads_are_persisted_as_image_media_and_scheduled(self):
         from unittest.mock import patch
         from superharry.models import ChatInput, Conversation, OcrResult

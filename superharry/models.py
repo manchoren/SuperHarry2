@@ -707,6 +707,13 @@ class ChatInput(models.Model):
 
 
 class OcrResult(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        COMPLETE = "complete", "Complete"
+        BLANK = "blank", "Blank"
+        FAILED = "failed", "Failed"
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     conversation = models.ForeignKey(
         "Conversation",
@@ -722,9 +729,9 @@ class OcrResult(models.Model):
     )
     source_revision = models.PositiveBigIntegerField(default=1)
     operation = models.CharField(max_length=32, default="extract-text")
-    engine_version = models.CharField(max_length=64, default="paddleocr-cpu-pinned")
+    engine_version = models.CharField(max_length=64, default="paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5")
     parameters = models.JSONField(default=dict, blank=True)
-    status = models.CharField(max_length=32, default="pending")
+    status = models.CharField(max_length=32, choices=Status.choices, default=Status.PENDING)
     reason = models.CharField(max_length=100, blank=True, default="")
     text = models.TextField(blank=True, default="")
     blocks = models.JSONField(default=list, blank=True)

@@ -2,6 +2,7 @@ import io
 import os
 import multiprocessing
 import re
+import json
 
 try:
     from PIL import Image, UnidentifiedImageError
@@ -17,7 +18,7 @@ from .models import ChatInput, OcrResult
 
 
 OCR_OPERATION = "extract-text"
-OCR_ENGINE_VERSION = "paddleocr-cpu-pinned"
+OCR_ENGINE_VERSION = "paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5"
 OCR_PARAMETERS = {
     "language": "auto",
     "max_pixels": 4000000,
@@ -105,7 +106,23 @@ def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_res
         return normalize_worker_result(fixture_result)
 
     weights_dir = weights_dir or os.environ.get("PADDLEOCR_WEIGHTS_DIR", "")
-    if not weights_dir or not os.path.isfile(os.path.join(weights_dir, "provisioned-v1")):
+    manifest_path = os.path.join(weights_dir, "weights.json") if weights_dir else ""
+    if (
+        not weights_dir
+        or not os.path.isfile(os.path.join(weights_dir, "provisioned-v1"))
+        or not os.path.isfile(manifest_path)
+    ):
+        return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        if (
+            manifest.get("paddleocr") != "3.3.2"
+            or manifest.get("paddlepaddle") != "3.1.1"
+            or manifest.get("ocr_version") != "PP-OCRv5"
+        ):
+            return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
+    except (OSError, json.JSONDecodeError):
         return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
     os.environ.setdefault("PADDLEX_HOME", weights_dir)
     os.environ.setdefault("PADDLEOCR_HOME", weights_dir)

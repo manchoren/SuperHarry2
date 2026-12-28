@@ -76,6 +76,19 @@ On a Docker test host, build the worker and run `python3 -m tests.skill_sandbox_
 
 The host skill worker applies the same [runtime policy](runtime-policy.md): conservative minimums of runc `1.4.3` and containerd `2.3.6`, with an explicit rejection of the affected containerd `2.4.0`. A runtime failure leaves queued jobs unprocessed; inspect the installed Docker runtime before restarting the worker.
 
+## Verify saved-image OCR
+
+Build the pinned OCR runtime and run the synthetic CPU fixture:
+
+```text
+docker compose -f compose.yaml build ocr-worker
+docker run --rm -e HOME=/opt/paddleocr -e PADDLEX_HOME=/opt/paddleocr -e PADDLEOCR_HOME=/opt/paddleocr issue-318-ocr-worker:latest python scripts/ocr_docker_smoke.py
+```
+
+The build provisions PaddleOCR `3.3.2`, PaddlePaddle `3.1.1`, PP-OCRv5 English and Latin recognition weights, `/opt/paddleocr/weights.json`, and `/opt/paddleocr/provisioned-v1`. The manifest records cache file identities and SHA-256 digests when available. Smoke fixtures cover English, Spanish, rotated text, blank images, malformed input, unavailable weights, pixel limits, and a process timeout. A passing smoke verifies the configured runtime and synthetic fixtures only; it does not prove hosted deployment or OCR accuracy beyond those fixtures.
+
+For a live Django/worker lifecycle check, start the normal Compose project on an unused host port, migrate, then run `python -m django process_ocr` in the Django or OCR worker container. The command processes pending claims and purges expired terminal results. Use the owner-authenticated `/inputs/<id>/ocr/` endpoint only through an isolated synthetic account.
+
 ## Verify
 
 1. Run the Docker test suite with its controlled gateway fixture.
