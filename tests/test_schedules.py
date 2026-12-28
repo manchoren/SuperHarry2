@@ -472,7 +472,10 @@ class SchedulerTests(TestCase):
         def response(messages, *, route_id, on_submit, tools=None, reasoning_effort="none"):
             on_submit()
             call_command("recover_chat_attempts", stdout=StringIO())
-            self.assertEqual(self.client.post("/chat/send/", {"message": "Another request"}).status_code, 409)
+            self.assertEqual(self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Another request"}).status_code, 409)
+            parallel = self.client.post("/chat/send/", {"message": "Unrelated request"})
+            self.assertEqual(parallel.status_code, 200)
+            parallel.close()
             yield "Finished."
 
         with patch("superharry.chat.available_route_catalog", return_value={"test/model": {}}):
@@ -611,7 +614,7 @@ class SchedulerTests(TestCase):
 
         owner = get_user_model().objects.create_user(username="owner")
         conversation = Conversation.objects.create(owner=owner, title="Follow up")
-        ChatSubmission.objects.create(owner=owner, fingerprint="active")
+        ChatSubmission.objects.create(owner=owner, conversation=conversation, fingerprint="active")
         schedule = Schedule.objects.create(
             owner=owner, conversation=conversation, prompt="Check the report",
             next_run=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
@@ -627,7 +630,7 @@ class SchedulerTests(TestCase):
 
         owner = get_user_model().objects.create_user(username="owner")
         conversation = Conversation.objects.create(owner=owner, title="Follow up")
-        active = ChatSubmission.objects.create(owner=owner, fingerprint="active")
+        active = ChatSubmission.objects.create(owner=owner, conversation=conversation, fingerprint="active")
         Schedule.objects.create(owner=owner, conversation=conversation, prompt="Check the report",
             next_run=datetime(2026, 1, 1, 12, tzinfo=timezone.utc), timezone="UTC", repetition="once", preferred_model="test/model")
 

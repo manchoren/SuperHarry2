@@ -6,6 +6,10 @@ from .search_provider_limits import MwmblLimiterError, configured_mwmbl_limiter
 from .search_providers import create_search_provider, SearchProviderUnavailable
 
 
+class NoUsableSearchResults(SearchProviderUnavailable):
+    """A valid search returned no pages eligible for browsing."""
+
+
 def search_mwmbl_urls(
     query,
     *,
@@ -34,5 +38,5 @@ def search_mwmbl_urls(
     results = provider.search(query)
     urls = [result.url for result in results]
     if not urls:
-        raise SearchProviderUnavailable("Mwmbl did not return any usable public pages.")
+        raise NoUsableSearchResults("Mwmbl did not return any usable public pages.")
     return urls

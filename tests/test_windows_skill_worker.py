@@ -8,6 +8,36 @@ from django.test import SimpleTestCase
 
 
 class WindowsSkillWorkerStartupTests(SimpleTestCase):
+    def test_replacement_waits_for_current_job_then_takes_the_lock(self):
+        import threading
+        from scripts.run_skill_jobs import supervise
+
+        with TemporaryDirectory() as directory:
+            spool = Path(directory)
+            started = threading.Event()
+            release = threading.Event()
+            calls = []
+
+            def process(*args, **kwargs):
+                calls.append(threading.current_thread().name)
+                started.set()
+                release.wait(5)
+
+            with patch("scripts.run_skill_jobs.validate_runtime"), patch("scripts.run_skill_jobs.process_queue", process), \
+                    patch("scripts.sandbox_disk.serve_workspace_disks"):
+                first = threading.Thread(name="old", target=supervise, args=(spool, False), daemon=True)
+                first.start()
+                self.assertTrue(started.wait(3))
+                second = threading.Thread(name="new", target=supervise, args=(spool, True),
+                                          kwargs={"replace": True}, daemon=True)
+                second.start()
+                self.assertEqual(calls, ["old"])
+                release.set()
+                first.join(5)
+                second.join(5)
+                self.assertFalse(first.is_alive() or second.is_alive())
+                self.assertEqual(calls, ["old", "new"])
+
     def test_deployment_launches_worker_with_the_configured_spool(self):
         from scripts.deploy import windows_worker_command
 
@@ -26,12 +56,12 @@ class WindowsSkillWorkerStartupTests(SimpleTestCase):
             script = root / "scripts" / "start_windows_skill_worker.ps1"
 
             with patch("scripts.deploy.subprocess.run") as run:
+                run.return_value.returncode = 0
                 install_windows_startup_task(root, spool, script)
 
             command = run.call_args.args[0]
-            scheduled_action = " ".join(command)
-            self.assertIn("/SC", command)
-            self.assertIn("ONLOGON", scheduled_action)
+            scheduled_action = run.call_args.kwargs["env"]["SUPERHARRY_TASK_ARGUMENTS"]
+            self.assertIn("New-ScheduledTaskTrigger -AtLogOn", command[-1])
             self.assertIn(str(script), scheduled_action)
             self.assertIn(str(spool), scheduled_action)
 
@@ -66,3 +96,4 @@ class WindowsSkillWorkerStartupTests(SimpleTestCase):
 
             install.assert_called_once_with(root, spool)
             popen.assert_called_once()
+            self.assertIn("--replace", popen.call_args.args[0])

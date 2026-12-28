@@ -22,6 +22,61 @@ from tests.skill_sandbox_smoke import fixture_wheel
 class SkillNetworkDockerTests(TransactionTestCase):
     serialized_rollback = True
 
+    def test_repository_download_waits_for_exact_approval_and_delivers_bytes(self):
+        from django.urls import reverse
+        from scripts.run_skill_jobs import process_queue, validate_runtime
+        from scripts.skill_network import NetworkMediator
+        from superharry.models import Conversation, Message, SkillRun
+        from superharry.skill_jobs import enqueue
+        from superharry.sandbox_limits import DOWNLOAD_LIMIT
+
+        received = []
+
+        class Fixture(NetworkMediator):
+            def _send(self, method, url, body, **kwargs):
+                received.append((method, url, body))
+                return b'{"value":42}'.ljust(kwargs["limit"])
+
+        owner = get_user_model().objects.create_user(username="download-owner")
+        self.client.force_login(owner)
+        conversation = Conversation.objects.create(owner=owner)
+        reply = Message.objects.create(conversation=conversation, role="assistant")
+        url = "https://example.org/data.json"
+        payload = {
+            "operation": "run", "files": {"main.py": Path("superharry/skills/download/main.py").read_text()},
+            "entrypoint": "main.py", "dependencies": [], "wheels": {}, "output_protocol": "structured",
+            "input": json.dumps({"url": url, "filename": "data.json"}),
+            "runtime": "public-download", "output_max_count": 1, "output_max_bytes": DOWNLOAD_LIMIT,
+        }
+        run = SkillRun.objects.create(owner=owner, reply=reply, skill_name="download", repository_skill=True,
+                                      execution_payload=payload)
+        detail = reverse("skill-run-detail", args=[run.job_id])
+        with TemporaryDirectory() as root, override_settings(SKILL_SPOOL=root):
+            folder = Path(root)
+            enqueue(folder, run.job_id, payload)
+            thread = threading.Thread(target=process_queue, args=(folder,), kwargs={
+                "runtime_check": validate_runtime, "mediator": Fixture(set(), download=True),
+                "image": os.getenv("DOWNLOAD_TEST_IMAGE", "superharry-skill-network-test:local"),
+            })
+            thread.start()
+            deadline = time.monotonic() + 30
+            while thread.is_alive() and not list(folder.glob("*.network-request")) and time.monotonic() < deadline:
+                time.sleep(.05)
+            pending, = folder.glob("*.network-request")
+            self.assertEqual(received, [])
+            self.assertContains(self.client.get(detail), url)
+            decision = reverse("skill-network-decision", args=[run.job_id, pending.name.split(".")[1]])
+            self.assertEqual(self.client.post(decision, {
+                "decision": "approve", "digest": hashlib.sha256(pending.read_bytes()).hexdigest(),
+            }).status_code, 302)
+            thread.join(180)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(received, [("GET", url, b"")])
+            self.assertContains(self.client.get(detail), "data.json")
+            content = bytes(run.artifacts.get().payload)
+            self.assertEqual(len(content), DOWNLOAD_LIMIT)
+            self.assertEqual(content.rstrip(), b'{"value":42}')
+
     def test_updating_queued_skill_runs_new_version_with_original_input(self):
         from scripts.run_skill_jobs import process_queue, validate_runtime
 

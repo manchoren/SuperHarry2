@@ -86,6 +86,7 @@ urlpatterns = [
     path("chat/status/", chat.conversation_status, name="conversation-status"),
     path("chat/submissions/<uuid:submission_key>/cancel/", chat.cancel_submission, name="chat-submission-cancel"),
     path("chat/<int:conversation_id>/seen/", chat.mark_conversation_seen, name="conversation-seen"),
+    path("chat/<int:conversation_id>/permissions/", chat.permissions, name="chat-permissions"),
     path("chat/<int:conversation_id>/model/", chat.select_conversation_model, name="conversation-model"),
     path("chat/models/favorite/", chat.toggle_model_favorite, name="model-favorite"),
     path("chat/<int:conversation_id>/reasoning/", chat.select_conversation_reasoning, name="conversation-reasoning"),

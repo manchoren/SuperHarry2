@@ -684,6 +684,16 @@ def dispatch_one(job_id):
                     return False
             if not claimed:
                 return False
+            # Recheck the owner's current mode before handing the job to the host.
+            # Permission metadata never comes from skill input or retained retry data.
+            job.payload.pop("_chat_full_access", None)
+            if (job.execution_id and owner_job.reply_id and job.payload.get("operation") == "run"
+                    and job.payload.get("runtime") in (None, "public-download")
+                    and owner_job.reply.prompt_id and owner_job.reply.prompt.full_access
+                    and owner_job.reply.prompt.conversation_id == owner_job.reply.conversation_id
+                    and owner_job.reply.conversation.owner_id == job.requested_by_id
+                    and owner_job.reply.conversation.full_access):
+                job.payload["_chat_full_access"] = True
             enqueue(directory, job_id, job.payload)
             job.delete()
             return True
@@ -772,6 +782,11 @@ def result(directory, job_id):
 
 
 def expected_artifact_suffix(run):
+    if run.repository_skill and run.skill_name == "download":
+        try:
+            return Path(json.loads(run.execution_payload["input"])["filename"]).suffix
+        except (KeyError, TypeError, ValueError):
+            return None
     return {
         ("pdf", "create"): ".pdf", ("docx", "create"): ".docx", ("xlsx", "create"): ".xlsx",
         ("convert", "office-to-pdf"): ".pdf", ("convert", "pdf-to-docx"): ".docx",
@@ -882,9 +897,12 @@ def import_artifacts(directory, run, outcome):
                 for name, content in decoded:
                     artifact = None
                     group = None
-                    if current.reply_id:
+                    # A download ID must keep identifying the original retrieved bytes.
+                    if current.reply_id and not (current.repository_skill and current.skill_name == "download"):
                         conversation = current.reply.conversation
-                        matches = SkillArtifact.objects.filter(run__owner=current.owner, run__reply__conversation=conversation, name=name).order_by("pk")
+                        matches = SkillArtifact.objects.filter(
+                            run__owner=current.owner, run__reply__conversation=conversation, name=name,
+                        ).exclude(run__repository_skill=True, run__skill_name="download").order_by("pk")
                         selected = list(matches.filter(pk__in=current.selected_artifact_ids)[:2])
                         if len(selected) == 1:
                             artifact = selected[0]
@@ -902,6 +920,7 @@ def import_artifacts(directory, run, outcome):
                         artifact.save(update_fields=("payload", "partial", "updated_at"))
                     else:
                         if current.reply_id:
+                            conversation = current.reply.conversation
                             label = artifact_group_label(name)
                             key = hashlib.sha256(label.casefold().encode("utf-8")).hexdigest()
                             group, _ = ArtifactGroup.objects.get_or_create(owner=current.owner, conversation=conversation, automatic_key=key, defaults={"name": label})

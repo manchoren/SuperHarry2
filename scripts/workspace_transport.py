@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 from django.conf import settings
+from superharry.sandbox_limits import workspace_transfer_bytes
 
 
 MAX_REQUEST = 64 * 1024 * 1024
@@ -61,7 +62,7 @@ def _encode_candidate(candidate):
                     return None
                 data = path.read_bytes()
                 count += 1
-                total += len(data)
+                total += workspace_transfer_bytes(area, relative, len(data))
                 if count > MAX_CANDIDATE_FILES or total > MAX_REQUEST:
                     return None
                 payload[area][relative] = base64.b64encode(data).decode("ascii")

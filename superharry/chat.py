@@ -470,11 +470,12 @@ LOAD_SKILL_GUIDANCE_TOOL = {"type": "function", "function": {
 }}
 EXECUTE_WORKSPACE_COMMAND_TOOL = {"type": "function", "function": {
     "name": "execute_workspace_command",
-    "description": "Run one non-interactive command in the disposable workspace without Internet access. Use invoke_skill for available skills, including playwright for browsing. Skip package installation for skill tasks.",
+    "description": "Run one offline command. Use invoke_skill for playwright browsing or download retrieval. Set download_id to a download artifact ID from this chat to read it at input/download for this command.",
     "parameters": {
         "type": "object",
         "properties": {
             "command": {"type": "string", "minLength": 1, "maxLength": 32768},
+            "download_id": {"type": "integer", "minimum": 1},
             "timeout": {"type": "integer", "minimum": 1, "maximum": 150},
         },
         "required": ["command"],
@@ -482,7 +483,7 @@ EXECUTE_WORKSPACE_COMMAND_TOOL = {"type": "function", "function": {
     },
 }}
 INVOKE_SKILL_TOOL = {"type": "function", "function": {
-    "name": "invoke_skill", "description": "Run a skill with the input required by its operation. Creation operations such as pdf create can generate downloadable files from text without attachments. Pass the operation payload as a JSON string in input and omit file IDs for these operations. For playwright, input may be one public URL or a search question. Only when the user explicitly asks for a website change, you may also provide a concise action_request describing the requested change; the owner must enable the HTTPS handoff and approve the exact prepared submission before it is sent. Ask the user if the file choice is ambiguous.",
+    "name": "invoke_skill", "description": "Run a skill with the input required by its operation. Creation operations such as pdf create can generate downloadable files from text without attachments. Pass the operation payload as a JSON string in input and omit file IDs for these operations. For playwright, use one public URL or 2-6 search keywords, e.g. 'puppy photo'. Never send a paragraph of task instructions as the search query. Only when the user explicitly asks for a website change, you may also provide a concise action_request describing the requested change; the owner must enable the HTTPS handoff and approve the exact prepared submission before it is sent. Ask the user if the file choice is ambiguous.",
     "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "input": {"type": "string"}, "action_request": {"type": "string", "maxLength": 1000}, "input_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}, "artifact_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}},
                    "required": ["name", "input"], "additionalProperties": False},
 }}
@@ -927,7 +928,6 @@ def page(request, conversation_id=None):
     )
     history = ()
     auto_tool_discovery = True
-    auto_accept_browsing = False
     chat_attachments = []
     conversation_sources = []
     result_files = []
@@ -942,7 +942,6 @@ def page(request, conversation_id=None):
         for message in history:
             if message.role == Message.Role.USER:
                 auto_tool_discovery = message.auto_tool_discovery
-                auto_accept_browsing = message.auto_accept_browsing
             message.timeline = list(saved_timeline(message))
             message.cancelled_attempt = (
                 message.role == Message.Role.ASSISTANT
@@ -1110,7 +1109,6 @@ def page(request, conversation_id=None):
         "conversation_events": conversation.events.exclude(content="Auto model is unknown").order_by("created_at", "pk") if conversation else (),
         "available_skills": available_skills,
         "auto_tool_discovery": auto_tool_discovery,
-        "auto_accept_browsing": auto_accept_browsing,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
         "active_submission_key": active_submission_for_conversation.key if active_submission_for_conversation else None,
@@ -1315,6 +1313,24 @@ def conversation_groups(owner, active):
     return groups
 
 
+def _active_reply(owner, conversation_id):
+    from .models import SkillOutbox
+
+    active = ChatSubmission.objects.filter(
+        owner=owner, active=True, reply__conversation__owner=owner, reply__conversation_id=conversation_id,
+    ).annotate(awaiting_approval=Exists(SkillOutbox.objects.filter(
+        execution__reply_id=OuterRef("reply_id"), requested_by=owner, state="awaiting_consent",
+    ))).values("reply__conversation_id", "awaiting_approval").first()
+    if not active:
+        return None
+    conversation_id = active["reply__conversation_id"]
+    return {
+        "conversation_id": conversation_id,
+        "url": reverse("chat-history", args=(conversation_id,)),
+        "awaiting_approval": active["awaiting_approval"],
+    }
+
+
 @never_cache
 @login_required
 @require_GET
@@ -1367,6 +1383,25 @@ def cancel_submission(request, submission_key):
             cancel_reply_runs(reply)
 
     return JsonResponse({"status": "cancelling"})
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def permissions(request, conversation_id):
+    conversation = get_object_or_404(Conversation, pk=conversation_id, owner=request.user)
+    if request.method == "GET":
+        from django.middleware.csrf import get_token
+        return JsonResponse({
+            "permission_mode": "full" if conversation.full_access else "interactive",
+            "csrf_token": get_token(request),
+        })
+    mode = request.POST.get("permission_mode")
+    if mode not in {"interactive", "full"}:
+        return JsonResponse({"error": "Invalid permission mode."}, status=400)
+    conversation.full_access = mode == "full"
+    conversation.save(update_fields=["full_access"])
+    return JsonResponse({"permission_mode": mode})
 
 
 @never_cache
@@ -1487,13 +1522,13 @@ def _schedule_detail_return(request, schedule):
 
 
 
-def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
+def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none", *, live_skills=False):
     from .chat_turns import ChatTurnOutcome, execute_coordinated_message
     from .conversation_titles import generate_first_title
 
     execution = execute_coordinated_message(
         submission, route_id, max_response_characters, skill,
-        reasoning_effort=reasoning_effort, selected_skill=selected_skill, skill_mentions=skill_mentions,
+        reasoning_effort=reasoning_effort, selected_skill=selected_skill, skill_mentions=skill_mentions, live_skills=live_skills,
     )
     with closing(execution):
         for event in execution:
@@ -1518,8 +1553,9 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
                 yield json.dumps(event) + "\n"
 
 
-def reply_response(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
-    content = stream_message(submission, route_id, max_response_characters, skill, selected_skill, skill_mentions, reasoning_effort)
+def reply_response(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none", *, live_skills=False):
+    content = stream_message(submission, route_id, max_response_characters, skill, selected_skill, skill_mentions, reasoning_effort,
+                          live_skills=live_skills)
     next(content)
     response = StreamingHttpResponse(content, content_type="application/x-ndjson")
     conversation_id = submission.reply.conversation_id
@@ -1530,7 +1566,7 @@ def reply_response(submission, route_id, max_response_characters, skill, selecte
     return response
 
 
-def start_submission(request, identity, create_reply, prompt_text, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none"):
+def start_submission(request, identity, create_reply, prompt_text, conversation_id, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none"):
     route_id = route_id or ChatRoute.active_id()
     provided_key = request.POST.get("submission_id") or request.headers.get("Idempotency-Key")
     try:
@@ -1556,14 +1592,16 @@ def start_submission(request, identity, create_reply, prompt_text, selected_skil
         return _reject_chat_submission(audit, "validation", "malformed_request", status=400, message=str(failure))
     fingerprint = sha256(json.dumps(identity).encode()).hexdigest()
     try:
-        submission, response_limit = admit(request.user, key, fingerprint, create_reply)
+        submission, response_limit = admit(request.user, key, fingerprint, create_reply, conversation_id=conversation_id)
     except AdmissionDenied as failure:
         error_code = {
             403: "account_inactive",
             409: "submission_conflict",
             429: "daily_limit",
         }.get(failure.status, "malformed_request")
-        return _reject_chat_submission(audit, "admission", error_code, status=failure.status, message=str(failure))
+        active = _active_reply(request.user, conversation_id) if failure.status == 409 and conversation_id else None
+        return _reject_chat_submission(audit, "admission", error_code, status=failure.status,
+                                       message=str(failure), active_reply=active)
     audit.submission = submission
     audit.conversation = submission.reply.conversation
     audit.prompt_message = submission.reply.prompt
@@ -1594,10 +1632,11 @@ def start_submission(request, identity, create_reply, prompt_text, selected_skil
         return HttpResponse(status=204, headers={"Location": location, "X-Conversation-Title": title})
     audit.stage = "model_gateway"
     audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "stage", "updated_at"))
-    return reply_response(submission, route_id, response_limit, skill, selected_skill, skill_mentions, reasoning_effort)
+    return reply_response(submission, route_id, response_limit, skill, selected_skill, skill_mentions, reasoning_effort,
+                          live_skills=request.POST.get("live_skills") == "1")
 
 
-def _reject_chat_submission(audit, stage, error_code, *, status=400, message=None):
+def _reject_chat_submission(audit, stage, error_code, *, status=400, message=None, active_reply=None):
     from .chat_audit import ERROR_MAPPINGS
 
     outcome, explanation = ERROR_MAPPINGS[error_code]
@@ -1608,7 +1647,10 @@ def _reject_chat_submission(audit, stage, error_code, *, status=400, message=Non
     audit.terminal_at = timezone.now()
     audit.state = ChatProcessingAudit.State.TERMINAL
     audit.save(update_fields=("stage", "outcome", "error_code", "explanation", "terminal_at", "state", "updated_at"))
-    return JsonResponse({"error": message or explanation, "diagnostic_id": str(audit.diagnostic_id)}, status=status)
+    data = {"error": message or explanation, "diagnostic_id": str(audit.diagnostic_id)}
+    if active_reply:
+        data["active_reply"] = active_reply
+    return JsonResponse(data, status=status)
 
 
 def _record_early_rejection(request, error_code, message, status=400):
@@ -1700,12 +1742,21 @@ def send(request, conversation_id=None):
         attachment_data.append((attachment.name[:255], payload, media))
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
     auto_tool_discovery = request.POST.get("auto_tool_discovery", "on") != "off"
-    auto_accept_browsing = request.POST.get("auto_accept_browsing") == "on"
+    mode = request.POST.get("permission_mode")
+    if mode is not None and mode not in {"interactive", "full"}:
+        return JsonResponse({"error": "Invalid permission mode."}, status=400)
+    full_access = conversation.full_access if conversation else mode == "full"
+    if conversation and mode is not None and (mode == "full") != full_access:
+        return JsonResponse({
+            "error": "Permissions changed. Review the current mode before sending.",
+            "permission_mode": "full" if full_access else "interactive",
+        }, status=409)
     def create_reply():
         if conversation is None:
             UserProfile.objects.update_or_create(user=request.user, defaults={"preferred_model": model_selection})
         target = conversation or conversations.create(
             owner=request.user, title=" ".join(text.split())[:100], memory_enabled=memory_enabled,
+            full_access=full_access,
             preferred_model=model_selection,
             reasoning_effort=reasoning_effort,
         )
@@ -1718,7 +1769,7 @@ def send(request, conversation_id=None):
             selected_skill=selected_name,
             selected_skills=mention_names,
             auto_tool_discovery=auto_tool_discovery,
-            auto_accept_browsing=auto_accept_browsing,
+            full_access=full_access,
         )
         for name, payload, media in attachment_data:
             ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
@@ -1742,9 +1793,9 @@ def send(request, conversation_id=None):
     identity += ("reasoning", reasoning_effort)
     if not auto_tool_discovery:
         identity += ("auto_tool_discovery", False)
-    if auto_accept_browsing:
-        identity += ("auto_accept_browsing", True)
-    return start_submission(request, identity, create_reply, text, selected_skill, skill_mentions, route_id, reasoning_effort)
+    if full_access:
+        identity += ("permission_mode", "full")
+    return start_submission(request, identity, create_reply, text, conversation_id, selected_skill, skill_mentions, route_id, reasoning_effort)
 
 
 @never_cache
@@ -1786,6 +1837,7 @@ def retry(request, conversation_id, reply_id):
         ("retry", conversation_id, reply_id, tuple(mention_names)),
         create_reply,
         attempt.prompt.content,
+        conversation_id,
         selected_skill,
         skill_mentions,
         (ChatRoute.active_id() if attempt.conversation.preferred_model == "auto" else settings.CHAT_MODEL)

@@ -982,12 +982,71 @@ composer?.querySelector("#message")?.addEventListener("input", () => {
   composerSubmissionState = "changed";
   freshSubmissionId(composer);
 });
-composer?.querySelectorAll("#attachment, #auto-tool-discovery, #auto-accept-browsing").forEach((field) => {
+composer?.querySelectorAll("#attachment, #auto-tool-discovery, #permission-mode").forEach((field) => {
   field.addEventListener("change", () => {
     composerSubmissionState = "changed";
     freshSubmissionId(composer);
   });
 });
+
+const permissionMode = composer?.querySelector("#permission-mode");
+let savedMode = permissionMode?.value;
+let savingMode = false;
+function showPermissionMode(mode) {
+  if (!permissionMode || !["interactive", "full"].includes(mode)) return;
+  savedMode = mode;
+  permissionMode.value = mode;
+  document.querySelector("#permission-label").textContent = permissionMode.selectedOptions[0].textContent;
+  document.querySelector("#permission-error").hidden = true;
+}
+
+async function savePermissionMode() {
+  const mode = permissionMode.value;
+  const url = permissionMode.dataset.url;
+  if (!url) return showPermissionMode(mode);
+  const error = document.querySelector("#permission-error");
+  error.hidden = true;
+  savingMode = true;
+  permissionMode.disabled = true;
+  const post = () => fetch(url, {
+    method: "POST",
+    body: new URLSearchParams({
+      permission_mode: mode,
+      csrfmiddlewaretoken: composer.querySelector('input[name="csrfmiddlewaretoken"]').value,
+    }),
+  });
+  try {
+    let response = await post().catch(() => null);
+    if (!response?.ok) {
+      // A lost response can follow a successful write. Check before retrying.
+      const current = await fetch(url, {cache: "no-store"});
+      if (!current.ok) throw new Error();
+      const state = await current.json();
+      if (state.csrf_token) {
+        document.querySelectorAll('input[name="csrfmiddlewaretoken"]').forEach(field => {
+          field.value = state.csrf_token;
+        });
+      }
+      if (state.permission_mode === mode) return showPermissionMode(mode);
+      if (response?.status !== 403) {
+        showPermissionMode(state.permission_mode);
+        throw new Error();
+      }
+      response = await post();
+    }
+    if (!response.ok || (await response.json()).permission_mode !== mode) throw new Error();
+    showPermissionMode(mode);
+  } catch {
+    showPermissionMode(savedMode);
+    error.textContent = gettext("Could not save permissions. Try again.");
+    error.hidden = false;
+  } finally {
+    savingMode = false;
+    permissionMode.disabled = false;
+    if (permissionMode.closest("details").open) permissionMode.focus();
+  }
+}
+permissionMode?.addEventListener("change", savePermissionMode);
 
 function ensureConversationSidebarRow(nav, item) {
   let row = nav.querySelector(`[data-row-conversation-id="${item.id}"]`);
@@ -1066,6 +1125,7 @@ function ensureConversationSidebarRow(nav, item) {
 
 function continueWithFirstConversation(location, title) {
   if (!location) return;
+  if (permissionMode) permissionMode.dataset.url = new URL("permissions/", new URL(location, window.location.href)).pathname;
   window.history.replaceState({}, "", location);
   composer.action = new URL("send/", new URL(location, window.location.href)).pathname;
   const conversationId = location.match(/\/chat\/(\d+)\/?$/)?.[1];
@@ -1113,8 +1173,29 @@ function markRejectedOptimisticMessage(message) {
   message.append(failed);
 }
 
+function showActiveReply(active) {
+  const previous = statusMessage.querySelector("[data-blocking-chat]");
+  if (!active) {
+    if (previous) statusMessage.textContent = gettext("You can send your message now.");
+    return;
+  }
+  const key = [active.conversation_id, active.awaiting_approval].join("-");
+  if (previous?.dataset.blockingChat === key) return;
+  const link = document.createElement("a");
+  link.href = active.url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.dataset.blockingChat = key;
+  link.textContent = interpolate(gettext("Open chat %(id)s"), {id: active.conversation_id});
+  statusMessage.textContent = active.awaiting_approval
+    ? gettext("This chat needs your approval. Approve or deny the request before sending another message.")
+    : gettext("A reply is in progress. Wait for it to finish or cancel it in the active chat.");
+  statusMessage.append(" ", link);
+}
+
 async function submitChat(event) {
   event.preventDefault();
+  if (savingMode) return;
   const chatButtons = [composer.querySelector(".sh-send"), ...messages.querySelectorAll(".chat-retry button")];
   const form = event.currentTarget;
   const sendingMessage = form === composer;
@@ -1145,6 +1226,7 @@ async function submitChat(event) {
     && composerReplayPayload
       ? cloneFormData(composerReplayPayload)
       : new FormData(form);
+  data.set("live_skills", "1");
   if (sendingMessage && reasoningControl) {
     data.set("reasoning_effort", reasoningControl.dataset.choices.split(",")[Number(reasoningControl.value)] || "none");
   }
@@ -1182,6 +1264,22 @@ async function submitChat(event) {
       if (sendingMessage) composerSubmissionState = "rejected";
       markRejectedOptimisticMessage(optimisticUser);
       const error = await response.json().catch(() => ({}));
+      if (sendingMessage && response.status === 409 && error.active_reply) {
+        optimisticUser?.remove();
+        optimisticAssistant?.closest("article")?.remove();
+        restoreComposerSend();
+        endActiveChatStream();
+        chatButtons.forEach(button => { button.disabled = false; });
+        showActiveReply(error.active_reply);
+        return;
+      }
+      if (sendingMessage && response.status === 409 && error.permission_mode) {
+        showPermissionMode(error.permission_mode);
+        optimisticUser?.remove();
+        optimisticAssistant?.closest("article")?.remove();
+        restoreComposerSend();
+        throw new Error(gettext("Permissions changed. Review the current mode before sending."));
+      }
       const diagnostic = error.diagnostic_id ? ` Diagnostic ID: ${error.diagnostic_id}.` : "";
       throw new Error((error.error || gettext("Your message could not be sent.")) + diagnostic);
     }
@@ -1201,6 +1299,9 @@ async function submitChat(event) {
     }
     if (location && firstMessage) {
       continueWithFirstConversation(location, conversationTitle);
+      if (permissionMode && permissionMode.value !== data.get("permission_mode")) {
+        await savePermissionMode();
+      }
     }
     if (response.status === 204 && location) {
       if (sendingMessage) composerSubmissionState = "accepted";
@@ -1299,13 +1400,13 @@ function conversationSeenLabel(timestamp) {
 }
 
 async function syncTranscript(current, activeId) {
-  if (submittingChat) return false;
+  if (submittingChat || messages.querySelector(".chat-approval")) return false;
   if (messages.dataset.version === current.history_version) return true;
   const generation = chatGeneration;
   const response = await fetch(current.url, {cache: "no-store"});
   if (!response.ok) return false;
   const saved = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("#messages");
-  if (!saved || generation !== chatGeneration || activeId !== conversationNav.dataset.activeId ||
+  if (!saved || messages.querySelector(".chat-approval") || generation !== chatGeneration || activeId !== conversationNav.dataset.activeId ||
       document.visibilityState !== "visible") return false;
   messages.replaceChildren(...saved.children);
   messages.dataset.version = saved.dataset.version;
@@ -1341,6 +1442,7 @@ async function updateConversationStates() {
     }
     if (activeId !== conversationNav.dataset.activeId) return;
 
+    if (!submittingChat && current?.state !== "thinking") showActiveReply(null);
     const ids = new Set(data.conversations.map((item) => String(item.id)));
     conversationNav.querySelectorAll(".conversation-row").forEach((row) => {
       if (!ids.has(row.dataset.rowConversationId)) row.remove();
@@ -1370,6 +1472,16 @@ async function updateConversationStates() {
   }
 }
 
+// Leaving a streaming page closes its HTTP connection and interrupts the reply.
+document.addEventListener("click", event => {
+  if (!composer?.hasAttribute("data-active-stream") || event.defaultPrevented ||
+      event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest(".new-chat-link, .conversation-nav .conversation-row > a");
+  if (!link) return;
+  event.preventDefault();
+  if (link.href !== window.location.href) window.open(link.href, "_blank", "noopener");
+});
+
 if (conversationNav) {
   updateConversationStates();
   window.setInterval(updateConversationStates, 5000);
@@ -1377,13 +1489,98 @@ if (conversationNav) {
 }
 
 function setupSkillArtifacts(container) {
+  let panel, timer;
+  let revision = 0;
+  let decisionMessage = "";
+  let answeredKey = null;
+
+  function showApproval(approval) {
+    if (approval?.key === answeredKey || (panel && approval?.key === panel.dataset.key)) return;
+    const hadFocus = panel?.contains(document.activeElement);
+    panel?.remove();
+    panel = null;
+    if (!approval) {
+      if (hadFocus) input?.focus({preventScroll: true});
+      return;
+    }
+    decisionMessage = "";
+    const section = new DOMParser().parseFromString(approval.html, "text/html").querySelector("section");
+    const form = section.querySelector("form");
+    const heading = section.querySelector("h2");
+    const feedback = document.createElement("p");
+    feedback.setAttribute("role", "alert");
+    panel = section;
+    panel.append(feedback);
+    panel.dataset.key = approval.key;
+    panel.classList.add("sh-card", "chat-approval");
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!event.submitter || section !== panel || form.ariaBusy === "true") return;
+      const decision = event.submitter.value;
+      const body = new FormData(form);
+      body.set("decision", decision);
+      revision++;
+      clearTimeout(timer);
+      form.ariaBusy = "true";
+      const controls = form.querySelectorAll("button");
+      controls.forEach(button => { button.disabled = true; });
+      feedback.textContent = gettext("Saving your decision…");
+      try {
+        const response = await fetch(form.action, {
+          method: "POST", headers: {Accept: "application/json"}, body, redirect: "error",
+        });
+        if (response.status === 409 || response.status === 404) {
+          decisionMessage = gettext("This request has expired or was already answered.");
+        } else {
+          if (!response.ok || (await response.json()).decision !== decision) throw new Error();
+          decisionMessage = decision === "approve" ? gettext("Approved") : gettext("Denied");
+        }
+        answeredKey = section.dataset.key;
+        panel.remove();
+        panel = null;
+        container.textContent = decisionMessage;
+        if (container.isConnected) input?.focus({preventScroll: true});
+      } catch {
+        feedback.textContent = gettext("Could not confirm your decision. Check the request and try again.");
+        form.ariaBusy = "false";
+        controls.forEach(button => { button.disabled = false; });
+      } finally {
+        refresh();
+      }
+    });
+    container.before(panel);
+    if (!document.querySelector(".chat-approval:focus-within")) {
+      if (!document.hasFocus()) window.focus();
+      if (document.hidden) {
+        const title = document.title;
+        document.title = gettext("Approval requested") + " · " + title;
+        document.addEventListener("visibilitychange", () => { document.title = title; }, {once: true});
+      }
+      heading.focus({preventScroll: true});
+      heading.scrollIntoView({block: "center", behavior: "instant"});
+    }
+  }
+
   async function refresh() {
     if (!container.isConnected) return;
+    const current = revision;
     try {
       const response = await fetch(container.dataset.statusUrl, {cache: "no-store"});
-      if (!response.ok) return;
+      if (current !== revision || !container.isConnected) return;
+      if (response.status === 404) {
+        showApproval(null);
+        container.textContent = gettext("This task is no longer available.");
+        return;
+      }
+      if (!response.ok) throw new Error();
       const value = await response.json();
+      if (current !== revision || !container.isConnected) return;
+      showApproval(value.approval);
       container.replaceChildren();
+      if (panel) {
+        timer = window.setTimeout(refresh, 2000);
+        return;
+      }
       const status = document.createElement("p");
       status.className = "skill-run-status";
       status.dataset.state = value.status || "queued";
@@ -1395,8 +1592,14 @@ function setupSkillArtifacts(container) {
         failed: gettext("Failed"),
         timeout: gettext("Timed out"),
       };
-      status.textContent =       statusLabels[value.status] || gettext("Queued");
+      status.textContent = [decisionMessage, statusLabels[value.status] || gettext("Queued")].filter(Boolean).join(" · ");
       container.append(status);
+      if (value.browser_result && !container.closest("article")?.textContent.includes(`Read-only browser result for job ${container.dataset.runId}:`)) {
+        const result = document.createElement("div");
+        result.className = "chat-browser-result";
+        result.textContent = [value.browser_result.output, ...value.browser_result.citations].join("\n");
+        container.append(result);
+      }
       if (value.artifacts.length) {
         window.dispatchEvent(new CustomEvent("conversation-result-published", {
           detail: { artifacts: value.artifacts },
@@ -1426,8 +1629,10 @@ function setupSkillArtifacts(container) {
       });
       const previousNotice = Array.from(container.closest("article")?.querySelectorAll(".skill-failure") || [])
         .find((notice) => notice.dataset.resultUrl === value.result_url);
-      if (value.status === "complete") previousNotice?.remove();
-      if ((value.status === "failed" || value.status === "timeout" || value.uncertain) &&
+      const denied = value.reason === "browser_consent_denied";
+      if (denied) status.textContent = gettext("Denied");
+      if (value.status === "complete" || denied) previousNotice?.remove();
+      if (!denied && (value.status === "failed" || value.status === "timeout" || value.uncertain) &&
           !previousNotice) {
         const notice = document.createElement("div");
         notice.className = "sh-notice sh-notice-error skill-failure";
@@ -1474,10 +1679,10 @@ function setupSkillArtifacts(container) {
         }
         container.before(notice);
       }
-      if (value.pending) window.setTimeout(refresh, 3000);
+      if (value.pending) timer = window.setTimeout(refresh, 1500);
       else if (value.status !== "complete" && value.artifacts.length) container.append(document.createTextNode(gettext("Execution failed or timed out; these files are partial.")));
     } catch {
-      window.setTimeout(refresh, 5000);
+      if (current === revision) timer = window.setTimeout(refresh, 5000);
     }
   }
   refresh();

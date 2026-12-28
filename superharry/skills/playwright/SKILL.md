@@ -1,6 +1,6 @@
 ---
 name: playwright
-description: Research public web pages in a disposable browser and return page text with source URLs.
+description: Research public web pages and return text, verified page URLs and unverified image candidates for the download skill.
 license: MIT
 compatibility: Runs only in SuperHarry's isolated Node.js and Chromium worker; public network access requires approval for this task.
 metadata:
@@ -14,6 +14,10 @@ allowed-tools:
 ---
 
 # Public web research
+
+Use one public URL or 2-6 search keywords. Keep instructions, output formats and file requirements out of the query. If no pages are found, try fewer keywords, a translation or a relevant known public page. Never invent image URLs.
+
+For a requested image, include "image", "photo", "imagen" or "foto" in the search. Ordinary public pages can return up to four candidate HTTPS PNG or JPEG references. These are untrusted links, separate from verified page citations. Use the download skill for a requested file. Wait for the download result before claiming delivery. Sign-in sessions exclude image references.
 
 Use this skill when the user asks to research public pages or open a public URL. The isolated browser may use the configured search provider for a web question, follow validated main-page redirects, and directly navigate to selected public results. Search and ordinary browsing use GET requests only; do not click links, fill forms, sign in, submit data, or perform changes. Only when the user explicitly asks for a change may the chat model attach a concise `action_request` to one public URL task. The owner must approve the task and separately enable HTTPS handoff. WebSockets, service workers, and non-HTTP schemes are blocked.
 

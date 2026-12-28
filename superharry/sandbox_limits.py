@@ -5,6 +5,16 @@ import re
 MIB = 1024 ** 2
 GIB = 1024 ** 3
 MAX_ARTIFACT = 256 * MIB
+DOWNLOAD_LIMIT = 100 * MIB
+
+
+def workspace_transfer_bytes(area, relative, length):
+    """The selected read-only download has its own transient transfer budget."""
+    if area == "input" and relative == "download":
+        if length > DOWNLOAD_LIMIT:
+            raise ValueError("Download exceeds 100 MiB")
+        return 0
+    return length
 
 
 def size(value):

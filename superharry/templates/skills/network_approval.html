@@ -1,0 +1,15 @@
+{% load i18n %}
+    <section>
+      <h2 tabindex="-1">{% trans "Network request awaiting approval" %}</h2>
+      <p>{% blocktranslate with method=action.method %}Action: {{ method }}{% endblocktranslate %}</p>
+      <p>{% trans "Destination (JSON escaped):" %} <code>{{ action.display_url }}</code></p>
+      <p>{% trans "Headers (JSON escaped):" %}</p><pre>{{ action.display_headers }}</pre>
+      <p>{% trans "Data (JSON escaped):" %}</p><pre>{{ action.display_body }}</pre>
+      <form class="sh-stack" method="post" action="{% url 'skill-network-decision' job.job_id action.id %}">
+        {% csrf_token %}<input type="hidden" name="digest" value="{{ action.digest }}">
+        <div class="sh-actions">
+        <button class="sh-button sh-button-primary" name="decision" value="approve">{% trans "Approve this request" %}</button>
+        <button class="sh-button sh-button-secondary" name="decision" value="deny">{% trans "Deny" %}</button>
+        </div>
+      </form>
+    </section>

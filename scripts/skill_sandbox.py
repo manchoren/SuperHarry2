@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from scripts.sandbox_disk import scratch_mount
 from scripts.sandbox_slots import SandboxBusy, execution_slot
-from superharry.sandbox_limits import artifact_limit, docker_limits, envelope_limit
+from superharry.sandbox_limits import DOWNLOAD_LIMIT, artifact_limit, docker_limits, envelope_limit
 
 
 MAX_REQUEST = 8 * 1024 * 1024
@@ -88,7 +88,9 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
                 outcome = _execute(
                     command, payload, timeout, network_handler, browser_handler, package_handler,
                     cancelled, artifact_handler, browser_handoff=request.get("browser_handoff") is True,
+                    browser_runtime=request.get("runtime") == "playwright-browser",
                     converter_runtime=converter_runtime,
+                    download=request.get("runtime") == "public-download",
                 )
             finally:
                 cleanup_verified = remove_container(job_id)
@@ -101,7 +103,7 @@ def run_skill(request, timeout=30, job_id=None, *, image="superharry-skill-worke
     return outcome
 
 
-def _execute(command, payload, timeout, network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None, *, browser_handoff=False, converter_runtime=False):
+def _execute(command, payload, timeout, network_handler=None, browser_handler=None, package_handler=None, cancelled=None, artifact_handler=None, *, browser_handoff=False, browser_runtime=False, converter_runtime=False, download=False):
     process = None
     results = []
     captured_artifacts = []
@@ -162,7 +164,7 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
                             over_limit = browser_count > 256
                         else:
                             count += 1
-                            over_limit = count > 64
+                            over_limit = count > (1 if download else 64)
                         handler = (package_handler if message.get("kind") == "package" and preparing
                                    else network_handler if message.get("kind") == "network"
                                    else browser_handler if message.get("kind") == "browser" and not preparing else None)
@@ -190,7 +192,8 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
                                         "reviewed_action": mediated.get("reviewed_action", False),
                                     }
                                 else:
-                                    if not isinstance(mediated, bytes) or len(mediated) > 6 * 1024 * 1024:
+                                    limit = DOWNLOAD_LIMIT if download and message["kind"] == "network" else 6 * 1024 * 1024
+                                    if not isinstance(mediated, bytes) or len(mediated) > limit:
                                         raise ValueError("Invalid network response")
                                     response = {"status": "complete", "body": base64.b64encode(mediated).decode("ascii")}
                             except (OSError, ValueError, TypeError):
@@ -258,7 +261,7 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
             "result_extraction", "result_publish",
         }
         safe_browser_failure = (
-            browser_handoff and result.get("status") == "failed"
+            (browser_runtime or browser_handoff) and result.get("status") == "failed"
             and result.get("reason") == "browser_failed"
             and result.get("stage") in browser_failure_stages
         )

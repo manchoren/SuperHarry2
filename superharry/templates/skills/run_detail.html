@@ -8,29 +8,7 @@
     <p class="sh-notice sh-notice-error" role="status">{% trans "Worker offline. This run remains queued and will start automatically when the worker recovers." %}</p>
   {% endif %}
   {% if browser_consent_pending %}
-    <section class="skill-panel" aria-labelledby="browser-consent-title">
-      <h2 id="browser-consent-title">{% trans "Approve public page reading?" %}</h2>
-      <p>{% trans "This task will open the requested URL or public search results, follow main-page redirects, and may open up to five relevant public links using GET requests. It may also contact third-party public sites for page resources. Those requests pass through the host network mediator; the browser container has no direct network connection. Sites can assign effects to GET requests, and site or resource operators can receive request metadata." %}</p>
-      <p>{% trans "Without the separate handoff option, this task uses GET requests only and cannot sign in, fill or submit forms, or click links. Do not approve a URL containing confidential information." %}</p>
-      {% if job.execution_payload.search_query %}
-        <p>{% trans "Search question:" %} <code>{{ job.execution_payload.search_query }}</code></p>
-        <p>Search provider: <a href="https://mwmbl.org/" rel="noreferrer">Mwmbl</a>. Its search results are available under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noreferrer">CC BY-NC-SA 4.0</a>.</p>
-        <p>To draft an answer, excerpts from pages opened for this search will be sent to the selected chat model ({{ job.execution_payload.answer_route_id }}). Page text is treated as untrusted source material.</p>
-      {% else %}
-        <p>{% trans "Task URL:" %} <code>{{ job.execution_payload.target_url }}</code></p>
-        {% if job.execution_payload.action_request %}
-          <p>Requested form action: <code>{{ job.execution_payload.action_request }}</code></p>
-          <p>If you enable the HTTPS handoff, this model route may receive visible form labels and safe field descriptions to prepare one draft: <code>{{ job.execution_payload.action_route_id }}</code>. The form must still pass local checks and you must approve its exact destination and values before it is sent.</p>
-        {% endif %}
-      {% endif %}
-      <form class="sh-stack" method="post" action="{% url 'browser-task-decision' job.job_id %}">
-        {% csrf_token %}
-        {% if not job.execution_payload.search_query %}<label><input type="checkbox" name="owner_handoff" value="on"> Also allow the HTTPS browser handoff. Sign-in forms are limited to recognizable username and password fields. Other supported form submissions pause for your separate approval of the exact destination and fields. {% if job.execution_payload.action_request %}The agent will prepare only the requested draft after you take control; it will not send until you approve that exact proposal.{% endif %} Payments, purchases, transfers, and card data are always blocked. JavaScript stays off; credentials, cookies, and page captures are not saved by this app.</label>{% endif %}
-        {% if not job.execution_payload.search_query %}<label><input type="checkbox" name="continue_with_model" value="on"> Requires the HTTPS browser handoff option above. After you return control, the browser may read up to five relevant links with GET in your authenticated session, then send their visible text and your original request to {{ job.execution_payload.answer_route_id }} for one follow-up answer. It will not click, fill forms, run page scripts, or continue external actions. Credentials, cookies, screenshots, and values you typed during sign-in are excluded; authenticated page text may contain private account information.</label>{% endif %}
-        <button class="sh-button sh-button-primary" name="decision" value="approve">{% trans "Approve read-only browsing for this task" %}</button>
-        <button class="sh-button sh-button-primary" name="decision" value="deny">{% trans "Deny" %}</button>
-      </form>
-    </section>
+    {% include "skills/browser_approval.html" %}
   {% elif browser_authorized %}
     <p role="status">{% trans "Public browsing is approved for this task only. The approval ends when the run ends." %}</p>
     {% if browser_session_active %}
@@ -133,18 +111,7 @@
   {% else %}<p>{% trans "Execution failed." %}{% if outcome.message %} {{ outcome.message }}{% endif %}</p>{% endif %}
   {% for delivery in job.artifact_deliveries.all %}<p>{% if delivery.artifact_id %}<a href="{% url 'skill-artifact-download' delivery.artifact_id %}">{% blocktranslate with name=delivery.name %}Download %(name)s{% endblocktranslate %}</a>{% else %}{% blocktranslate with name=delivery.name %}%(name)s is no longer available{% endblocktranslate %}{% endif %}{% if delivery.partial %} ({% trans "partial result" %}){% endif %}</p>{% endfor %}
   {% for action in network_requests %}
-    <section>
-      <h2>{% trans "Network request awaiting approval" %}</h2>
-      <p>{% blocktranslate with method=action.method %}Action: %(method)s{% endblocktranslate %}</p>
-      <p>{% trans "Destination (JSON escaped):" %} <code>{{ action.display_url }}</code></p>
-      <p>{% trans "Headers (JSON escaped):" %}</p><pre>{{ action.display_headers }}</pre>
-      <p>{% trans "Data (JSON escaped):" %}</p><pre>{{ action.display_body }}</pre>
-      <form class="sh-stack" method="post" action="{% url 'skill-network-decision' job.job_id action.id %}">
-        {% csrf_token %}<input type="hidden" name="digest" value="{{ action.digest }}">
-        <button class="sh-button sh-button-primary" name="decision" value="approve">{% trans "Approve this request" %}</button>
-        <button class="sh-button sh-button-primary" name="decision" value="deny">{% trans "Deny" %}</button>
-      </form>
-    </section>
+    {% include "skills/network_approval.html" %}
   {% endfor %}
   {% if not outcome and not network_requests and not browser_consent_pending and not browser_session_active %}
     <script>window.setTimeout(function () { window.location.reload(); }, 3000);</script>

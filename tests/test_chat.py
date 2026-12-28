@@ -878,7 +878,8 @@ class ChatTests(TestCase):
 
         conversation = Conversation.objects.create(owner=self.user, title="Workspace turn reuse")
 
-        def runner(candidate, command, timeout, cancelled):
+        def runner(candidate, command, timeout, cancelled, **metadata):
+            self.assertIn("workspace_identity", metadata)
             from pathlib import Path
             working = Path(candidate) / "working"
             if "create.py" in command:
@@ -2219,6 +2220,33 @@ class ChatTests(TestCase):
         self.assertNotContains(page, 'id="selected-skill"')
         self.assertNotContains(page, 'id="selected-skill-label"')
 
+    def test_permission_mode_persists_for_new_turns_until_revoked(self):
+        from superharry.models import Message
+
+        response = self.client.post("/chat/send/", {"message": "First turn", "permission_mode": "full"})
+        list(response.streaming_content)
+        first = Message.objects.get(role="user")
+        self.assertTrue(first.full_access)
+        url = f"/chat/{first.conversation_id}/"
+        response = self.client.post(url + "send/", {"message": "Second turn"})
+        list(response.streaming_content)
+        self.assertTrue(Message.objects.get(content="Second turn").full_access)
+        self.assertIn("Full access is enabled", json.dumps(self.requests[-1][2]["messages"]))
+        self.client.post(url + "permissions/", {"permission_mode": "interactive"})
+        current = self.client.get(url + "permissions/").json()
+        self.assertEqual(current["permission_mode"], "interactive")
+        self.assertTrue(current["csrf_token"])
+        conflict = self.client.post(url + "send/", {
+            "message": "Stale tab", "permission_mode": "full",
+        })
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()["permission_mode"], "interactive")
+        self.assertFalse(Message.objects.filter(content="Stale tab").exists())
+        response = self.client.post(url + "send/", {"message": "Third turn"})
+        list(response.streaming_content)
+        self.assertFalse(Message.objects.get(content="Third turn").full_access)
+        self.assertNotIn("Full access is enabled", json.dumps(self.requests[-1][2]["messages"]))
+
     def test_playwright_auto_accept_dispatches_public_reads_only_for_opted_in_chat(self):
         from superharry.models import SkillRun
         from superharry.browser_tasks import consent_is_current
@@ -2236,7 +2264,7 @@ class ChatTests(TestCase):
             ):
                 with self.captureOnCommitCallbacks(execute=True):
                     response = self.client.post("/chat/send/", {
-                        "message": value, "selected_skill": "playwright", "auto_accept_browsing": "on",
+                        "message": value, "selected_skill": "playwright", "permission_mode": "full",
                     })
                     list(response.streaming_content)
                 run = SkillRun.objects.latest("pk")
@@ -2250,9 +2278,149 @@ class ChatTests(TestCase):
                 followups = [message for _, _, body in self.requests[request_start:]
                              for message in body.get("messages", []) if message["role"] == "tool"]
                 self.assertIn("https://example.org/source", json.dumps(followups))
-                checked = 'name="auto_accept_browsing" value="on" checked'
+                checked = 'value="full" selected'
                 self.assertContains(self.client.get(f"/chat/{run.reply.conversation_id}/"), checked)
                 self.assertNotContains(self.client.get("/"), checked)
+
+    def test_live_browser_failure_reaches_agent_then_changed_query_and_download_succeed(self):
+        from superharry.models import SkillRun
+
+        download = json.dumps({"url": "https://example.org/dog.jpg", "filename": "dog.jpg"})
+        for index, (name, value) in enumerate([
+            ("playwright", "dog image"), ("playwright", "puppy photo"), ("download", download),
+        ]):
+            args = json.dumps({"name": name, "input": value})
+            event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": str(index), "function": {
+                "name": "invoke_skill", "arguments": args,
+            }}]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Recovered."}}]}\n\ndata: [DONE]\n\n'))
+        outcomes = [
+            {"status": "failed", "stage": "synthesis", "reason": "search_answer_unavailable"},
+            {"status": "complete", "output": "https://example.org/dog.jpg", "citations": ["https://example.org/"]},
+            {"status": "complete", "output": "Downloaded dog.jpg"},
+        ]
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=3), patch(
+            "superharry.skill_lifecycle.execution_outcome", side_effect=[item for item in outcomes for _ in range(2)]
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Find and download a puppy photo", "permission_mode": "full", "live_skills": "1",
+            })
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+            self.assertTrue(any(event.get("text") == "Recovered." for event in events), events)
+            self.assertEqual(SkillRun.objects.filter(owner=self.user).count(), 3)
+            failure = json.loads(self.requests[1][2]["messages"][-1]["content"])
+            self.assertEqual(failure["reason"], "search_answer_unavailable")
+            self.assertEqual(failure["stage"], "synthesis")
+            self.assertTrue(failure["retryable"])
+            self.assertIn("Downloaded dog.jpg", self.requests[3][2]["messages"][-1]["content"])
+
+    def test_live_browser_denial_allows_only_an_explanation(self):
+        args = json.dumps({"name": "playwright", "input": "puppy photo"})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "browser", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Permission denied."}}]}\n\ndata: [DONE]\n\n'))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=3):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a puppy photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            events = iter(response.streaming_content)
+            first = next(json.loads(chunk) for chunk in events if b'"run_status"' in chunk)
+            identifier = first["run_status"]["job_id"]
+            decision = self.client.post(f"/skill-runs/{identifier}/browser-decision/", {"decision": "deny"})
+            self.assertEqual(decision.status_code, 302)
+            self.assertIn("Permission denied.", b"".join(events).decode())
+            body = self.requests[1][2]
+            self.assertFalse(body.get("tools"))
+            failure = json.loads(body["messages"][-1]["content"])
+            self.assertFalse(failure["retryable"])
+            self.assertEqual(failure["reason"], "browser_consent_denied")
+
+    def queue_browser_query(self, query):
+        args = json.dumps({"name": "playwright", "input": query})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "browser", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+
+    def test_live_search_rephrases_verbose_input_before_approval(self):
+        from superharry.models import SkillRun, SkillOutbox, ChatSubmission
+
+        self.queue_browser_query("Find a public image of a puppy and return the exact link to the file and the original source page with a short description")
+        self.queue_browser_query("puppy photo")
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=3):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a puppy photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            self.addCleanup(response.close)
+            next(chunk for chunk in response.streaming_content if b'"run_status"' in chunk)
+            self.assertIn("verbose_search_query", json.dumps(self.requests[1][2]["messages"]))
+            run = SkillRun.objects.get()
+            self.assertEqual(run.execution_payload["search_query"], "puppy photo")
+            response.close()
+            self.assertFalse(SkillOutbox.objects.exists())
+            self.assertFalse(ChatSubmission.objects.get().active)
+
+    def test_interrupted_live_approval_expires_on_restart_and_retry_stays_live(self):
+        from django.core.management import call_command
+        from superharry.models import SkillRun, SkillOutbox
+
+        self.queue_browser_query("puppy photo")
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=3):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a puppy photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            self.addCleanup(response.close)
+            next(chunk for chunk in response.streaming_content if b'"run_status"' in chunk)
+            run = SkillRun.objects.get()
+            call_command("recover_chat_attempts")
+            self.assertFalse(SkillOutbox.objects.filter(execution=run).exists())
+            decision = self.client.post(f"/skill-runs/{run.job_id}/browser-decision/",
+                                        {"decision": "approve"}, HTTP_ACCEPT="application/json")
+            self.assertEqual(decision.status_code, 409)
+            response.close()
+            self.queue_browser_query("puppy photo")
+            retry = self.client.post(response["Location"] + f"retry/{run.reply_id}/", {"live_skills": "1"})
+            self.addCleanup(retry.close)
+            next(chunk for chunk in retry.streaming_content if b'"run_status"' in chunk)
+            replacement = SkillRun.objects.latest("pk")
+            self.assertTrue(replacement.execution_payload["live_chat"])
+            self.assertNotEqual(replacement.job_id, run.job_id)
+            self.assertEqual(replacement.outbox.state, "awaiting_consent")
+            retry.close()
+
+    def test_live_browser_waits_for_approval_then_resumes_with_evidence(self):
+        from superharry.models import SkillRun
+
+        args = json.dumps({"name": "playwright", "input": "puppy photo"})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "browser", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Here is the puppy."}}]}\n\ndata: [DONE]\n\n'))
+        result = {"status": "complete", "output": "https://example.org/dog.jpg", "citations": ["https://example.org/"]}
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_INTERACTIVE_WAIT_SECONDS=0), patch(
+            "superharry.skill_lifecycle.execution_outcome", side_effect=[None, None, result]
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a puppy photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            events = iter(response.streaming_content)
+            first = next(json.loads(chunk) for chunk in events if b'"run_status"' in chunk)
+            run = SkillRun.objects.get(job_id=first["run_status"]["job_id"])
+            self.assertEqual(run.outbox.state, "awaiting_consent")
+            blocked = self.client.post(f"/chat/{run.reply.conversation_id}/send/", {"message": "Another request"})
+            self.assertEqual(blocked.status_code, 409)
+            self.assertTrue(blocked.json()["active_reply"]["awaiting_approval"])
+            self.assertEqual(blocked.json()["active_reply"]["conversation_id"], run.reply.conversation_id)
+            self.assertEqual(len(self.requests), 1)
+            decision = self.client.post(f"/skill-runs/{run.job_id}/browser-decision/", {"decision": "approve"})
+            self.assertEqual(decision.status_code, 302)
+            self.assertIn("Here is the puppy.", b"".join(events).decode())
+            self.assertIn("dog.jpg", json.dumps(self.requests[1][2]["messages"]))
+            self.assertNotIn("is running", SkillRun.objects.get(pk=run.pk).reply.content)
 
     def test_playwright_run_waits_for_owner_approval_and_revokes_consent_on_cancel(self):
         from superharry.models import SkillOutbox, SkillRun
@@ -2282,6 +2450,7 @@ class ChatTests(TestCase):
             other_client = Client()
             other_client.force_login(get_user_model().objects.create_user(username="browser-other"))
             self.assertEqual(other_client.get(f"/skill-runs/{run.job_id}/").status_code, 404)
+            self.assertEqual(other_client.get(f"/skill-runs/{run.job_id}/artifacts/").status_code, 404)
             self.assertEqual(other_client.post(f"/skill-runs/{run.job_id}/browser-decision/", {"decision": "approve"}).status_code, 404)
 
             with patch("superharry.skill_views.dispatch_one") as dispatch:
@@ -2328,7 +2497,7 @@ class ChatTests(TestCase):
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
             response = self.client.post("/chat/send/", {
                 "message": "Change my profile display name to Ada at https://example.com/profile",
-                "auto_accept_browsing": "on",
+                "permission_mode": "full",
                 "selected_skill": "playwright",
             })
             list(response.streaming_content)
@@ -2388,6 +2557,33 @@ class ChatTests(TestCase):
             result = json.loads((Path(directory) / f"{run.job_id}.skill-result").read_text(encoding="utf-8"))
             self.assertEqual(result["reason"], "browser_consent_denied")
 
+    def test_inline_network_approval_is_owner_scoped_one_use_and_bound_to_request(self):
+        import hashlib
+        from uuid import uuid4
+        from superharry.models import SkillRun
+
+        job = SkillRun.objects.create(owner=self.user, repository_skill=True, skill_name="download")
+        request_id = uuid4()
+        base = f"/skill-runs/{job.job_id}/"
+        url = base + f"network/{request_id}/"
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            prefix = Path(directory) / str(job.job_id)
+            prefix.with_suffix(".skill-running").write_text("{}")
+            raw = json.dumps({"method": "GET", "url": "https://example.org/dog.png", "body": "<script>bad()</script>"}).encode()
+            prefix.with_suffix(f".{request_id}.network-request").write_bytes(raw)
+            approval = self.client.get(base + "artifacts/").json()["approval"]
+            self.assertIn(url, approval["html"])
+            self.assertIn("https://example.org/dog.png", approval["html"])
+            self.assertNotIn("<script>", approval["html"])
+            body = {"decision": "approve", "digest": hashlib.sha256(raw).hexdigest()}
+            other = Client()
+            other.force_login(get_user_model().objects.create_user(username="other-download"))
+            self.assertEqual(other.post(url, body, HTTP_ACCEPT="application/json").status_code, 404)
+            self.assertEqual(self.client.post(url, dict(body, digest="stale"), HTTP_ACCEPT="application/json").status_code, 409)
+            self.assertEqual(self.client.post(url, body, HTTP_ACCEPT="application/json").json(), {"decision": "approve"})
+            self.assertIsNone(self.client.get(base + "artifacts/").json()["approval"])
+            self.assertEqual(self.client.post(url, body, HTTP_ACCEPT="application/json").status_code, 409)
+
     def test_playwright_search_requires_approval_and_keeps_query_out_of_worker_spool(self):
         from superharry.models import SkillOutbox, SkillRun
 
@@ -2402,8 +2598,14 @@ class ChatTests(TestCase):
             response = self.client.post("/chat/send/", {
                 "message": f"Search for {query}", "selected_skill": "playwright",
             })
-            list(response.streaming_content)
+            events = [json.loads(chunk) for chunk in response.streaming_content]
             run = SkillRun.objects.get(owner=self.user, skill_name="playwright")
+            status_url = f"/skill-runs/{run.job_id}/artifacts/"
+            self.assertTrue(any(e.get("run_status", {}).get("status_url") == status_url for e in events))
+            approval = self.client.get(status_url).json()["approval"]
+            self.assertIn(query, approval["html"])
+            self.assertIn("Mwmbl", approval["html"])
+            self.assertIn("csrfmiddlewaretoken", approval["html"])
             outbox = SkillOutbox.objects.get(execution=run)
             self.assertEqual(outbox.state, "awaiting_consent")
             self.assertEqual(run.execution_payload["search_query"], query)
@@ -2417,8 +2619,12 @@ class ChatTests(TestCase):
                 with self.captureOnCommitCallbacks(execute=True):
                     approved = self.client.post(f"/skill-runs/{run.job_id}/browser-decision/", {
                         "decision": "approve",
-                    })
-                self.assertEqual(approved.status_code, 302)
+                    }, HTTP_ACCEPT="application/json")
+                self.assertEqual(approved.json(), {"decision": "approve"})
+                self.assertIsNone(self.client.get(status_url).json()["approval"])
+                self.assertEqual(self.client.post(f"/skill-runs/{run.job_id}/browser-decision/", {
+                    "decision": "approve",
+                }, HTTP_ACCEPT="application/json").status_code, 409)
                 dispatch.assert_called_once_with(run.job_id)
             outbox.refresh_from_db()
             self.assertEqual(outbox.payload["search_task"], True)
@@ -2426,6 +2632,14 @@ class ChatTests(TestCase):
             self.assertNotIn("target_urls", outbox.payload)
             self.assertEqual(run.execution_payload["search_query"], query)
             self.assertFalse((Path(directory) / f"{run.job_id}.skill-input").exists())
+            result = {"status": "complete", "output": "Public opening hours [1]", "citations": ["https://example.org/"]}
+            (Path(directory) / f"{run.job_id}.skill-result").write_text(json.dumps(result))
+            for _ in range(2):
+                status = self.client.get(status_url).json()
+                self.assertEqual(status["browser_result"]["output"], result["output"])
+                self.assertIsNone(status["approval"])
+            run.reply.refresh_from_db()
+            self.assertEqual(run.reply.content.count(result["output"]), 1)
 
     def _enqueue_approved_search_for_host_tests(self, directory, query):
         from superharry.models import SkillOutbox, SkillRun
@@ -3082,6 +3296,28 @@ class ChatTests(TestCase):
         from superharry.models import VmSkill
         self.assertEqual(VmSkill.objects.get(name="greet").owner, self.user)
 
+    def test_chat_queues_download_with_no_workspace_files_or_browser_consent(self):
+        from superharry.models import SkillOutbox, SkillRun
+
+        request = json.dumps({"url": "https://example.org/photo.png", "filename": "photo.png"})
+        args = json.dumps({"name": "download", "input": request})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "fetch", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_INTERACTIVE_WAIT_SECONDS=0):
+            response = self.client.post("/chat/send/", {"message": "Descarga https://example.org/photo.png"})
+            list(response.streaming_content)
+            run = SkillRun.objects.get(owner=self.user, repository_skill=True, skill_name="download")
+            job = SkillOutbox.objects.get(execution=run)
+            self.assertEqual(job.payload["input"], request)
+            self.assertNotIn("input_files", job.payload)
+            self.assertNotIn("browser_handoff", job.payload)
+            self.assertIn("request_bytes", job.payload["files"]["main.py"])
+            from superharry.skill_jobs import expected_artifact_suffix
+            self.assertEqual(expected_artifact_suffix(run), ".png")
+            self.assertEqual(job.payload["runtime"], "public-download")
+
     def test_chat_invokes_repository_skill_without_a_slash_command(self):
         args = json.dumps({"name": "summarize", "input": "A short note"})
         event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "skill-1", "function": {"name": "invoke_skill", "arguments": args}}]}}]}
@@ -3129,6 +3365,15 @@ class ChatTests(TestCase):
                 self.assertIn("invoke_skill", [t["function"]["name"] for t in payload["tools"]])
         self.assertEqual(json.loads(hints[0].splitlines()[1])["name"], "clock")
         self.assertFalse(SkillRun.objects.exists())
+
+    def test_playwright_default_guidance_uses_repository_instructions(self):
+        from superharry.text_skills import load_skill_operation_guidance
+
+        result = load_skill_operation_guidance("playwright", "default", owner=self.user)
+        self.assertEqual(result["status"], "guidance")
+        self.assertIn("download", result["instructions"])
+        with self.assertRaises(ValueError):
+            load_skill_operation_guidance("playwright", "undeclared", owner=self.user)
 
     def test_skill_names_and_browser_keywords(self):
         from superharry.chat import available_chat_skills
@@ -3826,7 +4071,11 @@ class ChatTests(TestCase):
     def configure_limits(self, daily_messages, max_response_characters):
         admin = Client()
         admin.force_login(get_user_model().objects.create_superuser(username="limit-owner"))
+        from superharry.models import ChatLimits
+        limits = ChatLimits.objects.get(pk=1)
         result = admin.post("/admin/superharry/chatlimits/1/change/", {
+            **{field.name: field.value_from_object(limits) for field in limits._meta.fields
+               if field.name.startswith(("local_", "workspace_"))},
             "daily_messages": daily_messages,
             "max_response_characters": max_response_characters,
             "max_active_schedules": 10,
@@ -4241,6 +4490,71 @@ class ChatTests(TestCase):
                 else:
                     self.assertFalse(SkillOutbox.objects.exists())
                     self.assertIn("The user did not explicitly select this skill.", str(events))
+
+    def test_qwen_recovers_discovery_and_reads_both_current_documents(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from superharry.models import ChatInput, SkillRun, Message
+
+        route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=2), patch(
+            "superharry.chat.available_route_catalog", return_value={route: {"id": route}}
+        ), patch("superharry.skill_lifecycle.execution_outcome", side_effect=lambda job: {
+            "status": "complete", "output": f"Terms from {job.skill_name}",
+        }):
+            response = self.client.post("/chat/send/", {
+                "model": route, "message": "dame la diferencia entre estos 2 documentos", "live_skills": "1",
+                "attachment": [SimpleUploadedFile("before.docx", b"docx"), SimpleUploadedFile("after.pdf", b"pdf")],
+            })
+            files = {row.name: row.pk for row in ChatInput.objects.filter(owner=self.user)}
+            calls = [
+                ("request_tools", {"names": ["invalid_tool", "secret_token", "private content"]}),
+                ("request_tools", {"names": ["invoke_skill"]}),
+                ("invoke_skill", {"name": "docx", "input_ids": [files["before.docx"]], "input": '{"operation":"read"}'}),
+                ("invoke_skill", {"name": "pdf", "input_ids": [files["after.pdf"]], "input": '{"operation":"read"}'}),
+            ]
+            for index, (name, args) in enumerate(calls):
+                call = {"index": 0, "id": f"call-{index}", "function": {"name": name, "arguments": json.dumps(args)}}
+                event = {"choices": [{"delta": {"tool_calls": [call]}}]}
+                self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+            self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Comparison ready."}}]}\n\ndata: [DONE]\n\n'))
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+        self.assertEqual(events[-1], {"done": True})
+        self.assertEqual(len(self.requests), 5)
+        initial = self.requests[0][2]
+        self.assertIn("invoke_skill", [tool["function"]["name"] for tool in initial["tools"]])
+        for filename, file_id in files.items():
+            self.assertIn(json.dumps({"name": filename.split(".")[-1], "input_ids": [file_id],
+                                      "input": '{"operation":"read"}'}), str(initial["messages"][0]["content"]))
+        failure = json.loads(self.requests[1][2]["messages"][-1]["content"])
+        self.assertTrue(failure["retryable"])
+        self.assertIn("invoke_skill", failure["available"])
+        reuse = json.loads(self.requests[2][2]["messages"][-1]["content"])
+        self.assertIn("invoke_skill", reuse["already_loaded"])
+        self.assertEqual(set(SkillRun.objects.values_list("skill_name", "operation")), {("docx", "read"), ("pdf", "read")}, [request[2]["messages"][-1]["content"] for request in self.requests[3:]])
+        final_context = json.dumps(self.requests[-1][2]["messages"])
+        for family in ("pdf", "docx"):
+            self.assertIn(f"Terms from {family}", final_context)
+        reply = Message.objects.get(role="assistant")
+        self.assertEqual(reply.content, "Comparison ready.")
+        discovery = [row for row in reply.activity if row.get("name") == "request_tools"]
+        self.assertEqual([row["state"] for row in discovery], ["failed", "complete"])
+        self.assertIn("invalid_tool", discovery[0]["parameters"]["names"])
+        self.assertNotIn("secret_token", str(discovery))
+        self.assertNotIn("private content", str(discovery))
+
+    def test_qwen_invalid_discovery_is_bounded_and_does_not_claim_success(self):
+        from superharry.models import ChatProcessingAudit, Message
+        route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
+        for index in range(9):
+            call = {"index": 0, "id": f"bad-{index}", "function": {"name": "request_tools", "arguments": '{"names":"pdf"}'}}
+            event = {"choices": [{"delta": {"tool_calls": [call]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        with patch("superharry.chat.available_route_catalog", return_value={route: {"id": route}}):
+            response = self.client.post("/chat/send/", {"message": "Read documents", "model": route})
+            events = [json.loads(chunk) for chunk in response.streaming_content]
+        self.assertIn("error", events[-1])
+        self.assertEqual(ChatProcessingAudit.objects.latest("pk").error_code, "tool_budget_exhausted")
+        self.assertFalse(Message.objects.get(role="assistant").complete)
 
     def test_local_qwen_starts_plain_chat_with_only_tool_discovery(self):
         route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
@@ -5321,14 +5635,41 @@ class ChatTests(TestCase):
                 list(after.streaming_content)
         self.assertEqual(len(self.requests), 2)
 
+    def test_concurrent_chats_keep_reservations_and_attachments_independent(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from superharry.models import ChatSubmission
+
+        first = self.client.post("/chat/send/", {"message": "Research"})
+        self.addCleanup(first.close)
+        second = self.client.post("/chat/send/", {
+            "message": "Compare documents",
+            "attachment": [SimpleUploadedFile("one.txt", b"One"), SimpleUploadedFile("two.txt", b"Two")],
+        })
+        self.addCleanup(second.close)
+        self.assertTrue(second.streaming)
+        self.assertNotEqual(first["Location"], second["Location"])
+        active = ChatSubmission.objects.filter(owner=self.user, active=True)
+        self.assertEqual(active.count(), 2)
+        self.assertEqual(active.latest("pk").reply.prompt.attachments.count(), 2)
+        list(second.streaming_content)
+        self.assertEqual(active.count(), 1)
+        self.assertEqual(first["Location"], f"/chat/{active.get().conversation_id}/")
+        self.assertEqual(self.client.post(first["Location"] + "send/", {"message": "Duplicate"}).status_code, 409)
+        first.close()
+        self.assertFalse(active.exists())
+
     def test_active_response_blocks_another_send_until_it_closes(self):
         self.configure_limits(daily_messages=1, max_response_characters=100)
         pending = self.client.post("/chat/send/", {"message": "Reserved but not streamed"})
         self.addCleanup(pending.close)
         self.assertTrue(pending.streaming)
-        denied = self.client.post("/chat/send/", {"message": "Overlapping submission"})
+        denied = self.client.post(pending["Location"] + "send/", {"message": "Overlapping submission"})
         self.assertEqual(denied.status_code, 409)
         self.assertContains(denied, "already in progress", status_code=409)
+        active = denied.json()["active_reply"]
+        self.assertEqual(active["url"], pending["Location"])
+        self.assertFalse(active["awaiting_approval"])
+        self.assertEqual(self.client.post("/chat/send/", {"message": "No quota left"}).status_code, 429)
         self.assertEqual(self.requests, [])
         pending.close()
 

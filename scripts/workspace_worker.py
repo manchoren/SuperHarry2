@@ -10,6 +10,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from superharry.sandbox_limits import DOWNLOAD_LIMIT, envelope_limit, workspace_transfer_bytes
 
 from scripts.workspace_sandbox import (
     remove_workspace_container,
@@ -58,7 +59,7 @@ def _decode_candidate(directory, candidate):
                     return False
                 data = base64.b64decode(encoded.encode("ascii"), validate=True)
                 count += 1
-                total += len(data)
+                total += workspace_transfer_bytes(area, relative, len(data))
                 if count > MAX_CANDIDATE_FILES or total > MAX_REQUEST:
                     return False
                 target = area_root / relative
@@ -136,7 +137,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(401, _failed("worker_unavailable"))
             return
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > MAX_REQUEST:
+        limit = envelope_limit(MAX_REQUEST + DOWNLOAD_LIMIT) + 1024 * 1024 if self.path == "/v1/workspace/execute" else MAX_REQUEST
+        if length <= 0 or length > limit:
             self._json(413, _failed("invalid_request"))
             return
         try:

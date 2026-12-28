@@ -203,17 +203,29 @@
             <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-x"></use></svg>
           </button>
         </div>
-        <label class="sh-check">
-          <input id="auto-accept-browsing" type="checkbox" name="auto_accept_browsing" value="on"{% if auto_accept_browsing %} checked{% endif %} aria-describedby="auto-accept-help">
-          <span>{% translate "Auto-accept public browsing" %}</span>
-        </label>
-        <small id="auto-accept-help">{% translate "Applies when you send a message in this chat. Searches and page reads can share queries and URLs with public sites. Sign-in and website changes still require approval." %}</small>
         <div class="sh-field chat-skills-search">
           <label for="skill-menu-search">{% translate "Insert skill mention" %}</label>
           <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="{% translate 'Search skills' %}" aria-describedby="skill-menu-help">
           <datalist id="available-skills">{% for item in available_skills %}<option value="{{ item.name }}" label="{{ item.purpose }}">{% endfor %}</datalist>
           <small id="skill-menu-help">Select a skill to insert its editable <code>/name</code> mention.</small>
         </div>
+      </div>
+    </details>
+    <details class="composer-popover chat-permissions sh-disclosure">
+      <summary class="sh-button sh-button-quiet">
+        {% translate "Permissions" %}
+        <span class="sh-status" id="permission-label" aria-live="polite">{% if conversation.full_access %}{% translate "Full access" %}{% else %}{% translate "Interactive" %}{% endif %}</span>
+      </summary>
+      <div class="composer-panel sh-popover sh-stack">
+        <div class="sh-field">
+          <label for="permission-mode">{% translate "Permissions for this chat" %}</label>
+          <select id="permission-mode" name="permission_mode" aria-describedby="permission-help"{% if conversation %} data-url="{% url 'chat-permissions' conversation.pk %}"{% endif %}>
+            <option value="interactive"{% if not conversation.full_access %} selected{% endif %}>{% translate "Interactive" %}</option>
+            <option value="full"{% if conversation.full_access %} selected{% endif %}>{% translate "Full access" %}</option>
+          </select>
+        </div>
+        <small id="permission-help">{% translate "Interactive asks for approval. Full access lets skills browse, download, send data and change external services without asking in this chat. It applies to new requests until you switch back. Browser sign-in and form submissions still require review." %}</small>
+        <small role="alert" id="permission-error" hidden></small>
       </div>
     </details>
     <details class="composer-popover model-controls sh-disclosure">

@@ -15,6 +15,23 @@ from scripts.workspace_sandbox import (
 
 
 class WorkspaceSandboxContractTests(TestCase):
+    def test_download_has_a_separate_transfer_budget_only_in_input(self):
+        from scripts.workspace_sandbox import _validate_candidate
+        from superharry.sandbox_limits import DOWNLOAD_LIMIT
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "input").mkdir()
+            path = root / "input" / "download"
+            with path.open("wb") as file:
+                file.truncate(DOWNLOAD_LIMIT + 1)
+            self.assertIsNone(_validate_candidate(root))
+            with path.open("wb") as file:
+                file.truncate(DOWNLOAD_LIMIT)
+            self.assertEqual(_validate_candidate(root), root.resolve())
+            path.rename(root / "input" / "other")
+            self.assertIsNone(_validate_candidate(root))
+
     def setUp(self):
         slot = patch("scripts.workspace_sandbox.execution_slot")
         slot.start()

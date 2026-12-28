@@ -190,7 +190,9 @@ def recover_occurrences():
             submission = ChatSubmission.objects.filter(owner=occurrence.schedule.owner, key=occurrence_key(occurrence)).first()
             if submission is None and occurrence.reply_id:
                 submission = ChatSubmission.objects.filter(reply_id=occurrence.reply_id).first()
-            if submission is None and ChatSubmission.objects.filter(owner=occurrence.schedule.owner, active=True).exists():
+            if submission is None and ChatSubmission.objects.filter(
+                owner=occurrence.schedule.owner, conversation_id=occurrence.schedule.conversation_id, active=True,
+            ).exists():
                 continue
             reply = submission.reply if submission else occurrence.reply
             if occurrence.skill_run_id or occurrence.preparation_job:
@@ -344,7 +346,10 @@ def _run_due():
             )
 
         try:
-            submission, limit = admit(schedule.owner, occurrence_key(occurrence), sha256(str(occurrence.pk).encode()).hexdigest(), create_reply)
+            submission, limit = admit(
+                schedule.owner, occurrence_key(occurrence), sha256(str(occurrence.pk).encode()).hexdigest(),
+                create_reply, conversation_id=schedule.conversation_id,
+            )
         except AdmissionDenied as failure:
             if failure.status == 409:
                 with transaction.atomic():

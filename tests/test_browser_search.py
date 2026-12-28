@@ -83,7 +83,8 @@ class BrowserSearchTests(SimpleTestCase):
                 environ={"MWMBL_SHARED_LEDGER_DIRECTORY": self.temporary.name},
                 limiter_factory=lambda **kwargs: ImmediateLimiter(),
             )
-        with self.assertRaises(SearchProviderUnavailable):
+        from superharry.browser_search import NoUsableSearchResults
+        with self.assertRaises(NoUsableSearchResults):
             search_mwmbl_urls(
                 "safe query", mediator=self.mediator(results=[]), authorized=lambda: True, cancelled=None,
                 environ={"MWMBL_SHARED_LEDGER_DIRECTORY": self.temporary.name},
@@ -117,6 +118,12 @@ class BrowserSearchTests(SimpleTestCase):
         self.assertFalse((Path(self.temporary.name) / f"{identifier}.skill-running").exists())
 
     def test_host_passes_ephemeral_result_urls_only_after_approval(self):
+        self._approved_search("synthetic query")
+
+    def test_image_candidates_reach_chat_without_an_intermediate_model_call(self):
+        self._approved_search("cute puppy dog image", ["https://first.example/dog.jpg"])
+
+    def _approved_search(self, search, images=None):
         from scripts.run_skill_jobs import process_queue
 
         identifier = uuid4()
@@ -137,7 +144,7 @@ class BrowserSearchTests(SimpleTestCase):
         observed = []
 
         def return_urls(query, *, authorized, **kwargs):
-            self.assertEqual(query, "synthetic query")
+            self.assertEqual(query, search)
             self.assertTrue(authorized())
             return [url_a, url_b]
 
@@ -150,18 +157,22 @@ class BrowserSearchTests(SimpleTestCase):
             observed.extend(worker_request["target_urls"])
             handler = kwargs["browser_handler"]
             handler({"operation": "publish_result", "message": "two opened pages",
-                     "citations": [url_a, url_b]})
+                     "citations": [url_a, url_b], "images": images or []})
             return {"status": "complete", "output": "two opened pages", "citations": [url_a, url_b]}
 
-        with patch("scripts.run_skill_jobs.read_approved_search_query", return_value="synthetic query"), \
+        with patch("scripts.run_skill_jobs.read_approved_search_query", return_value=search), \
                 patch("scripts.run_skill_jobs.search_mwmbl_urls", side_effect=return_urls), \
                 patch("scripts.run_skill_jobs.synthesize_approved_search_answer",
-                      return_value="An answer grounded in two pages [1][2]."), \
+                      return_value="An answer grounded in two pages [1][2].") as synthesize, \
                 patch("scripts.run_skill_jobs.run_skill", side_effect=browser_worker):
             process_queue(directory)
         result = json.loads(read_limited(directory / f"{identifier}.skill-result", 100 * 1024))
         self.assertEqual(observed, [url_a, url_b])
-        self.assertEqual(result["output"], "An answer grounded in two pages [1][2].")
+        if images:
+            synthesize.assert_not_called()
+            self.assertIn(images[0], result["output"])
+        else:
+            self.assertEqual(result["output"], "An answer grounded in two pages [1][2].")
         self.assertEqual(result["citations"], [url_a, url_b])
 
 
@@ -335,6 +346,7 @@ class BrowserSearchQueryBridgeTests(TestCase):
             run.refresh_from_db()
             state = run.execution_payload["answer_synthesis"]
             self.assertEqual(state["status"], "failed")
+            self.assertEqual(state["reason"], "gateway_failure")
             self.assertNotIn("synthetic gateway error", json.dumps(state))
 
     def test_synthesis_bridge_bounds_model_output(self):

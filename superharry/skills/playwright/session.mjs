@@ -1,4 +1,5 @@
 import net from "node:net";
+import { imageCandidates } from "./images.mjs";
 import { TextDecoder } from "node:util";
 import { chromium } from "./vendor/node_modules/playwright/index.mjs";
 
@@ -743,6 +744,7 @@ async function main() {
       return;
     }
 
+    failureStage = "result_extraction";
     const currentView = await page.screenshot({ type: "jpeg", quality: 70, fullPage: false });
     if (currentView.length > MAX_SCREENSHOT_BYTES) throw new Error("Browser view image exceeded the size limit");
     await hostRequest(socketPath, {
@@ -752,12 +754,16 @@ async function main() {
     const citations = [...openedMainPages].map(publicCitation).filter(Boolean).slice(0, 10);
     const multiPageResult = browserSearch || followPublicLinks;
     const pageRecords = [];
+    const images = new Set();
     for (const openedPage of openedPages) {
       const sourceUrl = publicCitation(openedPage.url());
       if (!sourceUrl || !citations.includes(sourceUrl)) continue;
       const title = (await openedPage.title()).slice(0, 500);
       const text = (await openedPage.locator("body").innerText({ timeout: 5_000 })).slice(0, multiPageResult ? 3000 : MAX_PAGE_TEXT);
       pageRecords.push({ title, sourceUrl, text });
+      if (images.size < 4) {
+        for (const url of await imageCandidates(openedPage, validHttpUrl)) images.add(url);
+      }
     }
     if (multiPageResult && pageRecords.length < 1) throw new Error("No public pages opened successfully");
     const message = multiPageResult
@@ -769,8 +775,10 @@ async function main() {
           pageRecords[0]?.text ?? "", "Verified source URLs:", ...citations.map((url) => `- ${url}`),
         ].join("\n").slice(0, MAX_PAGE_TEXT + 4000);
     const browserMessage = multiPageResult ? truncateUtf8(message, MAX_SEARCH_MESSAGE_BYTES) : message;
+    failureStage = "result_publish";
     const published = await hostRequest(
-      socketPath, { operation: "publish_result", message: browserMessage, citations }, multiPageResult ? 125_000 : 12_000,
+      socketPath, { operation: "publish_result", message: browserMessage, citations,
+        ...(images.size ? { images: [...images].slice(0, 4) } : {}) }, multiPageResult ? 125_000 : 12_000,
     );
     if (published.status < 200 || published.status >= 300) throw new Error("Browser result could not be published");
 
@@ -793,6 +801,7 @@ async function main() {
         return;
       }
       if (envelope.command !== null) throw new Error("Unsupported browser command");
+      if (envelope.release_idle === true) break;
       await new Promise((resolve) => setTimeout(resolve, 350));
     }
     process.stdout.write(JSON.stringify({ status: "complete", message: browserMessage, citations }));

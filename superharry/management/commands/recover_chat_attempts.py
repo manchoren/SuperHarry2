@@ -6,6 +6,7 @@ from django.utils import timezone
 from superharry.chat_audit import ERROR_MAPPINGS, attach_diagnostic_to_attempt
 from superharry.models import ChatProcessingAudit, ChatSubmission, Message, ScheduleOccurrence
 from superharry.scheduler import occurrence_key
+from superharry.skill_lifecycle import expire_live_approvals
 
 
 class Command(BaseCommand):
@@ -25,6 +26,7 @@ class Command(BaseCommand):
                 cancel_requested_at__isnull=False,
                 cancellation_confirmed_at__isnull=True,
             ).update(active=False, cancellation_confirmed_at=timezone.now())
+            expire_live_approvals()
             cutoff = timezone.now()
             interrupted = ChatProcessingAudit.objects.filter(
                 state=ChatProcessingAudit.State.PROCESSING,

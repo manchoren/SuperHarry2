@@ -158,6 +158,7 @@ class ModelFavorite(models.Model):
 
 
 class Conversation(models.Model):
+    full_access = models.BooleanField(default=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     title = models.CharField(max_length=100)
     memory_enabled = models.BooleanField(default=True)
@@ -665,6 +666,7 @@ class Message(models.Model):
     selected_skills = models.JSONField(default=list, blank=True)
     auto_tool_discovery = models.BooleanField(default=True)
     auto_accept_browsing = models.BooleanField(default=False)
+    full_access = models.BooleanField(default=False)
     activity = models.JSONField(default=list, blank=True)
     complete = models.BooleanField(default=True)
     in_progress = models.BooleanField(default=False)
@@ -689,6 +691,7 @@ class RemovedChatInput(models.Model):
 
 class ChatSubmission(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    conversation = models.ForeignKey(Conversation, null=True, on_delete=models.CASCADE, related_name="submissions")
     reply = models.OneToOneField(Message, null=True, on_delete=models.CASCADE)
     key = models.UUIDField(default=uuid.uuid4)
     fingerprint = models.CharField(max_length=64)
@@ -701,7 +704,7 @@ class ChatSubmission(models.Model):
         indexes = [models.Index(fields=("owner", "submitted_day"))]
         constraints = [
             models.UniqueConstraint(
-                fields=("owner",), condition=models.Q(active=True), name="one_active_chat_per_user"
+                fields=("conversation",), condition=models.Q(active=True), name="one_active_reply_per_conversation"
             ),
             models.UniqueConstraint(fields=("owner", "key"), name="unique_chat_submission_key"),
         ]

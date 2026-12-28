@@ -1652,3 +1652,18 @@ msgstr "Anteriores"
 #: superharry/chat.py superharry/templates/includes/navigation.html
 msgid "Telegram"
 msgstr "Telegram"
+
+msgid "Permissions"
+msgstr "Permisos"
+
+msgid "Permissions for this chat"
+msgstr "Permisos de este chat"
+
+msgid "Full access"
+msgstr "Acceso total"
+
+msgid "Interactive"
+msgstr "Interactivo"
+
+msgid "Interactive asks for approval. Full access lets skills browse, download, send data and change external services without asking in this chat. It applies to new requests until you switch back. Browser sign-in and form submissions still require review."
+msgstr "El modo interactivo pide aprobación. Con acceso total, las skills pueden navegar, descargar archivos, enviar datos y modificar servicios externos sin preguntar en este chat. Se aplica a las nuevas solicitudes hasta que cambies de modo. El inicio de sesión y el envío de formularios en el navegador requieren revisión."

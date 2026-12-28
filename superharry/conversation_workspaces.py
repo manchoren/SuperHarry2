@@ -434,7 +434,8 @@ def publish_workspace_outputs(owner, conversation, reply=None, workspace=None):
     return retry_pending_workspace_artifacts(owner, conversation)
 
 
-def execute_workspace_command(owner, conversation, command, timeout=30, cancelled=None, runner=None, reply=None):
+def execute_workspace_command(owner, conversation, command, timeout=30, cancelled=None, runner=None, reply=None,
+                              download_id=None):
     """Execute one command against a private candidate and commit it only on success."""
     if not isinstance(command, str) or not command.strip() or len(command.encode("utf-8")) > 32 * 1024:
         return {
@@ -499,7 +500,19 @@ def execute_workspace_command(owner, conversation, command, timeout=30, cancelle
             name: value for name, value in extras.items()
             if accepts_kwargs or name in parameters
         }
+        if download_id is not None:
+            artifact = SkillArtifact.objects.filter(
+                pk=download_id, partial=False, run__repository_skill=True, run__skill_name="download",
+                run__owner=owner, run__reply__conversation=conversation,
+            ).first()
+            if artifact is None:
+                raise ValueError("Download unavailable in this conversation.")
+            download = candidate / "input" / "download"
+            with download.open("xb") as target:
+                target.write(bytes(artifact.payload))
         result = runner(candidate, command, timeout, cancelled_event, **extra_kwargs)
+        if download_id is not None:
+            download.unlink()
         if not isinstance(result, dict):
             raise ValueError("Workspace command runner returned an invalid result.")
         status = result.get("status")

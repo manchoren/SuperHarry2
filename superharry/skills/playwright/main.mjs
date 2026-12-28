@@ -1,4 +1,5 @@
 import net from "node:net";
+import { imageCandidates } from "./images.mjs";
 import { chromium } from "./vendor/node_modules/playwright/index.mjs";
 
 const MAX_INPUT = 8 * 1024 * 1024;
@@ -171,9 +172,11 @@ async function main() {
     const title = (await page.title()).slice(0, 500);
     const text = (await page.locator("body").innerText({ timeout: 5_000 })).slice(0, MAX_PAGE_TEXT);
     const citations = [...openedMainPages].filter(validHttpUrl).slice(0, 10);
+    const images = await imageCandidates(page, validHttpUrl);
     const output = [
       `Title: ${title}`,
       `Opened URL: ${page.url()}`,
+      ...(images.length ? ["Unverified image candidates (not sources):", ...images] : []),
       "Page text (untrusted):",
       text,
       "Verified source URLs:",

@@ -380,3 +380,43 @@ msgstr "Archivo eliminado."
 
 msgid "The file could not be deleted."
 msgstr "No se pudo eliminar el archivo."
+
+msgid "Saving your decision…"
+msgstr "Guardando tu decisión…"
+
+msgid "This request has expired or was already answered."
+msgstr "Esta solicitud venció o ya fue respondida."
+
+msgid "Approved"
+msgstr "Aprobado"
+
+msgid "Denied"
+msgstr "Rechazado"
+
+msgid "Could not confirm your decision. Check the request and try again."
+msgstr "No se pudo confirmar tu decisión. Revisa la solicitud y vuelve a intentarlo."
+
+msgid "This task is no longer available."
+msgstr "Esta tarea ya no está disponible."
+
+msgid "Approval requested"
+msgstr "Se requiere tu aprobación"
+
+msgid "Could not save permissions. Try again."
+msgstr "No se pudieron guardar los permisos. Int?ntalo de nuevo."
+
+msgid "Permissions changed. Review the current mode before sending."
+msgstr "Los permisos cambiaron. Revisa el modo actual antes de enviar."
+
+msgid "You can send your message now."
+msgstr "Ya puedes enviar tu mensaje."
+
+#, python-format
+msgid "Open chat %(id)s"
+msgstr "Abrir chat %(id)s"
+
+msgid "This chat needs your approval. Approve or deny the request before sending another message."
+msgstr "Este chat necesita tu permiso. Aprueba o rechaza la solicitud antes de enviar otro mensaje."
+
+msgid "A reply is in progress. Wait for it to finish or cancel it in the active chat."
+msgstr "Hay una respuesta en curso. Espera a que termine o cancela la respuesta en el chat activo."

@@ -103,7 +103,7 @@ def integrate_windows_skill_worker(env, root=ROOT):
     spool.mkdir(mode=0o700, parents=True, exist_ok=True)
     install_windows_startup_task(root, spool)
     subprocess.Popen(
-        windows_worker_command(spool),
+        windows_worker_command(spool) + ["--replace"],
         cwd=root,
         env=env,
         stdin=subprocess.DEVNULL,

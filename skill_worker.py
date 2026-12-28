@@ -29,7 +29,9 @@ def exchange(kind, action):
     with exchange_lock:
         sys.stdout.write(json.dumps({"kind": kind, "action": action}, ensure_ascii=True) + "\n")
         sys.stdout.flush()
-        response = json.loads(sys.stdin.buffer.readline(9 * 1024 * 1024))
+        # Network replies can contain one 100 MiB download encoded as base64.
+        limit = 134 * 1024 * 1024 if kind == "network" else 9 * 1024 * 1024
+        response = json.loads(sys.stdin.buffer.readline(limit))
     if not isinstance(response, dict) or response.get("status") != "complete":
         raise ValueError("Network request failed")
     if kind == "browser":

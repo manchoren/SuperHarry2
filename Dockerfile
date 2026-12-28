@@ -64,11 +64,11 @@ FROM skill-worker AS skill-converter-worker
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libreoffice-common=4:26.8.3.1-3 \
-        libreoffice-core-nogui=4:26.8.3.1-3+b3 \
-        libreoffice-writer-nogui=4:26.8.3.1-3+b3 \
-        libreoffice-calc-nogui=4:26.8.3.1-3+b3 \
-        libreoffice-impress-nogui=4:26.8.3.1-3+b3 \
+        libreoffice-common=4:26.8.4.1-1 \
+        libreoffice-core-nogui=4:26.8.4.1-1+b1 \
+        libreoffice-writer-nogui=4:26.8.4.1-1+b1 \
+        libreoffice-calc-nogui=4:26.8.4.1-1+b1 \
+        libreoffice-impress-nogui=4:26.8.4.1-1+b1 \
     && rm -rf /var/lib/apt/lists/*
 COPY superharry/skills/convert/main.py /opt/converter/main.py
 COPY superharry/skills/convert/LIBREOFFICE-COPYRIGHT \
@@ -83,7 +83,7 @@ RUN chown -R root:root /opt/converter \
     && chmod 0444 /opt/converter/notices/*
 USER app
 LABEL org.superharry.runtime="office-converter" \
-      org.superharry.libreoffice="4:26.8.3.1-3+b3" \
+      org.superharry.libreoffice="4:26.8.4.1-1+b1" \
       org.superharry.pdf2docx="0.5.8" \
       org.superharry.pymupdf="1.26.0"
 ENTRYPOINT ["/opt/venv/bin/python", "-EsB", "/skill_worker.py"]

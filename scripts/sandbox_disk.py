@@ -10,10 +10,13 @@ from uuid import uuid4
 
 from superharry.sandbox_limits import GIB, MIB, size
 
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 
 def _wsl(*args):
     return subprocess.run(["wsl.exe", "-d", "docker-desktop", "-u", "root", "--", *args],
-                          check=True, capture_output=True, timeout=30).stdout.decode().strip()
+                          check=True, capture_output=True, timeout=30,
+                          creationflags=_NO_WINDOW).stdout.decode().strip()
 
 
 def _exists(path, *command):
@@ -130,7 +133,7 @@ def serve_workspace_disks(queue, stop=None):
                 listing = subprocess.run([
                     "docker", "ps", "-a", "--filter", "label=superharry.scratch",
                     "--format", '{{.Label "superharry.scratch"}}',
-                ], capture_output=True, text=True, check=True, timeout=10)
+                ], capture_output=True, text=True, check=True, timeout=10, creationflags=_NO_WINDOW)
                 mounted = set(listing.stdout.splitlines())
                 for token, (disk, deadline) in list(active.items()):
                     if token in mounted:

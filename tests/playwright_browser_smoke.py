@@ -157,6 +157,8 @@ def main():
         raise AssertionError(f"Mediated browser failed: {result}")
     if "Public fixture" not in result.get("output", "") or "Read-only mediated content." not in result["output"]:
         raise AssertionError("The browser did not return the controlled page text")
+    if "https://fixture.example/assets/pixel.png" not in result["output"] or "private.png" in result["output"]:
+        raise AssertionError("Expected a separate HTTPS image candidate from the public page")
     if result.get("citations") != ["https://fixture.example/content/article/index.html"]:
         raise AssertionError(f"Only the successfully opened final main page should be cited: {result.get('citations')}")
     if mediator.urls != [

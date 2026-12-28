@@ -12,6 +12,7 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from superharry.csv_protocol import publish, read_limited
+from superharry.sandbox_limits import DOWNLOAD_LIMIT, MIB
 from superharry.browser_tasks import (
     validate_browser_action, validate_browser_handoff_url,
     validate_owner_get_action, validate_owner_login_submission,
@@ -65,9 +66,10 @@ def validate_browser_request(action):
 
 
 class NetworkMediator:
-    def __init__(self, public_resources, *, allow_private=False):
+    def __init__(self, public_resources, *, allow_private=False, download=False):
         self.public_resources = frozenset(public_resources)
         self.allow_private = allow_private
+        self.read_limit = DOWNLOAD_LIMIT if download else MIB
 
     def dispatch(self, action):
         action = validate_action(action)
@@ -78,12 +80,13 @@ class NetworkMediator:
     def dispatch_approved(self, action, *, cancelled=None):
         action = validate_action(action)
         return self._send(action["method"], action["url"], action["body"].encode("utf-8"),
+                          limit=self.read_limit if action["method"] == "GET" and not action["body"] and not action["headers"] else MIB,
                           headers=action["headers"], cancelled=cancelled)
 
     def retrieve_public(self, url):
         if url not in self.public_resources:
             raise PermissionError("Resource is not registered for public retrieval")
-        return self._send("GET", url, b"")
+        return self._send("GET", url, b"", limit=self.read_limit)
 
     def retrieve_browser(self, action, *, authorized=None, cancelled=None, timeout=10):
         """Fetch one browser resource without following redirects or allowing writes."""
@@ -400,11 +403,15 @@ class NetworkMediator:
             raw_socket.close()
 
 
-def mediate_action(action, spool, job_id, mediator, timeout=120, cancelled=None):
+def mediate_action(action, spool, job_id, mediator, timeout=120, cancelled=None, *, full_access=False):
     action = validate_action(action)
     raw = json.dumps(action, ensure_ascii=True, sort_keys=True).encode("ascii")
     if len(raw) > 64 * 1024 or len(action["body"].encode("utf-8")) > 48 * 1024:
         raise ValueError("Request exceeds the size limit")
+    if full_access:
+        if cancelled is not None and cancelled.is_set():
+            raise PermissionError("Execution is no longer active")
+        return mediator.dispatch_approved(action, cancelled=cancelled)
     try:
         return mediator.dispatch(action)
     except PermissionError:

@@ -9,7 +9,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - The installer-created recovery superuser can manage regular and delegated administrator accounts. Regular users cannot access privileged settings or another owner's data.
 - Chat streams and persists through OmniRoute, retains interrupted partial replies, and supports explicit retry without automatic resubmission.
 - Administrators can list, test, maintain, and select gateway routes. Inference and management credentials remain separate.
-- Daily limits, response caps, per-user overrides, and one-active-response enforcement apply. Local rejection is free and idempotent redelivery counts once.
+- Daily limits, response caps, per-user overrides, and one active response per conversation apply. Local rejection is free and idempotent redelivery counts once.
 - Current model selection, reasoning, context compaction, favorites, and per-user defaults follow [the model gateway contract](architecture.md#model-gateway).
 
 ## 2. Saved memory and files

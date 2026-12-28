@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from superharry.sandbox_limits import docker_limits
+from superharry.sandbox_limits import docker_limits, workspace_transfer_bytes
 from scripts.sandbox_disk import workspace_tmp_mount
 from scripts.sandbox_slots import SandboxBusy, execution_slot
 
@@ -122,6 +122,7 @@ def _validate_candidate(candidate):
                     if not stat.S_ISREG(mode):
                         return None
                     payload_size = path.stat().st_size
+                    payload_size = workspace_transfer_bytes(area_name, path.relative_to(area).as_posix(), payload_size)
                     path.resolve(strict=True).relative_to(resolved)
                 except (OSError, RuntimeError, ValueError):
                     return None

@@ -1,13 +1,31 @@
 import os
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
 from unittest import TestCase
 from unittest.mock import patch
 
-from scripts.sandbox_disk import disk_budget
+from scripts.sandbox_disk import _wsl, disk_budget, serve_workspace_disks
 from scripts.skill_sandbox import run_skill
 from superharry.sandbox_limits import GIB, MIB, artifact_limit, docker_limits
 
 
 class SandboxLimitsTests(TestCase):
+    def test_disk_commands_do_not_open_console_windows(self):
+        stop = Event()
+        with TemporaryDirectory() as directory, patch("scripts.sandbox_disk.subprocess.run") as run:
+            queue = Path(directory)
+            (queue / ("a" * 32 + ".ready")).touch()
+            run.return_value.stdout = b"ok"
+            self.assertEqual(_wsl("echo", "ok"), "ok")
+            run.return_value.stdout = ""
+            with patch("scripts.sandbox_disk.time.sleep", side_effect=lambda _: stop.set()):
+                serve_workspace_disks(queue, stop)
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ["wsl.exe", "docker"])
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["creationflags"], subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+
     def test_default_limits_and_actual_free_space(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(docker_limits(), [

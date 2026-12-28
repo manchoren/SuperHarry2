@@ -89,7 +89,7 @@ imports successful PDFs and keeps downloads owner-scoped.
 
 ## Pinned dependencies and notices
 
-The worker pins LibreOffice `4:26.8.3.1` Debian packages in the
+The worker pins LibreOffice `4:26.8.4.1` Debian packages in the
 `skill-converter-worker` Docker stage and the Python packages in
 `requirements-skill.txt`, including `pypdf`, `pdf2docx==0.5.8`, and
 `PyMuPDF==1.26.0` with their resolved transitive dependencies. The LibreOffice

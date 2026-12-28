@@ -877,6 +877,22 @@ def retry_execution(run, requested_by):
         return replacement
 
 
+def expire_live_approvals(*, reply_id=None):
+    """Close only unapproved browser calls whose live turn can no longer consume a result."""
+    with transaction.atomic():
+        pending = SkillOutbox.objects.select_for_update().filter(
+            state="awaiting_consent", execution__skill_name="playwright",
+            execution__execution_payload__live_chat=True,
+            execution__reply__in_progress=False,
+        )
+        if reply_id is not None:
+            pending = pending.filter(execution__reply_id=reply_id)
+        run_ids = list(pending.values_list("execution_id", flat=True))
+        if run_ids:
+            pending.delete()
+            SkillRun.objects.filter(pk__in=run_ids).update(lifecycle="cancelled")
+
+
 def cancel_reply_runs(reply):
     directory = spool()
     identifiers = []

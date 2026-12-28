@@ -11,7 +11,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from uuid import NAMESPACE_URL, UUID, uuid5
+from contextlib import ExitStack
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from urllib.parse import quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -24,12 +25,35 @@ from superharry.browser_tasks import (
     consent_is_current, consent_path, validate_browser_handoff_url, validate_browser_url,
     validate_owner_get_action,
 )
-from superharry.browser_search import search_mwmbl_urls
+from superharry.browser_search import NoUsableSearchResults, search_mwmbl_urls
 from superharry.search_providers import SearchProviderError, SearchProviderUnavailable
 
 
 MAX_JOB_BYTES = 8 * 1024 * 1024
 DEFAULT_PUBLIC_RESOURCES = frozenset({"https://docs.python.org/3/"})
+
+
+def append_image_candidates(message, images):
+    """Keep references separate from verified citations and model-generated answers."""
+    if not isinstance(images, list) or len(images) > 4:
+        raise PermissionError("Invalid browser image list")
+    candidates = []
+    for url in images:
+        if not isinstance(url, str) or len(url) > 512 or not re.fullmatch(
+            r"https://[\w./%~-]+\.(?:png|jpe?g)", url, re.I | re.ASCII
+        ):
+            continue
+        try:
+            validate_browser_url(url)
+        except ValueError:
+            continue
+        if url not in candidates:
+            candidates.append(url)
+    if candidates:
+        result = message + "\n\nUnverified image candidates (not sources):\n" + "\n".join(candidates)
+        if len(result.encode("utf-8")) <= 16 * 1024:
+            return result
+    return message
 SEARCH_ANSWER_BRIDGE_TIMEOUT_SECONDS = 110
 
 
@@ -366,7 +390,9 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
 
             watcher = threading.Thread(target=watch_control, daemon=True)
             watcher.start()
-            active_mediator = mediator or NetworkMediator(public_resources=public_resources)
+            active_mediator = mediator or NetworkMediator(
+                public_resources=public_resources, download=request.get("runtime") == "public-download",
+            )
             wheels = dict(request.get("wheels", {}))
             browser_bytes = 0
             owner_control = False
@@ -427,12 +453,17 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                         raise ValueError("Prepared dependencies exceed the job size limit")
                 return content
 
+            full_access = (request.pop("_chat_full_access", False) is True
+                           and request.get("operation") == "run"
+                           and request.get("runtime") in (None, "public-download"))
+
             def send_network(action):
                 # This marker survives interruption and must precede any external request.
                 publish(spool / f"{identifier}.skill-external", b"requested", replace=False)
                 if cancelled.is_set():
                     raise PermissionError("Execution is no longer active")
-                return mediate_action(action, spool, identifier, active_mediator, cancelled=cancelled)
+                return mediate_action(action, spool, identifier, active_mediator,
+                                      cancelled=cancelled, full_access=full_access)
 
             def send_browser(action):
                 nonlocal browser_bytes, owner_control, active_owner_sequence, handoff_returned, handoff_cleaned
@@ -527,7 +558,8 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                         return internal_browser_response({"published": True})
 
                     if operation == "publish_result":
-                        if (set(action) != {"operation", "message", "citations"}
+                        fields = {"operation", "message", "citations"}
+                        if (set(action) != fields and (browser_handoff or set(action) != fields | {"images"})
                                 or not isinstance(action.get("message"), str)
                                 or len(action["message"].encode("utf-8")) > 16 * 1024
                                 or not isinstance(action.get("citations"), list)
@@ -547,7 +579,14 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                         if browser_handoff and (not handoff_returned or not handoff_cleaned):
                             raise PermissionError("Owner-controlled results are withheld until return and cleanup")
                         safe_message = action["message"]
-                        if browser_search:
+                        image_result = ""
+                        if browser_search and re.search(
+                            r"\b(?:images?|im[aá]gen(?:es)?|fotos?|photos?|pictures?|png|jpe?g)\b", query, re.I
+                        ):
+                            image_result = append_image_candidates("", action.get("images", []))
+                        if image_result:
+                            safe_message = "Opened public pages. Use download to retrieve a candidate before claiming delivery." + image_result
+                        elif browser_search:
                             try:
                                 safe_message = synthesize_approved_search_answer(
                                     spool, identifier, browser_owner_id, browser_token,
@@ -591,6 +630,8 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                                     publish(outcome, json.dumps(failed_answer, ensure_ascii=True).encode("ascii"), replace=True)
                                     owner_sensitive_values.clear()
                                     return internal_browser_response({"published": True})
+                        if not browser_handoff and not browser_search:
+                            safe_message = append_image_candidates(safe_message, action.get("images", []))
                         early = {
                             "status": "complete", "output": safe_message,
                             "citations": citations,
@@ -626,6 +667,8 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                                 return internal_browser_response({
                                     "command": "capture_screenshot", "command_id": screenshot_command_id,
                                 })
+                            if not browser_handoff and any(spool.glob("*.skill-input")):
+                                return internal_browser_response({"command": None, "release_idle": True})
                             time.sleep(0.1)
                         return internal_browser_response({"command": None})
 
@@ -769,12 +812,13 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                         if checked not in safe_urls:
                             safe_urls.append(checked)
                     if not safe_urls:
-                        raise SearchProviderUnavailable("Mwmbl returned no usable public pages.")
+                        raise NoUsableSearchResults("Mwmbl returned no usable public pages.")
                     request["target_urls"] = safe_urls[:5]
                     request["browser_search"] = True
                 except SearchProviderError as error:
                     browser_search_failed = True
-                    result = {"status": "failed", "stage": "search", "reason": "search_provider_unavailable",
+                    reason = "no_search_results" if isinstance(error, NoUsableSearchResults) else "search_provider_unavailable"
+                    result = {"status": "failed", "stage": "search", "reason": reason,
                               "message": str(error)[:1000]}
             try:
                 if not browser_search_failed and request.get("_lifecycle_generation") and request.get("dependencies") and not wheels:
@@ -900,17 +944,44 @@ def recover_interrupted(spool):
             applying.replace(control)
 
 
-def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=None,
+def supervise(spool, once, public_resources=DEFAULT_PUBLIC_RESOURCES, *, image=None, replace=False,
               browser_image="superharry-skill-browser-worker:local",
               converter_image="superharry-skill-converter-worker:local"):
     validate_runtime()
-    with lock_spool(spool):
+    marker = spool / ".skill-worker-generation"
+
+    def current_generation():
+        try:
+            return marker.read_bytes()
+        except FileNotFoundError:
+            return b""
+
+    generation = uuid4().bytes if replace else current_generation()
+    if replace:
+        publish(marker, generation, replace=True)
+    with ExitStack() as stack:
+        while current_generation() == generation:
+            try:
+                stack.enter_context(lock_spool(spool))
+                break
+            except (PermissionError, BlockingIOError):
+                if not replace:
+                    raise
+                time.sleep(0.25)
+        else:
+            return
+        if current_generation() != generation:
+            return
         heartbeat = spool / ".skill-worker-heartbeat"
         recover_interrupted(spool)
         if os.name == "nt" and not once:
             from scripts.sandbox_disk import serve_workspace_disks
-            threading.Thread(target=serve_workspace_disks, args=(spool / "workspace-scratch",), daemon=True).start()
-        while True:
+            stop = threading.Event()
+            disks = threading.Thread(target=serve_workspace_disks, args=(spool / "workspace-scratch", stop), daemon=True)
+            disks.start()
+            stack.callback(disks.join)
+            stack.callback(stop.set)
+        while current_generation() == generation:
             try:
                 heartbeat.touch()
             except OSError:
@@ -943,6 +1014,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--spool", type=Path, required=True)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--replace", action="store_true", help="Take over after the current worker drains its queue.")
     parser.add_argument("--browser-image", default="superharry-skill-browser-worker:local")
     parser.add_argument("--converter-image", default="superharry-skill-converter-worker:local")
     parser.add_argument("--public-resource", action="append", default=[],
@@ -956,4 +1028,4 @@ if __name__ == "__main__":
             parser.error("Public resources must be exact HTTPS URLs without credentials or fragments.")
         resources.add(resource)
     supervise(args.spool.resolve(), args.once, public_resources=resources, browser_image=args.browser_image,
-              converter_image=args.converter_image)
+              converter_image=args.converter_image, replace=args.replace)

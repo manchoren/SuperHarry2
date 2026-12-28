@@ -189,6 +189,100 @@ def capture_component_screenshot(page, name):
         page.screenshot(path=str(Path(screenshot_dir) / (name + ".png")), full_page=True)
 
 
+def check_parallel_chat(page, root, conversation_id):
+    from superharry.models import ChatSubmission
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reply_id = pool.submit(lambda: Message.objects.filter(
+            conversation_id=conversation_id, role="assistant"
+        ).first().pk).result()
+        active = pool.submit(
+            ChatSubmission.objects.create, owner=user, conversation_id=conversation_id,
+            reply_id=reply_id, fingerprint="test",
+        ).result()
+        try:
+            page.goto(root + "/")
+            page.locator("#message").fill("Compare both files")
+            page.locator("#attachment input[type=file]").set_input_files([
+                {"name": name, "mimeType": "text/plain", "buffer": b"synthetic text"}
+                for name in ("first.txt", "second.txt")
+            ])
+            page.wait_for_function("window.chatFilePond.getFiles().length === 2")
+            with page.expect_response(lambda r: r.url.endswith("/chat/send/"), timeout=20000) as sent:
+                page.locator("#composer .sh-send").click()
+            assert sent.value.status == 200
+            assert pool.submit(lambda: ChatSubmission.objects.filter(pk=active.pk, active=True).exists()).result()
+            assert page.locator("#chat-status [data-blocking-chat]").count() == 0
+            page.wait_for_function("!document.querySelector('#composer').hasAttribute('data-active-stream')", timeout=30000)
+            assert page.locator("#messages").get_by_text("Compare both files", exact=True).count() == 1
+        finally:
+            pool.submit(active.delete).result()
+            pool.submit(connections.close_all).result()
+
+
+def check_live_permissions(page, url):
+    page.goto(url)
+    page.evaluate("window.permissionPage = true")
+    page.locator("#message").fill("Keep this draft")
+    page.locator(".chat-permissions > summary").click()
+    mode = page.locator("#permission-mode")
+    page.locator('#composer input[name="csrfmiddlewaretoken"]').evaluate("el => el.value = 'expired'")
+    mode.select_option("full")
+    page.wait_for_function("document.querySelector('#permission-label').textContent === 'Full access'")
+    assert page.locator("#permission-error").is_hidden()
+
+    def lose_response(route):
+        assert route.fetch().ok
+        route.abort()
+
+    page.route("**/permissions/", lose_response, times=1)
+    mode.select_option("interactive")
+    page.wait_for_function("document.querySelector('#permission-label').textContent === 'Interactive'")
+    assert page.locator("#permission-error").is_hidden()
+    mode.select_option("full")
+    page.wait_for_function("document.querySelector('#permission-label').textContent === 'Full access'")
+    page.keyboard.press("Escape")
+    token = page.locator('#composer input[name="csrfmiddlewaretoken"]').input_value()
+    assert page.request.post(url + "permissions/", form={
+        "permission_mode": "interactive", "csrfmiddlewaretoken": token,
+    }).ok
+    page.locator("#composer .sh-send").click()
+    page.wait_for_function("document.querySelector('#permission-mode').value === 'interactive'")
+    assert page.locator("#message").input_value() == "Keep this draft"
+    assert page.locator("#composer .sh-send").get_attribute("type") == "submit"
+    assert page.evaluate("window.permissionPage")
+    assert page.locator("#messages").get_by_text("Keep this draft").count() == 0
+    # Hold a synthetic model stream open while Django handles real permission writes.
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            if (!String(url).endsWith('/send/')) return original(url, options);
+            const stream = new ReadableStream({start(controller) {
+                window.finishReply = () => {
+                    controller.enqueue(new TextEncoder().encode(JSON.stringify({done: true}) + String.fromCharCode(10)));
+                    controller.close();
+                };
+            }});
+            return Promise.resolve(new Response(stream, {headers: {'Content-Type': 'application/x-ndjson'}}));
+        };
+    }""")
+    page.locator("#composer .sh-send").click()
+    page.wait_for_function("typeof window.finishReply === 'function'")
+    page.locator(".chat-permissions > summary").click()
+    mode.select_option("full")
+    page.wait_for_function("document.querySelector('#permission-label').textContent === 'Full access'")
+    assert page.locator("#composer").get_attribute("data-active-stream") == "true"
+    mode.select_option("interactive")
+    page.wait_for_function("document.querySelector('#permission-label').textContent === 'Interactive'")
+    with page.context.expect_page() as opened:
+        page.locator(".new-chat-link").click()
+    opened.value.close()
+    assert page.locator("#composer").get_attribute("data-active-stream") == "true"
+    page.evaluate("window.finishReply()")
+    page.wait_for_function("!document.querySelector('#composer').hasAttribute('data-active-stream')")
+    assert page.evaluate("window.permissionPage")
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.environ["UI_BROWSER_PATH"], headless=True
@@ -214,6 +308,10 @@ with sync_playwright() as p:
     page.locator("#id_password").fill("synthetic-password-32")
     page.get_by_role("button", name="Sign in").click()
     assert page.get_by_role("heading", name="New chat").is_visible()
+    with context.new_page() as parallel_page:
+        check_parallel_chat(parallel_page, "http://127.0.0.1:18765", conversation.pk)
+    with context.new_page() as permission_page:
+        check_live_permissions(permission_page, f"http://127.0.0.1:18765/chat/{conversation.pk}/")
     with context.new_page() as live, ThreadPoolExecutor(max_workers=1) as receiver:
         live.goto(f"http://127.0.0.1:18765/chat/{conversation.pk}/")
         live.locator("#message").fill("Unsent draft")

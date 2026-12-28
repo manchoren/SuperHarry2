@@ -15,6 +15,7 @@ from superharry.models import (
     ConversationWorkspace,
     Message,
     SkillArtifact,
+    SkillRun,
     WorkspaceArtifactDelivery,
 )
 from superharry.conversation_workspaces import (
@@ -190,6 +191,50 @@ class ConversationWorkspaceTests(TestCase):
             self.assertEqual(workspace.read_file("input/owned.txt"), b"owned")
             with self.assertRaises(PermissionError):
                 workspace.write_file(self.owner, "input/owned.txt", b"changed")
+
+    def test_download_ids_survive_repeat_names_and_other_skill_outputs(self):
+        import base64
+        import json
+        from superharry.skill_jobs import import_artifacts
+
+        reply = Message.objects.create(conversation=self.conversation, role="assistant")
+        with tempfile.TemporaryDirectory() as root:
+            for name, data in [("download", b"first"), ("download", b"second"), ("image", b"third")]:
+                run = SkillRun.objects.create(owner=self.owner, reply=reply, skill_name=name, repository_skill=True)
+                envelope = {"files": [{"name": "dog.png", "data": base64.b64encode(data).decode()}]}
+                (Path(root) / f"{run.job_id}.skill-artifacts").write_text(json.dumps(envelope))
+                import_artifacts(Path(root), run, {"status": "complete"})
+                self.assertEqual(run.artifacts.get().name, "dog.png")
+        self.assertEqual([bytes(a.payload) for a in SkillArtifact.objects.order_by("pk")],
+                         [b"first", b"second", b"third"])
+
+    def test_download_is_readable_only_for_selected_command_and_conversation(self):
+        reply = Message.objects.create(conversation=self.conversation, role="assistant")
+        run = SkillRun.objects.create(owner=self.owner, reply=reply, skill_name="download", repository_skill=True)
+        artifact = SkillArtifact.objects.create(run=run, name="answer.txt", payload=b"42")
+        seen = []
+
+        def runner(candidate, command, timeout, cancelled):
+            source = candidate / "input" / "download"
+            seen.append(source.read_bytes() if source.exists() else None)
+            return {"status": "complete", "exit_status": 0, "stdout": "", "stderr": ""}
+
+        with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):
+            other = Conversation.objects.create(owner=self.owner, title="Other")
+            for conversation, selected, expected in [
+                (other, artifact.pk, "failed"), (self.conversation, artifact.pk, "complete"),
+                (self.conversation, None, "complete"),
+            ]:
+                provision_workspace(self.owner, conversation)
+                result = execute_workspace_command(self.owner, conversation, "cat input/download",
+                                                   runner=runner, download_id=selected)
+                self.assertEqual(result["status"], expected, result)
+            artifact.partial = True
+            artifact.save()
+            self.assertEqual(execute_workspace_command(
+                self.owner, self.conversation, "cat input/download", runner=runner, download_id=artifact.pk,
+            )["status"], "failed")
+        self.assertEqual(seen, [b"42", None])
 
     def test_complete_runner_cannot_modify_read_only_input(self):
         with tempfile.TemporaryDirectory() as root, override_settings(CONVERSATION_WORKSPACE_ROOT=root):

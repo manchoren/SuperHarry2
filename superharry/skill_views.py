@@ -19,6 +19,7 @@ from django.db import OperationalError, transaction
 from django.db.models import F, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.http import content_disposition_header
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -307,6 +308,8 @@ def browser_task_decision(request, job_id):
                 ).first()
                 if outbox is None:
                     # A second click must show the current outcome without dispatching again.
+                    if request.headers.get("Accept") == "application/json":
+                        return JsonResponse({"pending": False}, status=409)
                     return redirect("skill-run-detail", job_id=job_id)
                 if decision == "deny":
                     deny_telegram_reply_delivery_for_run(job_id)
@@ -395,6 +398,8 @@ def browser_task_decision(request, job_id):
         except Exception:
             task_consent.unlink(missing_ok=True)
             raise
+        if request.headers.get("Accept") == "application/json":
+            return JsonResponse({"decision": decision})
         return redirect("skill-run-detail", job_id=job_id)
 
     if decision in ("take_control", "return_control"):
@@ -577,12 +582,17 @@ def browser_handoff_bridge(request, job_id):
                     candidate = candidate[:-1]
                 if candidate not in citations:
                     raise ValueError("Search answer included an unverified source URL")
-        except (GatewayFailure, HTTPException, OSError, ValueError):
+        except (GatewayFailure, HTTPException, OSError, ValueError) as exc:
+            failure_code = (
+                "answer_timeout" if isinstance(exc, TimeoutError)
+                else "invalid_answer" if isinstance(exc, ValueError)
+                else "gateway_failure"
+            )
             with transaction.atomic():
                 failed_job = SkillRun.objects.select_for_update().get(pk=job.pk)
                 failed_job.execution_payload = {
                     **failed_job.execution_payload,
-                    "answer_synthesis": {"status": "failed", "digest": request_digest},
+                    "answer_synthesis": {"status": "failed", "digest": request_digest, "reason": failure_code},
                 }
                 failed_job.save(update_fields=("execution_payload",))
             return JsonResponse({"error": "The opened pages could not be turned into an answer."}, status=503)
@@ -984,7 +994,7 @@ def browser_screenshot(request, job_id):
 
 
 def publish_browser_answer(job, outcome):
-    if (job.reply_id is None or not isinstance(outcome, dict) or outcome.get("status") != "complete"
+    if (job.execution_payload.get("live_chat") or job.reply_id is None or not isinstance(outcome, dict) or outcome.get("status") != "complete"
             or not isinstance(outcome.get("output"), str)):
         return False
     try:
@@ -1079,7 +1089,7 @@ def run_detail(request, job_id):
 @login_required
 @require_safe
 def artifact_status(request, job_id):
-    job = get_object_or_404(SkillRun, job_id=job_id, owner=request.user)
+    job = get_object_or_404(SkillRun.objects.select_related("reply"), job_id=job_id, owner=request.user)
     directory = spool()
     outcome = execution_outcome(job, directory)
     # Browser screenshots are published atomically to the existing artifact
@@ -1092,7 +1102,31 @@ def artifact_status(request, job_id):
         job.refresh_from_db(fields=("artifacts_imported",))
     status = run_status(job, directory)
     pending = status in {"queued", "running"}
+    approval = None
+    browser_result = None
+    browser = job.repository_skill and job.skill_name == "playwright"
+    if outcome is None and directory is not None:
+        if browser and delivery_state(job, directory) == "awaiting_consent" and not job.execution_payload.get("action_request"):
+            approval = {
+                "key": str(job.job_id),
+                "html": render_to_string("skills/browser_approval.html", {"job": job, "inline": True}, request=request),
+            }
+        elif not browser and run_is_current(job, directory):
+            actions = pending_network_requests(directory, job.job_id)
+            if actions:
+                action = actions[0]
+                approval = {
+                    "key": f"{action['id']}:{action['digest']}",
+                    "html": render_to_string("skills/network_approval.html", {"job": job, "action": action}, request=request),
+                }
+    if (browser and status == "complete" and outcome and job.reply_id
+            and not job.execution_payload.get("browser_handoff") and job.reply.complete):
+        marker = f"Read-only browser result for job {job.job_id}:"
+        if marker in job.reply.content or publish_browser_answer(job, outcome):
+            browser_result = {"output": outcome["output"], "citations": outcome["citations"]}
     return JsonResponse({
+        "approval": approval,
+        "browser_result": browser_result,
         "pending": pending or not job.artifacts_imported,
         "status": status,
         "uncertain": execution_uncertain(job, directory),
@@ -1153,6 +1187,8 @@ def network_decision(request, job_id, request_id):
             temp.unlink(missing_ok=True)
     except (OSError, ValueError):
         return HttpResponse("This request is no longer pending.", status=409)
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"decision": choice})
     return redirect("skill-run-detail", job_id=job.job_id)
 
 

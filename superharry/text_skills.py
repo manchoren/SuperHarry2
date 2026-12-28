@@ -356,6 +356,14 @@ def load_skill_operation_guidance(name, operation, owner=None):
         )
         if not runnable:
             raise ValueError("The skill has no eligible operation runtime.")
+        if name == "playwright" and operation == "default" and not definition["operations"]:
+            return {
+                "status": "guidance", "skill": name, "operation": operation,
+                "instructions": _shared_instructions(
+                    definition["instructions"].partition("\n\nThis skill is adapted")[0]
+                ),
+                "guidance": "",
+            }
         declaration = definition["operations"].get(operation)
         if declaration is None:
             raise ValueError("The requested operation is not declared.")

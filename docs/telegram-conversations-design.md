@@ -35,7 +35,7 @@ Preserve the unsent draft and defer transcript replacement while the browser is 
 
 ## Access and approvals
 
-Run as the linked account, with the same skill access, tools, memory rules, usage quotas, and one-active-response limit as web chat. For the first release, send users to the existing web approval flow when approval is required and wait for the account owner's decision. Recheck account and link access before executing approved actions and delivering replies or files. Unlinking or account suspension blocks new Telegram turns and pending Telegram deliveries. Saved conversations remain subject to the regular account access and deletion rules.
+Run as the linked account, with the same skill access, tools, memory rules, usage quotas, and limit of one active response per conversation as web chat. For the first release, send users to the existing web approval flow when approval is required and wait for the account owner's decision. Recheck account and link access before executing approved actions and delivering replies or files. Unlinking or account suspension blocks new Telegram turns and pending Telegram deliveries. Saved conversations remain subject to the regular account access and deletion rules.
 
 ## Delivery and runtime
 
