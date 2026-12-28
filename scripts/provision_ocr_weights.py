@@ -2,16 +2,15 @@ import os
 import shutil
 import hashlib
 import json
+import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-OCR_LANGUAGE_MODELS = {
-    "en": "en_PP-OCRv5_mobile_rec",
-    "es-419": "latin_PP-OCRv5_mobile_rec",
-}
-OCR_PADDLE_LANGUAGE_CODES = {
-    "en": "en",
-    "es-419": "es",
-}
+from superharry.ocr_config import (
+    OCR_LANGUAGE_MODELS,
+    OCR_PADDLE_LANGUAGE_CODES,
+    build_ocr_weight_manifest,
+)
 
 
 def main():
@@ -45,14 +44,7 @@ def main():
                     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                         digest.update(chunk)
                 cache_files[os.path.relpath(path, cache_root).replace("\\", "/")] = digest.hexdigest()
-    manifest = {
-        "paddleocr": "3.3.2",
-        "paddlepaddle": "3.1.1",
-        "ocr_version": "PP-OCRv5",
-        "languages": OCR_LANGUAGE_MODELS,
-        "runtime_languages": OCR_PADDLE_LANGUAGE_CODES,
-        "cache_files": cache_files,
-    }
+    manifest = build_ocr_weight_manifest(cache_files)
     with open(os.path.join(target, "weights.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, sort_keys=True)
     marker = os.path.join(target, "provisioned-v1")

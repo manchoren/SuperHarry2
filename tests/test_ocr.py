@@ -436,7 +436,8 @@ class OcrPublicSeamTests(TestCase):
         stale.operation = "old-operation"
         stale.engine_version = "old-engine"
         stale.parameters = {"language": "old"}
-        stale.save(update_fields=("operation", "engine_version", "parameters"))
+        stale.status = "complete"
+        stale.save(update_fields=("operation", "engine_version", "parameters", "status", "updated_at"))
 
         current = schedule_ocr_for_saved_input(source)
 
@@ -446,12 +447,143 @@ class OcrPublicSeamTests(TestCase):
         self.assertEqual(current.engine_version, OCR_ENGINE_VERSION)
         self.assertEqual(current.parameters, OCR_PARAMETERS)
 
+    def test_public_scheduler_replaces_stale_terminal_revision(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-public-stale-terminal-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Public stale terminal")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        stale = schedule_ocr_for_saved_input(source)
+        stale.status = "complete"
+        stale.text = "old text"
+        stale.save(update_fields=("status", "text", "updated_at"))
+        source.revision += 1
+        source.save(update_fields=("revision",))
+
+        current = schedule_ocr_for_saved_input(source)
+
+        self.assertFalse(OcrResult.objects.filter(pk=stale.pk).exists())
+        self.assertEqual(current.status, "pending")
+        self.assertEqual(current.source_revision, source.revision)
+
+    def test_public_scheduler_applies_result_count_cap_immediately(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import OCR_MAX_RESULTS_PER_CONVERSATION, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-public-count-cap-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Public count cap")
+        for index in range(OCR_MAX_RESULTS_PER_CONVERSATION + 1):
+            source = ChatInput.objects.create(
+                owner=owner,
+                conversation=conversation,
+                name=f"scan-{index}.png",
+                media_type="image/png",
+                payload=self.image_png(),
+            )
+            schedule_ocr_for_saved_input(source)
+
+        self.assertLessEqual(
+            OcrResult.objects.filter(owner=owner, conversation=conversation).count(),
+            OCR_MAX_RESULTS_PER_CONVERSATION,
+        )
+
+    def test_public_scheduler_deletes_rows_for_now_mismatched_source(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-public-mismatched-source-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Mismatched source")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        stale = schedule_ocr_for_saved_input(source)
+        stale.status = "failed"
+        stale.reason = "source_removed"
+        stale.save(update_fields=("status", "reason", "updated_at"))
+        source.media_type = "text/plain"
+        source.save(update_fields=("media_type",))
+
+        current = schedule_ocr_for_saved_input(source)
+
+        self.assertIsNone(current)
+        self.assertFalse(OcrResult.objects.filter(source=source).exists())
+
+    def test_processing_deletes_mismatched_owner_row_without_failed_status(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import process_pending_ocr, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-process-mismatch-owner")
+        other = get_user_model().objects.create_user(username="ocr-process-mismatch-other")
+        conversation = Conversation.objects.create(owner=owner, title="Processing mismatch")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        pending = schedule_ocr_for_saved_input(source)
+        source.owner = other
+        source.save(update_fields=("owner",))
+
+        self.assertEqual(process_pending_ocr(), 1)
+        self.assertFalse(OcrResult.objects.filter(pk=pending.pk).exists())
+        self.assertFalse(OcrResult.objects.filter(
+            owner=owner,
+            conversation=conversation,
+            source=source,
+            status="failed",
+        ).exists())
+
+    def test_public_scheduler_applies_storage_cap_immediately(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import OCR_MAX_STORAGE_BYTES, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-public-storage-cap-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Public storage cap")
+        first_source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="first.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        first = schedule_ocr_for_saved_input(first_source)
+        first.status = "complete"
+        first.storage_bytes = OCR_MAX_STORAGE_BYTES + 1
+        first.save(update_fields=("status", "storage_bytes", "updated_at"))
+
+        second_source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="second.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        schedule_ocr_for_saved_input(second_source)
+
+        self.assertFalse(OcrResult.objects.filter(pk=first.pk).exists())
+
     def test_english_and_spanish_runtime_and_provision_identifiers_match(self):
         from superharry.ocr import (
-            OCR_LANGUAGE_MODELS,
-            OCR_PADDLE_LANGUAGE_CODES,
             OCR_PARAMETERS,
             validate_weight_manifest,
+        )
+        from superharry.ocr_config import (
+            OCR_LANGUAGE_MODELS,
+            OCR_PADDLE_LANGUAGE_CODES,
+            build_ocr_weight_manifest,
         )
         from scripts.provision_ocr_weights import (
             OCR_LANGUAGE_MODELS as PROVISION_LANGUAGE_MODELS,
@@ -472,6 +604,12 @@ class OcrPublicSeamTests(TestCase):
         self.assertEqual(PROVISION_LANGUAGE_MODELS, OCR_LANGUAGE_MODELS)
         self.assertEqual(PROVISION_PADDLE_LANGUAGE_CODES, OCR_PADDLE_LANGUAGE_CODES)
         self.assertEqual(OCR_PARAMETERS["language"], "en+es-419")
+        manifest = build_ocr_weight_manifest({"model/model.params": "digest"})
+        self.assertEqual(
+            manifest["languages"],
+            {"en": "en_PP-OCRv5_mobile_rec", "es-419": "latin_PP-OCRv5_mobile_rec"},
+        )
+        self.assertEqual(manifest["runtime_languages"], {"en": "en", "es-419": "es"})
 
         import json
         import tempfile
@@ -484,19 +622,9 @@ class OcrPublicSeamTests(TestCase):
             cache.mkdir(parents=True)
             weight = cache / "model.params"
             weight.write_bytes(b"weight")
-            manifest = {
-                "paddleocr": "3.3.2",
-                "paddlepaddle": "3.1.1",
-                "ocr_version": "PP-OCRv5",
-                "languages": OCR_LANGUAGE_MODELS,
-                "runtime_languages": {
-                    "en": "en",
-                    "es-419": "es",
-                },
-                "cache_files": {
-                    "model/model.params": hashlib.sha256(b"weight").hexdigest()
-                },
-            }
+            manifest = build_ocr_weight_manifest({
+                "model/model.params": hashlib.sha256(b"weight").hexdigest()
+            })
             (root / "weights.json").write_text(json.dumps(manifest), encoding="utf-8")
             (root / "provisioned-v1").write_text("provisioned", encoding="ascii")
             self.assertTrue(validate_weight_manifest(directory))

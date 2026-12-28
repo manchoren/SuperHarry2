@@ -16,24 +16,16 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import ChatInput, OcrResult
+from .ocr_config import (
+    OCR_ENGINE_VERSION,
+    OCR_LANGUAGE_MODELS,
+    OCR_PARAMETERS,
+    OCR_PADDLE_LANGUAGE_CODES,
+    ocr_weight_manifest_matches_profile,
+)
 
 
 OCR_OPERATION = "extract-text"
-OCR_ENGINE_VERSION = "paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5-en-es-419"
-OCR_LANGUAGE_MODELS = {
-    "en": "en_PP-OCRv5_mobile_rec",
-    "es-419": "latin_PP-OCRv5_mobile_rec",
-}
-OCR_PADDLE_LANGUAGE_CODES = {
-    "en": "en",
-    "es-419": "es",
-}
-OCR_PARAMETERS = {
-    "language": "en+es-419",
-    "max_pixels": 4000000,
-    "max_side": 8192,
-    "timeout_seconds": 30,
-}
 OCR_MAX_INPUT_BYTES = 2 * 1024 * 1024
 OCR_MAX_TEXT_CHARS = 100 * 1024
 OCR_MAX_BLOCKS = 500
@@ -53,13 +45,7 @@ def validate_weight_manifest(weights_dir):
     try:
         with open(manifest_path, "r", encoding="utf-8") as handle:
             manifest = json.load(handle)
-        if (
-            manifest.get("paddleocr") != "3.3.2"
-            or manifest.get("paddlepaddle") != "3.1.1"
-            or manifest.get("ocr_version") != "PP-OCRv5"
-            or manifest.get("languages") != OCR_LANGUAGE_MODELS
-            or manifest.get("runtime_languages") != OCR_PADDLE_LANGUAGE_CODES
-        ):
+        if not ocr_weight_manifest_matches_profile(manifest):
             return False
         cache_files = manifest.get("cache_files")
         if not isinstance(cache_files, dict) or not cache_files:
@@ -327,30 +313,34 @@ def schedule_ocr_for_saved_input(item):
     if item is None:
         return None
     if item.media_type not in {"image/png", "image/jpeg"}:
+        OcrResult.objects.filter(source=item).delete()
         return None
     conversation = resolved_source_conversation(item)
     if conversation is None or conversation.owner_id != item.owner_id:
+        OcrResult.objects.filter(source=item).delete()
         return None
     validation = validate_image_payload(bytes(item.payload or b""), item.media_type)
     if validation != "valid":
+        OcrResult.objects.filter(source=item).delete()
         return None
     try:
         with transaction.atomic():
+            OcrResult.objects.filter(source=item).exclude(
+                owner=item.owner,
+                conversation=conversation,
+            ).delete()
             OcrResult.objects.filter(
                 owner=item.owner,
                 conversation=conversation,
                 source=item,
             ).exclude(
                 source_revision=item.revision
-            ).filter(
-                status__in=("pending", "running")
             ).delete()
             OcrResult.objects.filter(
                 owner=item.owner,
                 conversation=conversation,
                 source=item,
                 source_revision=item.revision,
-                status__in=("pending", "running"),
             ).exclude(
                 operation=OCR_OPERATION,
                 engine_version=OCR_ENGINE_VERSION,
@@ -370,9 +360,12 @@ def schedule_ocr_for_saved_input(item):
                     "status": "pending",
                 },
             )
+            apply_ocr_caps(item.owner, conversation)
+        if not OcrResult.objects.filter(pk=result.pk).exists():
+            return None
         return result
     except IntegrityError:
-        return OcrResult.objects.filter(
+        result = OcrResult.objects.filter(
             owner=item.owner,
             conversation=conversation,
             source=item,
@@ -381,6 +374,10 @@ def schedule_ocr_for_saved_input(item):
             engine_version=OCR_ENGINE_VERSION,
             parameters=OCR_PARAMETERS,
         ).first()
+        apply_ocr_caps(item.owner, conversation)
+        if result is not None and not OcrResult.objects.filter(pk=result.pk).exists():
+            return None
+        return result
 
 
 def schedule_saved_inputs(items):
@@ -421,7 +418,7 @@ def process_pending_ocr(limit=25):
             or conversation.owner_id != pending.owner_id
             or conversation.pk != pending.conversation_id
         ):
-            OcrResult.objects.filter(pk=pending.pk, status="running").update(status="failed", reason="source_removed")
+            OcrResult.objects.filter(pk=pending.pk, status="running").delete()
             processed += 1
             continue
         if not ChatInput.objects.filter(pk=source.pk, owner_id=pending.owner_id).exists():
