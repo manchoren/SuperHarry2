@@ -87,6 +87,8 @@ docker run --rm -e HOME=/opt/paddleocr -e PADDLEX_HOME=/opt/paddleocr -e PADDLEO
 
 The build provisions PaddleOCR `3.3.2`, PaddlePaddle `3.1.1`, PP-OCRv5 English and Latin recognition weights, `/opt/paddleocr/weights.json`, and `/opt/paddleocr/provisioned-v1`. The manifest records cache file identities and SHA-256 digests when available. Smoke fixtures cover English, Spanish, rotated text, blank images, malformed input, unavailable weights, pixel limits, and a process timeout. A passing smoke verifies the configured runtime and synthetic fixtures only; it does not prove hosted deployment or OCR accuracy beyond those fixtures.
 
+Record an exact disposable result by running `docker run --rm -e DJANGO_SECRET_KEY=ocr-smoke-only -e DJANGO_DATABASE_PATH=/tmp/ocr-smoke.sqlite3 -e HOME=/opt/paddleocr -e PADDLEX_HOME=/opt/paddleocr -e PADDLEOCR_HOME=/opt/paddleocr issue-318-ocr-worker:latest python scripts/ocr_docker_smoke.py`. The controlled run is retained only if it asserts English `Hello from PaddleOCR`, Spanish `Hola desde PaddleOCR`, rotated `Texto girado`, blank text, `malformed_input`, `unavailable_weights`, `pixel_limit`, and `timeout` exactly. Never record a build-only or initialization-only result as OCR acceptance.
+
 For a live Django/worker lifecycle check, start the normal Compose project on an unused host port, migrate, then run `python -m django process_ocr` in the Django or OCR worker container. The command processes pending claims and purges expired terminal results. Use the owner-authenticated `/inputs/<id>/ocr/` endpoint only through an isolated synthetic account.
 
 ## Verify

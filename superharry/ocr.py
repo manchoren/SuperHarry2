@@ -3,6 +3,7 @@ import os
 import multiprocessing
 import re
 import json
+import hashlib
 
 try:
     from PIL import Image, UnidentifiedImageError
@@ -32,6 +33,45 @@ OCR_MAX_STORAGE_BYTES = 5 * 1024 * 1024
 OCR_MAX_RESULTS_PER_CONVERSATION = 50
 OCR_RETENTION_DAYS = 30
 OCR_CLAIM_SECONDS = 90
+
+
+def validate_weight_manifest(weights_dir):
+    if not weights_dir:
+        return False
+    marker = os.path.join(weights_dir, "provisioned-v1")
+    manifest_path = os.path.join(weights_dir, "weights.json")
+    if not os.path.isfile(marker) or not os.path.isfile(manifest_path):
+        return False
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        if (
+            manifest.get("paddleocr") != "3.3.2"
+            or manifest.get("paddlepaddle") != "3.1.1"
+            or manifest.get("ocr_version") != "PP-OCRv5"
+        ):
+            return False
+        cache_files = manifest.get("cache_files")
+        if not isinstance(cache_files, dict) or not cache_files:
+            return False
+        cache_root = os.path.join(weights_dir, ".paddlex", "official_models")
+        for relative, expected in cache_files.items():
+            if not isinstance(relative, str) or not isinstance(expected, str):
+                return False
+            path = os.path.normpath(os.path.join(cache_root, *relative.split("/")))
+            if os.path.commonpath((os.path.abspath(cache_root), os.path.abspath(path))) != os.path.abspath(cache_root):
+                return False
+            if not os.path.isfile(path):
+                return False
+            digest = hashlib.sha256()
+            with open(path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != expected:
+                return False
+        return True
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
 
 
 def resolved_source_conversation(source):
@@ -106,23 +146,7 @@ def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_res
         return normalize_worker_result(fixture_result)
 
     weights_dir = weights_dir or os.environ.get("PADDLEOCR_WEIGHTS_DIR", "")
-    manifest_path = os.path.join(weights_dir, "weights.json") if weights_dir else ""
-    if (
-        not weights_dir
-        or not os.path.isfile(os.path.join(weights_dir, "provisioned-v1"))
-        or not os.path.isfile(manifest_path)
-    ):
-        return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as handle:
-            manifest = json.load(handle)
-        if (
-            manifest.get("paddleocr") != "3.3.2"
-            or manifest.get("paddlepaddle") != "3.1.1"
-            or manifest.get("ocr_version") != "PP-OCRv5"
-        ):
-            return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
-    except (OSError, json.JSONDecodeError):
+    if not validate_weight_manifest(weights_dir):
         return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
     os.environ.setdefault("PADDLEX_HOME", weights_dir)
     os.environ.setdefault("PADDLEOCR_HOME", weights_dir)

@@ -47,6 +47,19 @@ def main():
     marker = os.path.join(target, "provisioned-v1")
     with open(marker, "w", encoding="ascii") as handle:
         handle.write("PaddleOCR CPU English and Spanish weights provisioned\n")
+    with open(os.path.join(target, "weights.json"), "r", encoding="utf-8") as handle:
+        provisioned = json.load(handle)
+    cache_root = os.path.join(target, ".paddlex", "official_models")
+    for relative, expected in provisioned["cache_files"].items():
+        path = os.path.normpath(os.path.join(cache_root, *relative.split("/")))
+        if not os.path.isfile(path):
+            raise SystemExit("Provisioned OCR weight cache file is missing")
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected:
+            raise SystemExit("Provisioned OCR weight cache digest mismatch")
 
 
 if __name__ == "__main__":

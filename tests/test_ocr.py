@@ -11,6 +11,33 @@ class OcrPublicSeamTests(TestCase):
         Image.new("RGB", size, "white").save(buffer, "PNG")
         return buffer.getvalue()
 
+    def test_cache_manifest_rejects_changed_weight_file_digest(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from superharry.ocr import validate_weight_manifest
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / ".paddlex" / "official_models" / "model"
+            cache.mkdir(parents=True)
+            weight = cache / "model.params"
+            weight.write_bytes(b"original-weight")
+            import hashlib
+            manifest = {
+                "paddleocr": "3.3.2",
+                "paddlepaddle": "3.1.1",
+                "ocr_version": "PP-OCRv5",
+                "cache_files": {
+                    "model/model.params": hashlib.sha256(b"original-weight").hexdigest()
+                },
+            }
+            (root / "weights.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "provisioned-v1").write_text("provisioned", encoding="ascii")
+            self.assertTrue(validate_weight_manifest(directory))
+            weight.write_bytes(b"changed-weight")
+            self.assertFalse(validate_weight_manifest(directory))
+
     def test_ocr_status_values_are_explicit(self):
         from superharry.models import OcrResult
 

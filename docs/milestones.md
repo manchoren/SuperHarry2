@@ -58,6 +58,22 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## Current evidence
 
+### Issue #318 OCR
+
+On Docker Desktop, the disposable image `issue-318-ocr-worker:latest` passed `scripts/ocr_docker_smoke.py` with exact command:
+
+```text
+docker run --rm -e DJANGO_SECRET_KEY=ocr-smoke-only -e DJANGO_DATABASE_PATH=/tmp/ocr-smoke.sqlite3 -e HOME=/opt/paddleocr -e PADDLEX_HOME=/opt/paddleocr -e PADDLEOCR_HOME=/opt/paddleocr issue-318-ocr-worker:latest python scripts/ocr_docker_smoke.py
+```
+
+Exact asserted evidence:
+
+```text
+OCR_DOCKER_EVIDENCE=[('english', 'complete', '', 'Hello from PaddleOCR'), ('spanish', 'complete', '', 'Hola desde PaddleOCR'), ('rotated', 'complete', '', 'Texto girado'), ('blank', 'blank', '', ''), ('malformed', 'failed', 'malformed_input', ''), ('unavailable_weights', 'failed', 'unavailable_weights', ''), ('pixel_limit', 'failed', 'pixel_limit', ''), ('timeout', 'failed', 'timeout', '')]
+```
+
+The build uses PaddleOCR `3.3.2`, PaddlePaddle `3.1.1`, PP-OCRv5, and a pinned Python `3.12-slim` digest. `/opt/paddleocr/weights.json` records package identities and SHA-256 cache-file identities; startup and dispatch reject missing or changed cache identities.
+
 Controlled development coverage is checked in as executable tests and Docker/browser smoke suites. The active operator commands and environment boundaries are in the [runbook](vm-runbook.md).
 
 - Django tests cover chat, model routing, memory consent, ownership, account lifecycle, files, schedules, skill lifecycle, conversion, and the browser policy boundaries.
