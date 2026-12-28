@@ -3,6 +3,7 @@ import hashlib
 import base64
 import json
 import math
+import secrets
 import re
 import time
 from pathlib import Path
@@ -493,6 +494,30 @@ def validate_local_operation_dispatch(run, payload):
 
 def enqueue(directory, job_id, payload):
     publish(directory / f"{job_id}.skill-input", encode_job(payload), replace=False)
+
+
+def authorize_public_read(directory, job_id, owner_id, payload):
+    """Bind a chat opt-in to one validated, read-only worker request."""
+    search = payload.get("search_task") is True
+    keys = {"search_task", "search_query"} if search else {"target_url"}
+    if (set(payload) != keys | {"runtime", "browser_handoff"}
+            or payload["runtime"] != "playwright-browser" or payload["browser_handoff"] is not False):
+        raise ValueError("Only public reads can be auto-accepted.")
+    if search:
+        from .search_providers import validate_search_query
+        validate_search_query(payload["search_query"])
+        target = {"search_task": True}
+    else:
+        target = {"target_url": validate_browser_url(payload["target_url"])}
+    token = secrets.token_urlsafe(32)
+    publish(consent_path(directory, job_id), json.dumps({
+        "job_id": str(job_id), "owner_id": owner_id, "token": token,
+        "expires_at": time.time() + 300,
+    }).encode("ascii"), replace=False)
+    return {
+        "runtime": "playwright-browser", **target, "_browser_owner_id": owner_id,
+        "_browser_consent_token": token, "browser_session": True, "browser_handoff": False,
+    }
 
 
 def dispatch_one(job_id):

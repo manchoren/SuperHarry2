@@ -306,7 +306,8 @@ def browser_task_decision(request, job_id):
                     job_id=job_id, execution=job, state="awaiting_consent"
                 ).first()
                 if outbox is None:
-                    return HttpResponse("This task is no longer awaiting approval.", status=409)
+                    # A second click must show the current outcome without dispatching again.
+                    return redirect("skill-run-detail", job_id=job_id)
                 if decision == "deny":
                     deny_telegram_reply_delivery_for_run(job_id)
                     outbox.delete()
@@ -553,6 +554,8 @@ def browser_handoff_bridge(request, job_id):
             ):
                 if time.monotonic() >= answer_deadline:
                     raise TimeoutError("Search answer generation timed out")
+                if isinstance(part, dict) and set(part) in ({"effective_model"}, {"reasoning"}):
+                    continue
                 if not isinstance(part, str):
                     raise ValueError("Unexpected model response")
                 answer_bytes += len(part.encode("utf-8"))
@@ -680,7 +683,11 @@ def browser_handoff_bridge(request, job_id):
             deadline = time.monotonic() + SEARCH_ANSWER_TOTAL_TIMEOUT_SECONDS
             for part in stream_reply(messages, route_id=route_id, max_tokens=1200,
                                      total_timeout=SEARCH_ANSWER_TOTAL_TIMEOUT_SECONDS):
-                if time.monotonic() >= deadline or not isinstance(part, str):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Continuation response timed out")
+                if isinstance(part, dict) and set(part) in ({"effective_model"}, {"reasoning"}):
+                    continue
+                if not isinstance(part, str):
                     raise ValueError("Continuation response was invalid")
                 answer_bytes += len(part.encode("utf-8"))
                 if answer_bytes > 12 * 1024:

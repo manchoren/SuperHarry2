@@ -261,6 +261,52 @@ class TelegramRetrievalTests(TestCase):
         self.assertEqual(bytes(prompt.attachments.get(name="tasks.pdf").payload), b"%PDF-test")
         self.assertEqual([m["text"] for m in transport.messages], ["PDF.", "Another file is ready."])
 
+    def test_timeline_edits_tool_status_and_skips_confirmed_text_on_retry(self):
+        from superharry.telegram import handle_telegram_update, telegram_reply_delivery
+        from superharry.chat_turns import _update_activity
+
+        events = []
+
+        from scripts.telegram_receiver import DeploymentTelegramTransport, TelegramReceiverApi
+
+        class Api(TelegramReceiverApi):
+            def api_call(self, method, payload, timeout=30):
+                if method == "editMessageText":
+                    events.append(("edit", payload["message_id"], payload["text"]))
+                    return {"ok": True}
+                events.append(("send", payload["text"]))
+                return {"ok": payload["text"] != "Finished." or len(events) > 4,
+                        "result": {"message_id": len(events)}}
+
+        def infer(submission, *args, **kwargs):
+            reply = submission.reply
+            reply.content = "Checking."
+            reply.save(update_fields=("content",))
+            yield {"text": reply.content}
+            for state in ("running", "failed"):
+                row = {"kind": "tool", "label": "Browse page", "state": state,
+                       "parameters": {"secret": "private"}}
+                _update_activity(reply, row)
+                yield {"activity": row}
+            reply.content += "Finished."
+            reply.save(update_fields=("content",))
+            yield {"text": "Finished."}
+            yield {"done": True}
+
+        update = {"update_id": 312, "message": {"chat": {"id": 123456, "type": "private"},
+                  "from": {"id": 987654}, "text": "Check the website"}}
+        transport = DeploymentTelegramTransport(Api("synthetic"))
+        with patch("superharry.chat_turns.execute_coordinated_message", side_effect=infer), patch(
+            "superharry.chat.available_route_catalog", return_value={"test/free": {"id": "test/free"}},
+        ), self.settings(OMNIROUTE_URL="http://synthetic.invalid", OMNIROUTE_API_KEY="test", CHAT_MODEL="test/free"):
+            handle_telegram_update(update, transport)
+        submission = ChatSubmission.objects.get(owner=self.owner)
+        telegram_reply_delivery(submission.pk, transport)
+        self.assertEqual(events, [
+            ("send", "Checking."), ("send", "Browse page - Running"),
+            ("edit", 2, "Browse page - Failed"), ("send", "Finished."), ("send", "Finished."),
+        ])
+
     def test_ordinary_text_uses_regular_chat_and_replayed_update_is_one_submission(self):
         from superharry.telegram import handle_telegram_update
         import superharry.chat_turns as chat_turns

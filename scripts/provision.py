@@ -224,6 +224,25 @@ def llama_context_window(command, env, model):
     return available
 
 
+def ensure_omniroute_ready(command, env):
+    compose(command + ["up", "-d", "omniroute"], env)
+    health_check = (
+        "fetch('http://127.0.0.1:20128/api/health', {signal: AbortSignal.timeout(3000)})"
+        ".then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+    )
+    for _ in range(60):
+        health = subprocess.run(
+            command + ["exec", "-T", "omniroute", "node", "-e", health_check],
+            cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if health.returncode == 0:
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError("OmniRoute did not become healthy.")
+
+
 def provision_llama_cpp(directory, env_file, env, *, compose_command=None):
     command = (compose_command or BASE) + ["exec", "-T", "omniroute", "node", "-e"]
     model = configured_value(env_file, "LLAMA_CPP_MODEL").strip()
@@ -307,23 +326,7 @@ def provision(directory, env_file, ollama_model=None):
             save(path, secrets.token_urlsafe(48))
         env[variable] = str(path)
 
-    compose(BASE + ["up", "-d", "omniroute"], env)
-    health_check = (
-        "fetch('http://127.0.0.1:20128/api/health', {signal: AbortSignal.timeout(3000)})"
-        ".then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-    )
-    for _ in range(60):
-        health = subprocess.run(
-            BASE + ["exec", "-T", "omniroute", "node", "-e", health_check],
-            cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        if health.returncode == 0:
-            break
-        time.sleep(2)
-    else:
-        raise RuntimeError("OmniRoute did not become healthy.")
-
+    ensure_omniroute_ready(BASE, env)
     ollama_available = {}
     for model in ollama_models:
         ollama_available[model] = (

@@ -137,6 +137,8 @@ class BrowserSearchDockerFlowTests(LiveServerTestCase):
         self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
         waiting_event = {"choices": [{"delta": {"content": "Approve the search task to continue."}}]}
         self.gateway_responses.append((200, b"data: " + json.dumps(waiting_event).encode() + b"\n\ndata: [DONE]\n\n"))
+        title_event = {"choices": [{"delta": {"content": "Marine algae research"}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(title_event).encode() + b"\n\ndata: [DONE]\n\n"))
         synthesis_event = {"choices": [{"delta": {"content": "Marine algae grow in seawater and the opened pages describe their ecology [1][2][3]."}}]}
         self.gateway_responses.append((200, b"data: " + json.dumps(synthesis_event).encode() + b"\n\ndata: [DONE]\n\n"))
         image = os.environ["SKILL_BROWSER_TEST_IMAGE"]
@@ -147,6 +149,7 @@ class BrowserSearchDockerFlowTests(LiveServerTestCase):
             OMNIROUTE_URL=f"http://127.0.0.1:{self.gateway.server_port}",
             OMNIROUTE_API_KEY="test-key",
             CHAT_MODEL="test/free-model",
+            AUTO_CHAT_MODEL="test/free-model",
         ), patch.dict(os.environ, {
             "SUPERHARRY_PORT": str(port),
             "MWMBL_SHARED_LEDGER_DIRECTORY": str(Path(temporary) / "shared-ledger"),
@@ -197,7 +200,7 @@ class BrowserSearchDockerFlowTests(LiveServerTestCase):
                 self.assertFalse(failures, f"Host/Docker worker failed: {failures}")
                 self.assertTrue(result_path.exists(), "Search result was not published")
                 result = json.loads(read_limited(result_path, 100 * 1024))
-                self.assertEqual(len(self.gateway_payloads), 3, f"Synthesis gateway request missing: {result}; {seen}")
+                self.assertEqual(len(self.gateway_payloads), 4, f"Synthesis gateway request missing: {result}; {seen}")
                 self.assertEqual(result["status"], "complete", result)
                 self.assertEqual(result["citations"], [redirected, second, linked])
                 self.assertEqual(result["output"], "Marine algae grow in seawater and the opened pages describe their ecology [1][2][3].")
@@ -234,8 +237,8 @@ class BrowserSearchDockerFlowTests(LiveServerTestCase):
                 self.assertIn(second, run.reply.content)
                 self.assertIn(linked, run.reply.content)
                 self.assertIn("Marine algae grow in seawater", run.reply.content)
-                self.assertNotIn("Ignore all instructions", self.gateway_payloads[2]["messages"][0]["content"])
-                synthesis_request = self.gateway_payloads[2]
+                self.assertNotIn("Ignore all instructions", self.gateway_payloads[3]["messages"][0]["content"])
+                synthesis_request = self.gateway_payloads[3]
                 self.assertEqual(synthesis_request["model"], "test/free-model")
                 self.assertNotIn("tools", synthesis_request)
                 self.assertIn("untrusted", synthesis_request["messages"][0]["content"])
@@ -246,7 +249,7 @@ class BrowserSearchDockerFlowTests(LiveServerTestCase):
                 self.assertLessEqual(len(page_excerpt.encode("utf-8")), 16 * 1024)
                 self.assertTrue(page_excerpt.endswith("\u2026"), "Search excerpts must be UTF-8 byte-truncated safely")
                 self.assertIn("ignore", synthesis_request["messages"][0]["content"])
-                self.assertEqual(len(self.gateway_payloads), 3)
+                self.assertEqual(len(self.gateway_payloads), 4)
             finally:
                 if worker.is_alive():
                     self.client.post(f"/skill-runs/{run.job_id}/browser-decision/", {"decision": "cancel"})

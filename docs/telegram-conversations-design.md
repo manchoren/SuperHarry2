@@ -39,13 +39,19 @@ Run as the linked account, with the same skill access, tools, memory rules, usag
 
 ## Delivery and runtime
 
-- Support incoming text, final text replies split when necessary, and authorized outgoing files. Store the full answer in the SuperHarry2 transcript. Incoming uploads and voice messages are outside the first release.
+- Support incoming text, incremental text replies split when necessary, and authorized outgoing files. Store the full answer in the SuperHarry2 transcript. Incoming uploads and voice messages are outside the first release.
 - Repeated Telegram updates resolve to the original submission. Persist delivery failures and retry delivery separately from inference.
 - Manage one receiver per bot as part of deployment. Use long polling for local Docker and support the Django webhook for HTTPS deployments. The configured receiver starts with the deployment and comes back after a restart.
+
+- Send preceding assistant text when a tool starts, followed by a separate running status. Edit that status using its Telegram message ID when the outcome arrives. If editing is unavailable, send the outcome separately. Continue with the next text segment in order.
+- Show only the public tool label and state in Telegram status messages. Keep reasoning, parameters and raw results out of these messages. Recheck account and link access before sending progress. Preserve web approval requirements.
+- Store the full answer in the Conversation. Split long text at delivery time and skip identical confirmed segments on retry. A replacement answer after approval must still reach the user.
 
 ## Live acceptance
 
 Use the configured bot and a linked test account to verify an ordinary agent reply, a follow-up using the same conversation history, and a fresh conversation after `/reset`. Keep the same conversation open in the browser with an unsent draft while sending the follow-up from Telegram. Confirm that the prompt and completed reply each appear once without reloading and that the draft remains intact. Verify delivery of a named file that the account can access. Verify that a tool requiring approval pauses and resumes through the web approval flow. Record live Telegram results separately from automated or simulated checks.
+
+During a tool-assisted turn, check that the status follows the introductory text, changes in place and precedes the next paragraph. Compare the order with reopened web history.
 
 ## Automated acceptance checks
 
@@ -54,3 +60,4 @@ Use the configured bot and a linked test account to verify an ordinary agent rep
 3. **Permissions and delivery.** Exercise the real approval and ownership checks with simulated inference and Telegram transport. Verify approved and denied tool actions, account suspension and link revocation during pending work, authorized file access, splitting long replies, and retrying an undelivered reply without creating a second model turn.
 4. **Docker runtime.** Verify a configured receiver starts and recovers after restart, and that only one receiver is active per bot. Exercise existing links and pending retrieval state across the upgrade. Run live acceptance independently against the configured bot.
 5. **Open web conversation.** In a browser, save an incoming prompt and an in-progress reply from another session. Verify the prompt appears, then complete the same reply and verify the transcript updates without duplicates or draft loss. Also check a turn completed between polls, returning to a hidden tab, and a refresh that overlaps a local stream.
+6. **Tool progress.** Simulate a failed search followed by fallback text and a successful action. Verify the message order, edits to the original status IDs and fallback when editing fails. Retry an unconfirmed final segment and verify that confirmed text and tool actions do not repeat.

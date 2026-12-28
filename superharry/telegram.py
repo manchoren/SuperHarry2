@@ -264,6 +264,16 @@ class BotApiTransport:
             return {"confirmed": False, "status": "uncertain", "telegram": result}
         return {"confirmed": True, "status": "confirmed", "result": result["result"]}
 
+    def edit_message(self, chat_id, message_id, text):
+        payload = {"chat_id": chat_id, "message_id": message_id, "text": text}
+        request = urllib.request.Request(
+            f"{self.api_base}/bot{self.token}/editMessageText",
+            data=urllib.parse.urlencode(payload).encode("utf-8"),
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read().decode("utf-8"))
+
     def send_document(self, chat_id, name, payload):
         boundary = "superharry-webhook"
         headers = (
@@ -742,7 +752,14 @@ def _reply_chunks(answer, reply):
     # Keep the original answer immutable so retries reproduce the same chunk indexes.
     boundaries = {0, len(answer)}
     if reply and answer == reply.content.strip():
+        from .timeline import reply_segments
+
         leading = len(reply.content) - len(reply.content.lstrip())
+        cursor = -leading
+        for text, rows in reply_segments(reply.content, reply.activity):
+            cursor += len(text)
+            if 0 < cursor < len(answer) and any(row.get("kind") == "tool" for row in rows):
+                boundaries.add(cursor)
         for row in reply.activity:
             if row.get("kind") == "text":
                 offset = row.get("offset", 0) - leading
@@ -815,7 +832,10 @@ def telegram_reply_delivery(submission_id, transport=None):
     for index, chunk in enumerate(chunks):
         existing = chunk_outcomes_by_index.get(index)
         if existing is not None and existing.get("state") == "confirmed":
-            continue
+            # Approval can replace the draft. Only skip identical streamed text.
+            digest = existing.get("streamed_sha256")
+            if not digest or digest == hashlib.sha256(chunk.encode()).hexdigest():
+                continue
         submission.owner.refresh_from_db(fields=("is_active",))
         if not submission.owner.is_active:
             outcome = {"index": index, "state": "blocked", "retry_count": delivery.retry_count + 1}
@@ -1117,6 +1137,59 @@ def finalize_telegram_reply_delivery_for_run(job_id, outcome, transport=None):
     return telegram_reply_delivery(delivery.chat_submission_id, transport=transport)
 
 
+class _TelegramProgress:
+    """Flush public text at tool boundaries and edit the corresponding status."""
+
+    def __init__(self, account, link, transport):
+        self.account = account
+        self.link = link
+        self.transport = _resolve_transport(transport)
+        self.sent = []
+        self.running = {}
+        self.stopped = False
+
+    def update(self, row, reply):
+        if self.stopped:
+            return
+        self.account.refresh_from_db(fields=("is_active",))
+        current = active_telegram_link(self.account)
+        if not self.account.is_active or current != self.link or current.private_chat_id != self.link.private_chat_id:
+            self.stopped = True
+            return
+        if current.active_conversation_id not in (None, reply.conversation_id):
+            self.stopped = True
+            return
+
+        chat_id = current.private_chat_id
+        label = row["label"][:160]
+        state = row["state"]
+        status = f"{label} - {state.capitalize()}"
+        if state == "running":
+            chunks = list(_reply_chunks(reply.content.strip(), reply))
+            for part in chunks[len(self.sent):]:
+                result = _send_message(self.transport, chat_id, part, account=self.account)
+                if not (result.get("confirmed") or result.get("ok") or result.get("success")):
+                    self.stopped = True
+                    return
+                self.sent.append(part)
+            if hasattr(self.transport, "edit_message"):
+                result = _send_message(self.transport, chat_id, status, account=self.account)
+                message = result.get("result")
+                if isinstance(message, dict) and message.get("message_id"):
+                    self.running[label] = message["message_id"]
+            return
+
+        message_id = self.running.pop(label, None)
+        if message_id:
+            try:
+                result = self.transport.edit_message(chat_id, message_id, status)
+                if result.get("ok") or result.get("confirmed"):
+                    return
+            except Exception:
+                pass
+        _send_message(self.transport, chat_id, status, account=self.account)
+
+
 def _submit_regular_chat(account, link, text, update_id, transport, attachment=None):
     from .chat import send
     from .models import ChatSubmission, Conversation
@@ -1144,12 +1217,18 @@ def _submit_regular_chat(account, link, text, update_id, transport, attachment=N
     request.META["Idempotency-Key"] = str(submission_key)
     request.META["HTTP_IDEMPOTENCY_KEY"] = str(submission_key)
 
+    progress = _TelegramProgress(account, link, transport)
     try:
         response = send(request, conversation.pk if conversation is not None else None)
         if getattr(response, "streaming", False):
             for chunk in response.streaming_content:
-                if isinstance(chunk, bytes):
-                    chunk.decode("utf-8", errors="replace")
+                for line in chunk.splitlines():
+                    if not line.strip():
+                        continue
+                    row = json.loads(line).get("activity") or {}
+                    if row.get("kind") == "tool":
+                        turn = ChatSubmission.objects.select_related("reply").get(owner=account, key=submission_key)
+                        progress.update(row, turn.reply)
     except Exception:
         _send_message(transport, link.private_chat_id, gettext("The chat response could not be completed."))
         return {"created": False, "state": "blocked", "dispatched": False}
@@ -1200,8 +1279,22 @@ def _submit_regular_chat(account, link, text, update_id, transport, attachment=N
         or (original_conversation_id is None and link.active_conversation_id != target.pk)
     )
     if origin_changed:
+        if progress.sent:
+            chunks = list(_reply_chunks(reply_text, submission.reply))
+            if chunks[:len(progress.sent)] == progress.sent:
+                reply_text = "\n".join(chunks[len(progress.sent):])
+            progress.sent.clear()
         origin_title = original_conversation_title or target.title or gettext("Telegram conversation")
         reply_text = gettext("Conversation: %(title)s") % {"title": origin_title} + "\n\n" + reply_text
+
+    confirmed = []
+    for index, (sent, chunk) in enumerate(zip(progress.sent, _reply_chunks(reply_text, submission.reply))):
+        if sent != chunk:
+            break
+        confirmed.append({
+            "index": index, "state": "confirmed", "retry_count": 0,
+            "streamed_sha256": hashlib.sha256(chunk.encode()).hexdigest(),
+        })
 
     pending_approval = (
         SkillOutbox.objects.select_related("execution")
@@ -1216,7 +1309,7 @@ def _submit_regular_chat(account, link, text, update_id, transport, attachment=N
         delivery, _ = TelegramReplyDelivery.objects.get_or_create(
             account=account,
             chat_submission=submission,
-            defaults={"original_answer": reply_text, "state": "awaiting_approval"},
+            defaults={"original_answer": reply_text, "state": "awaiting_approval", "text_chunk_outcomes": confirmed},
         )
         if delivery.state != "awaiting_approval":
             delivery.original_answer = reply_text
@@ -1240,7 +1333,7 @@ def _submit_regular_chat(account, link, text, update_id, transport, attachment=N
     delivery, _ = TelegramReplyDelivery.objects.get_or_create(
         account=account,
         chat_submission=submission,
-        defaults={"original_answer": reply_text, "state": "pending"},
+        defaults={"original_answer": reply_text, "state": "pending", "text_chunk_outcomes": confirmed},
     )
     if not delivery.original_answer:
         delivery.original_answer = reply_text

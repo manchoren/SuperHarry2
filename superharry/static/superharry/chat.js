@@ -448,13 +448,15 @@ function appendMessage(role, text, state = null) {
 function ensureAssistantActivity(output) {
   const article = output.parentElement;
   if (!article) return null;
-  let activity = article.querySelector(":scope > .assistant-activity");
-  if (!activity) {
-    activity = document.createElement("div");
-    activity.className = "assistant-activity sh-assistant-activity";
-    activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
-    article.insertBefore(activity, output);
+  if (output.hasChildNodes()) {
+    const paragraph = document.createElement("p");
+    while (output.firstChild) paragraph.append(output.firstChild);
+    article.insertBefore(paragraph, output);
   }
+  const activity = document.createElement("div");
+  activity.className = "assistant-activity sh-assistant-activity";
+  activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
+  article.insertBefore(activity, output);
   return activity;
 }
 
@@ -487,7 +489,7 @@ function updateLiveActivityRow(rows, row) {
     rows.push({...row, segments: [...(row.segments || [])]});
     return;
   }
-  if (["complete", "failed", "queued", "interrupted"].includes(row.state)) {
+  if (["complete", "failed", "queued", "interrupted", "cancelled"].includes(row.state)) {
     const existing = rows.findIndex(item =>
       item.kind === row.kind &&
       item.label === row.label &&
@@ -543,6 +545,11 @@ function renderLiveActivity(activity, rows) {
       const failedCount = toolActionRows.filter(item => item.state === "failed").length;
       const toolLabel = ngettext("%(count)s tool action", "%(count)s tool actions", toolCount);
       let summaryText = interpolate(toolLabel, {count: toolCount});
+      if (toolCount === 1) {
+        const action = toolActionRows[0];
+        summaryText += ` · ${action.label}`;
+        if (!failedCount) summaryText += ` · ${action.state}`;
+      }
       if (failedCount) {
         const failedLabel = ngettext("%(count)s failed", "%(count)s failed", failedCount);
         summaryText += ` · ${interpolate(failedLabel, {count: failedCount})}`;
@@ -671,8 +678,8 @@ async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   let answerArrived = false;
-  const liveActivityRows = [];
-  const liveActivity = ensureAssistantActivity(output);
+  const runningTools = new Map();
+  let block = null;
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -690,8 +697,17 @@ async function readReply(body, output) {
           return "complete";
         }
         if (event.activity) {
-          updateLiveActivityRow(liveActivityRows, event.activity);
-          if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
+          const row = event.activity;
+          const isTool = row.kind === "tool";
+          const previous = isTool && row.state !== "running" && runningTools.get(row.label);
+          if (!previous && (!block || output.hasChildNodes())) {
+            block = {element: ensureAssistantActivity(output), rows: []};
+          }
+          const target = previous || block;
+          if (previous) runningTools.delete(row.label);
+          if (isTool && row.state === "running") runningTools.set(row.label, target);
+          updateLiveActivityRow(target.rows, row);
+          if (target.element) renderLiveActivity(target.element, target.rows);
           continue;
         }
         if (event.run_status) {
@@ -752,9 +768,7 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          updateLiveActivityRow(liveActivityRows, {kind: "text"});
-          if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
-          output.append(document.createTextNode(event.text));
+          if (event.text) output.append(document.createTextNode(event.text));
         }
       }
     }
@@ -968,7 +982,7 @@ composer?.querySelector("#message")?.addEventListener("input", () => {
   composerSubmissionState = "changed";
   freshSubmissionId(composer);
 });
-composer?.querySelectorAll("#attachment, #auto-tool-discovery").forEach((field) => {
+composer?.querySelectorAll("#attachment, #auto-tool-discovery, #auto-accept-browsing").forEach((field) => {
   field.addEventListener("change", () => {
     composerSubmissionState = "changed";
     freshSubmissionId(composer);

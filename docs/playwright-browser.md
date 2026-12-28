@@ -2,7 +2,7 @@
 
 ## Runtime boundary
 
-The `playwright` repository skill accepts a public URL or a web-search question from the user's chat request. The chat agent queues the run in `awaiting_consent`; no worker container is dispatched until the owner approves that run on its owner-scoped result page. The approval file binds a random token to the run ID and owner ID and expires after five minutes if the worker has not consumed it. The host verifies that proof again before each browser request.
+The `playwright` repository skill accepts a public URL or a web-search question from the user's chat request. By default the chat agent queues the run in `awaiting_consent`; no worker container is dispatched until the owner approves that run on its owner-scoped result page. In Chat → Skills, Auto-accept public browsing opts the submitted prompt into public reads and searches. The last sent choice is restored for this conversation. Scheduled tasks and action requests still require review. The approval file binds a random token to the run ID and owner ID and expires after five minutes if the worker has not consumed it. The host verifies that proof again before each browser request.
 
 The optional handoff registry is process-memory state shared by Django threads, so the web service must run one process (`gunicorn --workers 1 --threads 4`). Do not increase the worker count without replacing the registry with an equivalently volatile cross-process mechanism. Handoff events and frames expire with their task; a Django restart drops them, and the browser fails closed if it can no longer authenticate the bridge.
 

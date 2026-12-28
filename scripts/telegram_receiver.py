@@ -106,6 +106,11 @@ class TelegramReceiverApi:
             payload["reply_markup"] = json.dumps(reply_markup)
         return self.api_call("sendMessage", payload)
 
+    def edit_message(self, chat_id, message_id, text):
+        return self.api_call("editMessageText", {
+            "chat_id": chat_id, "message_id": message_id, "text": text,
+        }, timeout=10)
+
     def send_document(self, chat_id, name, payload_bytes):
         boundary = "superharry-deployment"
         headers = (
@@ -259,6 +264,9 @@ class DeploymentTelegramTransport:
 
     def send_message(self, chat_id, text, reply_markup=None):
         return self.api.send_message(chat_id, text, reply_markup)
+
+    def edit_message(self, chat_id, message_id, text):
+        return self.api.edit_message(chat_id, message_id, text)
 
     def send_document(self, chat_id, name, payload):
         return self.api.send_document(chat_id, name, payload)

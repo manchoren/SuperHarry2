@@ -245,6 +245,33 @@ class ChatTests(TestCase):
         self.assertContains(page, f"/skill-runs/{run.job_id}/")
         self.assertContains(page, "sh-notice-error")
 
+    def test_timeline_recovers_legacy_text_boundaries(self):
+        from superharry.timeline import reply_segments
+
+        tool = {"kind": "tool", "state": "failed", "label": "Search"}
+        rows = [{"kind": "text"}, tool, {"kind": "text", "offset": 6}]
+        self.assertEqual(list(reply_segments("First.Second.", rows)), [
+            ("First.", []), ("", [tool]), ("Second.", []),
+        ])
+
+    def test_timeline_preserves_tool_positions_across_reload_and_long_turns(self):
+        from superharry.chat_turns import _update_activity
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Timeline")
+        reply = conversation.messages.create(role=Message.Role.ASSISTANT, content="First paragraph.")
+        for index in range(51):
+            row = {"kind": "tool", "label": f"Attempt {index}"}
+            _update_activity(reply, {**row, "state": "running"})
+            _update_activity(reply, {**row, "state": "failed"})
+            reply.content += f"Fallback {index}."
+        reply.save(update_fields=("content",))
+        html = self.client.get(f"/chat/{conversation.pk}/").content.decode()
+        markers = ["First paragraph.", "Attempt 0", "Fallback 0.", "Attempt 50", "Fallback 50."]
+        positions = [html.index(marker) for marker in markers]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(html.count('class="assistant-activity-group"'), 51)
+
     def test_chat_history_restores_queued_and_interrupted_tool_activity(self):
         from superharry.models import Conversation, Message
 
@@ -2192,6 +2219,41 @@ class ChatTests(TestCase):
         self.assertNotContains(page, 'id="selected-skill"')
         self.assertNotContains(page, 'id="selected-skill-label"')
 
+    def test_playwright_auto_accept_dispatches_public_reads_only_for_opted_in_chat(self):
+        from superharry.models import SkillRun
+        from superharry.browser_tasks import consent_is_current
+
+        for value in ("https://example.com/", "public search question"):
+            request_start = len(self.requests)
+            args = json.dumps({"name": "playwright", "input": value})
+            event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "read", "function": {
+                "name": "invoke_skill", "arguments": args,
+            }}]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+            outcome = {"status": "complete", "output": "Page excerpt", "citations": ["https://example.org/source"]}
+            with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory), patch(
+                "superharry.skill_lifecycle.execution_outcome", return_value=outcome
+            ):
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.post("/chat/send/", {
+                        "message": value, "selected_skill": "playwright", "auto_accept_browsing": "on",
+                    })
+                    list(response.streaming_content)
+                run = SkillRun.objects.latest("pk")
+                self.assertEqual(run.outbox.state, "pending")
+                payload = run.outbox.payload
+                self.assertFalse(payload["browser_handoff"])
+                self.assertNotIn("search_query", payload)
+                self.assertTrue(consent_is_current(Path(directory), run.job_id, self.user.pk,
+                                                   payload["_browser_consent_token"]))
+                self.assertNotIn("waiting for your task-specific approval", run.reply.content)
+                followups = [message for _, _, body in self.requests[request_start:]
+                             for message in body.get("messages", []) if message["role"] == "tool"]
+                self.assertIn("https://example.org/source", json.dumps(followups))
+                checked = 'name="auto_accept_browsing" value="on" checked'
+                self.assertContains(self.client.get(f"/chat/{run.reply.conversation_id}/"), checked)
+                self.assertNotContains(self.client.get("/"), checked)
+
     def test_playwright_run_waits_for_owner_approval_and_revokes_consent_on_cancel(self):
         from superharry.models import SkillOutbox, SkillRun
 
@@ -2227,6 +2289,9 @@ class ChatTests(TestCase):
                     self.assertEqual(self.client.post(f"/skill-runs/{run.job_id}/browser-decision/", {
                         "decision": "approve",
                     }).status_code, 302)
+                self.assertRedirects(self.client.post(f"/skill-runs/{run.job_id}/browser-decision/", {
+                    "decision": "approve",
+                }), f"/skill-runs/{run.job_id}/", fetch_redirect_response=False)
                 dispatch.assert_called_once_with(run.job_id)
             outbox.refresh_from_db()
             self.assertEqual(outbox.state, "pending")
@@ -2263,6 +2328,7 @@ class ChatTests(TestCase):
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
             response = self.client.post("/chat/send/", {
                 "message": "Change my profile display name to Ada at https://example.com/profile",
+                "auto_accept_browsing": "on",
                 "selected_skill": "playwright",
             })
             list(response.streaming_content)
@@ -3498,11 +3564,13 @@ class ChatTests(TestCase):
         self.assertIn("Scheduled task #", b"".join(response.streaming_content).decode())
 
     def test_schedule_cap_can_be_configured_and_canceling_releases_a_slot(self):
-        from superharry.models import Conversation, Schedule
+        from django.forms import model_to_dict
+        from superharry.models import ChatLimits, Conversation, Schedule
 
         admin = Client()
         admin.force_login(get_user_model().objects.create_superuser(username="limit-admin"))
         result = admin.post("/admin/superharry/chatlimits/1/change/", {
+            **{key: value for key, value in model_to_dict(ChatLimits.objects.get(pk=1)).items() if value is not None},
             "daily_messages": 50, "max_response_characters": 12000, "max_active_schedules": 1,
             "response_reservation_tokens": 2048, "auto_context_window_tokens": 8192,
             "unknown_context_window_tokens": "", "preserve_first_messages": 1, "preserve_recent_messages": 3,
@@ -3561,6 +3629,23 @@ class ChatTests(TestCase):
         page = self.client.get(response["Location"])
         self.assertContains(page, "Weekly")
         self.assertIn("2026-11-01T05:30:00+00:00", notice)
+
+    def test_schedule_expired_during_generation_can_be_corrected(self):
+        from superharry.models import Message, Schedule
+
+        for due in ("2026-12-21T16:18:00-05:00", "2099-01-01T12:00:00Z"):
+            arguments = json.dumps({"prompt": "Report the time", "due_at": due, "repetition": "once"})
+            function = {"name": "create_schedule", "arguments": arguments}
+            event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": function}]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        with patch("superharry.chat.timezone.now", return_value=datetime(2026, 12, 21, 21, 18, 2, tzinfo=timezone.utc)):
+            response = self.client.post("/chat/send/", {"message": "Schedule a time check soon"})
+            notice = b"".join(response.streaming_content).decode()
+        self.assertIn("Scheduled task #", notice)
+        self.assertEqual(Schedule.objects.get().next_run.year, 2099)
+        self.assertIn("21:18:02", self.requests[-1][2]["messages"][-1]["content"])
+        self.assertEqual([a["state"] for a in Message.objects.last().activity if a["kind"] == "tool"],
+                         ["failed", "complete"])
 
     def test_model_creates_a_daily_schedule_in_the_requested_time_zone(self):
         arguments = json.dumps({"prompt": "Review the report", "due_at": "2099-01-01T14:00:00Z", "timezone": "America/New_York", "repetition": "daily"})
@@ -5254,7 +5339,7 @@ class ChatTests(TestCase):
         reply = Message.objects.get(role=Message.Role.ASSISTANT)
         self.assertEqual(
             reply.activity,
-            [{"kind": "tool", "label": "Discover skills", "state": "interrupted"}],
+            [{"kind": "tool", "label": "Discover skills", "state": "interrupted", "name": "discover_skills"}],
         )
         history = self.client.get(f"/chat/{reply.conversation_id}/")
         self.assertContains(history, "Interrupted")

@@ -927,6 +927,7 @@ def load_sandbox_settings(path):
     if not path.exists():
         return
     allowed = {
+        "MWMBL_SHARED_LEDGER_DIRECTORY",
         "SANDBOX_MEMORY_LIMIT", "SANDBOX_DISK_LIMIT", "SANDBOX_CPU_LIMIT",
         "SANDBOX_PIDS_LIMIT", "SANDBOX_MAX_ARTIFACT_SIZE", "SANDBOX_MIN_FREE_DISK",
         "SANDBOX_MAX_CONCURRENT", "DJANGO_SKILL_OUTPUT_MAX_BYTES", "SANDBOX_STORAGE_DRIVE",

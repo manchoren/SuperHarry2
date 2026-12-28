@@ -156,11 +156,12 @@ def check_docker_engine(env):
 def deploy(env):
     check_docker_engine(env)
     if __package__:
-        from .provision import provision_llama_cpp
+        from .provision import ensure_omniroute_ready, provision_llama_cpp
     else:
-        from provision import provision_llama_cpp
+        from provision import ensure_omniroute_ready, provision_llama_cpp
 
     command = compose_command(env)
+    ensure_omniroute_ready(command, env)
     provision_llama_cpp(ROOT / ".secrets", ROOT / ".env", env, compose_command=command)
     if env.get("SKILL_SPOOL_DIRECTORY"):
         subprocess.run(["docker", "build", "--target", "skill-worker", "-t", "superharry-skill-worker:local", "."],

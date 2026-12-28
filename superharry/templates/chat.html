@@ -49,14 +49,33 @@
           </span>
         {% endif %}
       </header>
-      {% if message.role == "assistant" and message.activity_groups %}
+      {% if message.selected_skills or message.selected_skill %}
+        <p class="message-skill-mentions"><span>Skills:</span>
+          {% for skill_name in message.selected_skills %}
+            {% if skill_name|lower in available_skill_names %}<span class="skill-mention" title="Available skill: /{{ skill_name }}">/{{ skill_name }}</span>
+            {% else %}<span class="skill-mention is-unavailable" title="Unavailable skill: /{{ skill_name }}" aria-label="/{{ skill_name }}, unavailable">/{{ skill_name }}</span>{% endif %}
+          {% endfor %}
+        </p>
+      {% elif message.selected_skill %}
+        {% if message.selected_skill|lower in available_skill_names %}<small>Skill: {{ message.selected_skill }}</small>
+        {% else %}<small class="skill-mention is-unavailable" aria-label="Skill /{{ message.selected_skill }} is unavailable">Skill: /{{ message.selected_skill }} (unavailable)</small>{% endif %}
+      {% endif %}
+      {% for occurrence in message.scheduleoccurrence_set.all %}
+        <small>Scheduled task #{{ occurrence.schedule_id }}</small>
+        {% if occurrence.user_request %}<p>Needs user input: {{ occurrence.user_request }}</p>{% endif %}
+        {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
+      {% endfor %}
+      {% for segment in message.timeline %}
+      {% if segment.text %}<p>{{ segment.text }}</p>{% endif %}
+      {% if message.role == "assistant" and segment.groups %}
         <div class="assistant-activity sh-assistant-activity" aria-label="{% translate 'Assistant attempt activity' %}">
-          {% for group in message.activity_groups %}
+          {% for group in segment.groups %}
             {% if group.kind == "tools" %}
               <details class="assistant-activity-group">
                 <summary>
                   <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/vendor/fontawesome-icons.svg' %}#puzzle-piece"></use></svg>
                   {% blocktranslate count counter=group.actions|length %}{{ counter }} tool action{% plural %}{{ counter }} tool actions{% endblocktranslate %}
+                  {% if group.actions|length == 1 %} &middot; {{ group.actions.0.label }}{% if not group.failed %} &middot; {{ group.actions.0.state }}{% endif %}{% endif %}
                   {% if group.failed %}<span class="assistant-activity-failed">{% blocktranslate count counter=group.failed %}{{ counter }} failed{% plural %}{{ counter }} failed{% endblocktranslate %}</span>{% endif %}
                 </summary>
                 <ul>
@@ -105,23 +124,7 @@
           {% endfor %}
         </div>
       {% endif %}
-      {% if message.selected_skills or message.selected_skill %}
-        <p class="message-skill-mentions"><span>Skills:</span>
-          {% for skill_name in message.selected_skills %}
-            {% if skill_name|lower in available_skill_names %}<span class="skill-mention" title="Available skill: /{{ skill_name }}">/{{ skill_name }}</span>
-            {% else %}<span class="skill-mention is-unavailable" title="Unavailable skill: /{{ skill_name }}" aria-label="/{{ skill_name }}, unavailable">/{{ skill_name }}</span>{% endif %}
-          {% endfor %}
-        </p>
-      {% elif message.selected_skill %}
-        {% if message.selected_skill|lower in available_skill_names %}<small>Skill: {{ message.selected_skill }}</small>
-        {% else %}<small class="skill-mention is-unavailable" aria-label="Skill /{{ message.selected_skill }} is unavailable">Skill: /{{ message.selected_skill }} (unavailable)</small>{% endif %}
-      {% endif %}
-      {% for occurrence in message.scheduleoccurrence_set.all %}
-        <small>Scheduled task #{{ occurrence.schedule_id }}</small>
-        {% if occurrence.user_request %}<p>Needs user input: {{ occurrence.user_request }}</p>{% endif %}
-        {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
       {% endfor %}
-      <p>{{ message.content }}</p>
       {% for attachment in message.removed_attachments.all %}<p>{{ attachment.name }} is no longer available</p>{% endfor %}
       {% for failure in message.skill_failures %}
         <div class="sh-notice sh-notice-error skill-failure" data-result-url="{{ failure.result_url }}" role="status" aria-live="polite">
@@ -200,6 +203,11 @@
             <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-x"></use></svg>
           </button>
         </div>
+        <label class="sh-check">
+          <input id="auto-accept-browsing" type="checkbox" name="auto_accept_browsing" value="on"{% if auto_accept_browsing %} checked{% endif %} aria-describedby="auto-accept-help">
+          <span>{% translate "Auto-accept public browsing" %}</span>
+        </label>
+        <small id="auto-accept-help">{% translate "Applies when you send a message in this chat. Searches and page reads can share queries and URLs with public sites. Sign-in and website changes still require approval." %}</small>
         <div class="sh-field chat-skills-search">
           <label for="skill-menu-search">{% translate "Insert skill mention" %}</label>
           <input id="skill-menu-search" list="available-skills" autocomplete="off" placeholder="{% translate 'Search skills' %}" aria-describedby="skill-menu-help">

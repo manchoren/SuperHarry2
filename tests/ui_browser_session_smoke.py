@@ -111,6 +111,20 @@ try:
             page.wait_for_url(f"http://127.0.0.1:{server.server_port}/")
 
             root = f"http://127.0.0.1:{server.server_port}"
+            for width, theme in ((360, "dark"), (1440, "light")):
+                page.set_viewport_size({"width": width, "height": 720})
+                page.emulate_media(reduced_motion="reduce")
+                page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+                page.locator("details:has(#auto-accept-browsing) > summary").click()
+                toggle = page.get_by_role("checkbox", name="Auto-accept public browsing")
+                assert toggle.is_visible() and not toggle.is_checked()
+                toggle.focus()
+                page.keyboard.press("Space")
+                assert toggle.is_checked() and toggle.evaluate("el => el.matches(':focus-visible')")
+                assert page.locator(".chat-skills-panel").evaluate("el => el.scrollWidth <= el.clientWidth")
+                page.keyboard.press("Space")
+                page.locator("#close-chat-skills").click()
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.goto(f"{root}/skills/")
             assert page.get_by_role("heading", name="Skills").is_visible()
             page.get_by_role("link", name="playwright", exact=True).first.click()

@@ -42,6 +42,13 @@ from .conversation_workspaces import close_workspace_admission
 _STREAM_CANCELLATION_CHECK = ContextVar("stream_cancellation_check", default=None)
 
 
+def saved_timeline(message):
+    from .timeline import reply_segments
+
+    for text, rows in reply_segments(message.content, message.activity):
+        yield {"text": text, "groups": saved_activity_groups(rows)}
+
+
 def saved_activity_groups(activity):
     groups = []
     tool_group = None
@@ -678,6 +685,10 @@ def search_other_conversation_files(owner, current_conversation_id, query):
     }
 
 
+class ScheduleTimeExpired(ValueError):
+    pass
+
+
 class ScheduleLimitReached(ValueError):
     pass
 
@@ -728,7 +739,7 @@ def create_schedule(call, submission, route_id):
             local = specified_wall
         due_at = resolve_wall_time(local.date(), local.time(), zoneinfo)
     if due_at <= timezone.now():
-        raise ValueError("The first occurrence must be in the future.")
+        raise ScheduleTimeExpired("The first occurrence must be in the future.")
     with transaction.atomic():
         from .account_state import lock_active_account
         if not lock_active_account(submission.owner_id):
@@ -916,6 +927,7 @@ def page(request, conversation_id=None):
     )
     history = ()
     auto_tool_discovery = True
+    auto_accept_browsing = False
     chat_attachments = []
     conversation_sources = []
     result_files = []
@@ -930,7 +942,8 @@ def page(request, conversation_id=None):
         for message in history:
             if message.role == Message.Role.USER:
                 auto_tool_discovery = message.auto_tool_discovery
-            message.activity_groups = saved_activity_groups(message.activity)
+                auto_accept_browsing = message.auto_accept_browsing
+            message.timeline = list(saved_timeline(message))
             message.cancelled_attempt = (
                 message.role == Message.Role.ASSISTANT
                 and hasattr(message, "chatsubmission")
@@ -1097,6 +1110,7 @@ def page(request, conversation_id=None):
         "conversation_events": conversation.events.exclude(content="Auto model is unknown").order_by("created_at", "pk") if conversation else (),
         "available_skills": available_skills,
         "auto_tool_discovery": auto_tool_discovery,
+        "auto_accept_browsing": auto_accept_browsing,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
         "active_submission_key": active_submission_for_conversation.key if active_submission_for_conversation else None,
@@ -1686,6 +1700,7 @@ def send(request, conversation_id=None):
         attachment_data.append((attachment.name[:255], payload, media))
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
     auto_tool_discovery = request.POST.get("auto_tool_discovery", "on") != "off"
+    auto_accept_browsing = request.POST.get("auto_accept_browsing") == "on"
     def create_reply():
         if conversation is None:
             UserProfile.objects.update_or_create(user=request.user, defaults={"preferred_model": model_selection})
@@ -1703,6 +1718,7 @@ def send(request, conversation_id=None):
             selected_skill=selected_name,
             selected_skills=mention_names,
             auto_tool_discovery=auto_tool_discovery,
+            auto_accept_browsing=auto_accept_browsing,
         )
         for name, payload, media in attachment_data:
             ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
@@ -1726,6 +1742,8 @@ def send(request, conversation_id=None):
     identity += ("reasoning", reasoning_effort)
     if not auto_tool_discovery:
         identity += ("auto_tool_discovery", False)
+    if auto_accept_browsing:
+        identity += ("auto_accept_browsing", True)
     return start_submission(request, identity, create_reply, text, selected_skill, skill_mentions, route_id, reasoning_effort)
 
 
