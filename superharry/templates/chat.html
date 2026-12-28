@@ -190,12 +190,12 @@
       <div class="composer-panel sh-popover chat-attachment-panel"><label for="attachment">{% translate "Attach files" %}</label><input id="attachment" type="file" name="attachment" multiple>
       </div>
     </details>
-    <label class="remote-pixel-control sh-check" for="remote-pixel-inspection">
+    <label class="remote-full-image-control sh-check" for="remote-pixel-inspection">
       <input type="hidden" name="vision_request" value="off">
       <input type="hidden" name="remote_vision_approval" value="off">
       <input id="remote-pixel-inspection" type="checkbox" name="remote_vision_approval" value="1" aria-describedby="remote-pixel-help"{% if not remote_pixel_inspection_available %} disabled{% endif %}>
-      <span>{% translate "Remote pixel inspection" %}</span>
-      <small id="remote-pixel-help">{% if remote_pixel_inspection_available %}{% blocktranslate with route=approved_remote_destination %}Sends selected pixels only to the approved concrete route {{ route }}.{% endblocktranslate %}{% else %}{% translate "Unavailable: staff opt-in and a concrete approved route are required." %}{% endif %}</small>
+      <span>{% translate "Approve remote full-image inspection" %}</span>
+      <small id="remote-pixel-help">{% if remote_pixel_inspection_available %}{% blocktranslate with route=approved_remote_destination %}Sends the complete attached image once to the approved concrete route {{ route }}.{% endblocktranslate %}{% else %}{% translate "Unavailable: staff opt-in and a concrete approved route are required." %}{% endif %}</small>
     </label>
     <details class="composer-popover sh-disclosure">
       <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> {% translate "Skills" %}</summary>

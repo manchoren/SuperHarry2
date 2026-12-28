@@ -387,6 +387,8 @@ class VisionPolicyApiTests(TestCase):
         self.assertContains(page, 'id="remote-pixel-inspection"')
         self.assertContains(page, 'name="remote_vision_approval"')
         self.assertContains(page, 'name="vision_request"')
+        self.assertContains(page, "Approve remote full-image inspection")
+        self.assertContains(page, "complete attached image once")
         self.assertNotContains(page, 'id="remote-pixel-inspection" disabled')
 
         policy.remote_opt_in = False

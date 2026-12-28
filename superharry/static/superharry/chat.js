@@ -916,6 +916,10 @@ function cloneFormData(source) {
 
 function clearComposerAfterPersistence(form) {
   if (form !== composer) return;
+  const remoteFullImage = form.querySelector("#remote-pixel-inspection");
+  if (remoteFullImage instanceof HTMLInputElement) {
+    remoteFullImage.checked = false;
+  }
   const message = form.querySelector("#message");
   if (message) {
     message.value = "";

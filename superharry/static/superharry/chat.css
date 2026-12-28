@@ -139,12 +139,12 @@ pre { overflow-x: auto; }
 #composer { gap: .6rem; }
 #composer textarea { border: 0; padding: .45rem; min-height: 5rem; background: transparent; }
 .composer-options { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-.remote-pixel-control { display: inline-flex !important; align-items: center; gap: .45rem; min-height: 2.75rem; padding: .3rem .65rem; border-radius: .6rem; }
-.remote-pixel-control input { flex: 0 0 auto; }
-.remote-pixel-control small { max-width: 20rem; }
+.remote-full-image-control { display: inline-flex !important; align-items: center; gap: .45rem; min-height: 2.75rem; padding: .3rem .65rem; border-radius: .6rem; }
+.remote-full-image-control input { flex: 0 0 auto; }
+.remote-full-image-control small { max-width: 20rem; }
 @media (max-width: 48rem) {
-  .remote-pixel-control { width: 100%; align-items: flex-start; }
-  .remote-pixel-control small { max-width: none; }
+  .remote-full-image-control { width: 100%; align-items: flex-start; }
+  .remote-full-image-control small { max-width: none; }
 }
 .composer-options svg.sh-icon { fill: none; stroke: currentColor; stroke-width: 1.7; }
 .composer-options summary { display: flex; align-items: center; gap: .4rem; min-height: 2.75rem; padding: .3rem .65rem; border-radius: .6rem; cursor: pointer; list-style: none; }
