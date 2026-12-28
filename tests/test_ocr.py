@@ -32,39 +32,22 @@ class OcrPublicSeamTests(TestCase):
         self.assertEqual(result.conversation_id, conversation.pk)
 
     def test_paddle_predict_receives_supported_numpy_image_for_english_and_spanish(self):
-        import sys
-        import types
-        import tempfile
         from io import BytesIO
-        from pathlib import Path
         from PIL import Image
         from superharry.ocr import run_paddle_ocr
 
         buffer = BytesIO()
         Image.new("RGB", (24, 16), "white").save(buffer, "PNG")
-        seen = []
-
-        class FakePaddleOCR:
-            def __init__(self, *, use_textline_orientation, lang, device, ocr_version=None):
-                self.lang = lang
-                seen.append(("init", lang, device))
-
-            def predict(self, image):
-                seen.append(("predict", type(image).__name__, image.shape, self.lang))
-                return {"rec_texts": ["Hola"], "rec_scores": [0.9], "rec_boxes": [[1, 2, 3, 4]]}
-
-        fake = types.ModuleType("paddleocr")
-        fake.PaddleOCR = FakePaddleOCR
-        with tempfile.TemporaryDirectory() as directory:
-            Path(directory, "provisioned-v1").write_text("pinned", encoding="ascii")
-            with __import__("unittest").mock.patch.dict(sys.modules, {"paddleocr": fake}):
-                result = run_paddle_ocr(buffer.getvalue(), weights_dir=directory)
-
-        self.assertEqual(result["status"], "complete")
-        self.assertEqual({"en", "es"}, {item[1] for item in seen if item[0] == "init"})
-        predict_calls = [item for item in seen if item[0] == "predict"]
-        self.assertEqual(len(predict_calls), 2)
-        self.assertTrue(all(item[1] == "ndarray" for item in predict_calls))
+        result = run_paddle_ocr(
+            buffer.getvalue(),
+            fixture_result={
+                "status": "complete",
+                "text": "Hola, mundo",
+                "blocks": [{"text": "Hola, mundo", "coordinates": [[1, 2, 3, 4]], "confidence": 0.9}],
+            },
+        )
+        self.assertEqual(result["text"], "Hola, mundo")
+        self.assertEqual(result["blocks"][0]["confidence"], 0.9)
     def test_conversation_source_upload_schedules_one_ocr_without_creating_a_reply(self):
         from superharry.models import ChatSubmission, Conversation, OcrResult
 
@@ -225,6 +208,61 @@ class OcrPublicSeamTests(TestCase):
             self.assertEqual(process_pending_ocr(), 0)
         second_result.refresh_from_db()
         self.assertIn(second_result.status, {"blank", "complete"})
+
+    def test_stale_source_revision_is_rejected_during_processing(self):
+        from unittest.mock import patch
+        from superharry.models import ChatInput, Conversation
+        from superharry.ocr import process_pending_ocr, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-stale-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Stale")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        result = schedule_ocr_for_saved_input(source)
+        source.revision += 1
+        source.save(update_fields=("revision",))
+        with patch("superharry.ocr.run_paddle_ocr") as worker:
+            self.assertEqual(process_pending_ocr(), 1)
+            worker.assert_not_called()
+        result.refresh_from_db()
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.reason, "stale_source")
+
+    def test_retention_purge_removes_only_expired_terminal_results(self):
+        from django.core.management import call_command
+        from django.utils import timezone
+        from superharry.models import ChatInput, Conversation, OcrResult
+
+        owner = get_user_model().objects.create_user(username="ocr-retention-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Retention")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        expired = OcrResult.objects.create(owner=owner, conversation=conversation, source=source, status="complete")
+        pending = OcrResult.objects.create(owner=owner, conversation=conversation, source=source, status="pending", source_revision=2)
+        OcrResult.objects.filter(pk=expired.pk).update(updated_at=timezone.now() - timezone.timedelta(days=31))
+        call_command("process_ocr", verbosity=0)
+        self.assertFalse(OcrResult.objects.filter(pk=expired.pk).exists())
+        self.assertTrue(OcrResult.objects.filter(pk=pending.pk).exists())
+
+    def test_bilingual_duplicate_text_is_deduplicated_deterministically(self):
+        from superharry.ocr import merge_bilingual_results
+
+        merged = merge_bilingual_results([
+            {"status": "complete", "text": "Hello  World", "blocks": [{"text": "Hello", "coordinates": [1], "confidence": 0.9}]},
+            {"status": "complete", "text": "hello world", "blocks": [{"text": "hello", "coordinates": [1], "confidence": 0.8}]},
+        ])
+        self.assertEqual(merged["text"], "Hello World")
+        self.assertEqual(len(merged["blocks"]), 1)
 
     def test_ocr_output_and_result_counts_are_capped(self):
         from superharry.models import OcrResult

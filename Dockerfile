@@ -111,7 +111,7 @@ RUN DJANGO_SECRET_KEY=build-only python -m django compilemessages \
 USER app
 CMD ["sh", "-ec", "python -m django migrate --noinput && python -m django bootstrap_recovery && python -m django recover_chat_attempts && python -m django prepare_local_router && exec gunicorn --no-control-socket --workers 1 --threads 4 --bind 0.0.0.0:8000 superharry.wsgi:application"]
 
-FROM python:3.12-slim AS skill-ocr-worker
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS skill-ocr-worker
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DJANGO_SETTINGS_MODULE=superharry.settings \

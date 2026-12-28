@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from superharry.ocr import process_pending_ocr
+from superharry.ocr import process_pending_ocr, purge_expired_ocr
 
 
 class Command(BaseCommand):
@@ -8,4 +8,5 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         processed = process_pending_ocr()
-        self.stdout.write(f"Processed {processed} OCR results.")
+        purged = purge_expired_ocr()
+        self.stdout.write(f"Processed {processed} OCR results; purged {purged}.")

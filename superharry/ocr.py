@@ -1,7 +1,7 @@
 import io
 import os
-import time
-import threading
+import multiprocessing
+import re
 
 try:
     from PIL import Image, UnidentifiedImageError
@@ -70,6 +70,30 @@ def validate_image_payload(payload, media_type):
     return "valid"
 
 
+def _execute_paddle_process(sender, payload, weights_dir):
+    try:
+        os.environ.setdefault("PADDLEX_HOME", weights_dir)
+        os.environ.setdefault("PADDLEOCR_HOME", weights_dir)
+        from paddleocr import PaddleOCR
+        import numpy as np
+        with Image.open(io.BytesIO(payload)) as image:
+            image_array = np.asarray(image.convert("RGB"), dtype=np.uint8)
+        outputs = []
+        for language in ("en", "es"):
+            engine = PaddleOCR(
+                use_textline_orientation=True,
+                lang=language,
+                device="cpu",
+                ocr_version="PP-OCRv5",
+            )
+            outputs.append(normalize_paddle_output(engine.predict(image_array)))
+        sender.send(("result", merge_bilingual_results(outputs)))
+    except Exception:
+        sender.send(("result", {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []}))
+    finally:
+        sender.close()
+
+
 def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_result=None):
     validation = validate_image_payload(payload, "image/png" if payload.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg")
     if validation is None:
@@ -85,67 +109,42 @@ def run_paddle_ocr(payload, *, weights_dir=None, timeout_seconds=30, fixture_res
         return {"status": "failed", "reason": "unavailable_weights", "text": "", "blocks": []}
     os.environ.setdefault("PADDLEX_HOME", weights_dir)
     os.environ.setdefault("PADDLEOCR_HOME", weights_dir)
+
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(
+        target=_execute_paddle_process,
+        args=(sender, payload, weights_dir),
+        daemon=True,
+    )
     try:
-        from paddleocr import PaddleOCR
-        import numpy as np
-    except (ImportError, OSError):
-        return {"status": "failed", "reason": "worker_unavailable", "text": "", "blocks": []}
-
-    try:
-        with Image.open(io.BytesIO(payload)) as image:
-            image_array = np.asarray(image.convert("RGB"), dtype=np.uint8)
-    except (UnidentifiedImageError, OSError, ValueError):
-        return {"status": "failed", "reason": "malformed_input", "text": "", "blocks": []}
-
-    execution = {}
-
-    def execute():
+        process.start()
+        sender.close()
+        if not receiver.poll(timeout_seconds):
+            process.terminate()
+            process.join(timeout=2)
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=2)
+            return {"status": "failed", "reason": "timeout", "text": "", "blocks": []}
         try:
-            outputs = []
-            for language in ("en", "es"):
-                engine = PaddleOCR(
-                    use_textline_orientation=True,
-                    lang=language,
-                    device="cpu",
-                    ocr_version="PP-OCRv5",
-                )
-                raw = engine.predict(image_array)
-                outputs.append(normalize_paddle_output(raw))
-            text_parts = []
-            blocks = []
-            for output in outputs:
-                if output["text"]:
-                    text_parts.append(output["text"])
-                blocks.extend(output["blocks"])
-            text = " ".join(text_parts)[:OCR_MAX_TEXT_CHARS]
-            execution["result"] = {
-                "status": "blank" if not text else "complete",
-                "text": text,
-                "blocks": blocks[:OCR_MAX_BLOCKS],
-            }
-        except Exception:
-            execution["result"] = {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []}
-
-    worker = threading.Thread(target=execute, daemon=True)
-    worker.start()
-    worker.join(timeout_seconds)
-    if worker.is_alive():
-        return {"status": "failed", "reason": "timeout", "text": "", "blocks": []}
-    return execution.get("result", {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []})
-    try:
-        engine = PaddleOCR(
-            use_textline_orientation=True,
-            lang="en",
-            device="cpu",
-        )
-        if time.monotonic() - started > timeout_seconds:
-            return {"status": "failed", "reason": "timeout", "text": "", "blocks": []}
-        raw = engine.predict(payload)
-        if time.monotonic() - started > timeout_seconds:
-            return {"status": "failed", "reason": "timeout", "text": "", "blocks": []}
-        return normalize_paddle_output(raw)
-    except Exception:
+            kind, payload = receiver.recv()
+        except EOFError:
+            return {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []}
+        if kind == "result" and isinstance(payload, dict):
+            return payload
         return {"status": "failed", "reason": "worker_failed", "text": "", "blocks": []}
+    except (OSError, RuntimeError):
+        return {"status": "failed", "reason": "worker_unavailable", "text": "", "blocks": []}
+    finally:
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=2)
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=2)
+        sender.close()
+        receiver.close()
 
 
 def normalize_worker_result(result):
@@ -220,6 +219,37 @@ def normalize_paddle_output(raw):
     return {"status": "blank" if not text else "complete", "text": text, "blocks": blocks[:OCR_MAX_BLOCKS]}
 
 
+def merge_bilingual_results(outputs):
+    text_seen = set()
+    text_parts = []
+    blocks_seen = set()
+    blocks = []
+    for output in outputs:
+        if not isinstance(output, dict):
+            continue
+        text = str(output.get("text", "")).strip()
+        normalized_text = re.sub(r"\s+", " ", text).strip()
+        key = normalized_text.casefold()
+        if normalized_text and key not in text_seen:
+            text_seen.add(key)
+            text_parts.append(normalized_text)
+        for block in output.get("blocks", []):
+            if not isinstance(block, dict):
+                continue
+            block_text = re.sub(r"\s+", " ", str(block.get("text", "")).strip())
+            key = block_text.casefold()
+            if not block_text or key in blocks_seen:
+                continue
+            blocks_seen.add(key)
+            blocks.append({
+                "text": block_text[:4096],
+                "coordinates": block.get("coordinates", [])[:8] if isinstance(block.get("coordinates"), list) else [],
+                "confidence": block.get("confidence") if isinstance(block.get("confidence"), (int, float)) else None,
+            })
+    text = " ".join(text_parts)[:OCR_MAX_TEXT_CHARS]
+    return {"status": "blank" if not text else "complete", "text": text, "blocks": blocks[:OCR_MAX_BLOCKS]}
+
+
 def schedule_ocr_for_saved_input(item):
     if item is None:
         return None
@@ -234,6 +264,8 @@ def schedule_ocr_for_saved_input(item):
     try:
         with transaction.atomic():
             result, _ = OcrResult.objects.get_or_create(
+                owner=item.owner,
+                conversation=conversation,
                 source=item,
                 source_revision=item.revision,
                 operation=OCR_OPERATION,
@@ -248,6 +280,8 @@ def schedule_ocr_for_saved_input(item):
         return result
     except IntegrityError:
         return OcrResult.objects.filter(
+            owner=item.owner,
+            conversation=conversation,
             source=item,
             source_revision=item.revision,
             operation=OCR_OPERATION,
@@ -273,6 +307,14 @@ def process_pending_ocr(limit=25):
         if claimed != 1:
             continue
         source = pending.source
+        if pending.source_revision != source.revision:
+            OcrResult.objects.filter(pk=pending.pk, status="running").update(
+                status="failed",
+                reason="stale_source",
+                claimed_at=None,
+            )
+            processed += 1
+            continue
         conversation = resolved_source_conversation(source)
         if (
             source.owner_id != pending.owner_id

@@ -737,8 +737,8 @@ class OcrResult(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=("source", "source_revision", "operation", "engine_version", "parameters"),
-                name="unique_ocr_source_revision_operation",
+                fields=("owner", "conversation", "source", "source_revision", "operation", "engine_version", "parameters"),
+                name="unique_owner_conversation_ocr_source",
             ),
         ]
 
