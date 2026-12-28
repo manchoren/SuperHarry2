@@ -703,6 +703,42 @@ class ChatInput(models.Model):
     media_type = models.CharField(max_length=32)
     payload = models.BinaryField()
     created_at = models.DateTimeField(default=timezone.now, null=True, blank=True)
+    revision = models.PositiveBigIntegerField(default=1)
+
+
+class OcrResult(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    conversation = models.ForeignKey(
+        "Conversation",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="ocr_results",
+    )
+    source = models.ForeignKey(
+        ChatInput,
+        on_delete=models.CASCADE,
+        related_name="ocr_results",
+    )
+    source_revision = models.PositiveBigIntegerField(default=1)
+    operation = models.CharField(max_length=32, default="extract-text")
+    engine_version = models.CharField(max_length=64, default="paddleocr-cpu-pinned")
+    parameters = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=32, default="pending")
+    reason = models.CharField(max_length=100, blank=True, default="")
+    text = models.TextField(blank=True, default="")
+    blocks = models.JSONField(default=list, blank=True)
+    diagnostic_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("source", "source_revision", "operation", "engine_version", "parameters"),
+                name="unique_ocr_source_revision_operation",
+            ),
+        ]
 
 
 class Message(models.Model):

@@ -1,7 +1,8 @@
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
+from django.core.exceptions import PermissionDenied
 from django.utils.http import content_disposition_header
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -76,6 +77,33 @@ def detail(request, pk):
         "item": item,
         "back_url": back_url,
         "breadcrumbs": [{"label": _("Inputs"), "url": reverse("inputs")}, {"label": item.name, "url": ""}],
+    })
+
+
+@never_cache
+@login_required
+@require_GET
+def ocr_detail(request, pk):
+    item = get_object_or_404(ChatInput, pk=pk, owner=request.user)
+    conversation = item.conversation
+    if conversation is None and item.message_id:
+        conversation = item.message.conversation
+    if conversation is None:
+        return JsonResponse({"status": "unrelated"}, status=404)
+    from .ocr import inspect_ocr_result, OcrResultNotFound
+    try:
+        result = inspect_ocr_result(request.user, conversation, item)
+    except (PermissionDenied, OcrResultNotFound):
+        return JsonResponse({"status": "unavailable"}, status=404)
+    return JsonResponse({
+        "status": result.status,
+        "reason": result.reason,
+        "text": result.text,
+        "blocks": result.blocks,
+        "diagnostic_id": str(result.diagnostic_id),
+        "source_revision": result.source_revision,
+        "engine_version": result.engine_version,
+        "operation": result.operation,
     })
 
 

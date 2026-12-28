@@ -797,6 +797,10 @@ def _validate_direct_uploads(request):
                 media = "text/plain"
             except UnicodeDecodeError:
                 pass
+        elif payload.startswith(b"\x89PNG\r\n\x1a\n"):
+            media = "image/png"
+        elif payload.startswith(b"\xff\xd8\xff"):
+            media = "image/jpeg"
         payloads.append((upload.name[:255], media, payload))
     return payloads, None
 
@@ -816,13 +820,15 @@ def upload_sources(request):
             memory_enabled=request.POST.get("memory_enabled", "on") == "on",
         )
         for name, media, payload in payloads:
-            ChatInput.objects.create(
+            item = ChatInput.objects.create(
                 owner=request.user,
                 conversation=conversation,
                 name=name,
                 media_type=media,
                 payload=payload,
             )
+            from .ocr import schedule_ocr_for_saved_input
+            schedule_ocr_for_saved_input(item)
     from .conversation_workspaces import provision_workspace
     if getattr(settings, "CONVERSATION_WORKSPACE_ROOT", "") or getattr(settings, "SKILL_SPOOL", ""):
         try:
@@ -861,6 +867,8 @@ def upload_conversation_sources(request, conversation_id):
                 media_type=media,
                 payload=payload,
             ))
+        from .ocr import schedule_saved_inputs
+        schedule_saved_inputs(created)
     from .conversation_workspaces import provision_workspace
     if getattr(settings, "CONVERSATION_WORKSPACE_ROOT", "") or getattr(settings, "SKILL_SPOOL", ""):
         try:
@@ -1807,7 +1815,9 @@ def send(request, conversation_id=None):
             auto_accept_browsing=auto_accept_browsing,
         )
         for name, payload, media in attachment_data:
-            ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
+            item = ChatInput.objects.create(owner=request.user, message=prompt, name=name, media_type=media, payload=payload)
+            from .ocr import schedule_ocr_for_saved_input
+            schedule_ocr_for_saved_input(item)
         if ConversationWorkspace.objects.filter(conversation=target, owner=request.user).exists():
             from .conversation_workspaces import recover_workspace
             recover_workspace(request.user, target)

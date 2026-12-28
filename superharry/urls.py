@@ -67,6 +67,7 @@ urlpatterns = [
     path("csv/<int:pk>/download/", csv_views.download, name="csv-download"),
     path("inputs/", inputs.manage, name="inputs"),
     path("inputs/<int:pk>/", inputs.detail, name="input-detail"),
+    path("inputs/<int:pk>/ocr/", inputs.ocr_detail, name="input-ocr"),
     path("inputs/<int:pk>/delete/", inputs.delete, name="input-delete"),
     path("inputs/<int:pk>/download/", inputs.download, name="input-download"),
     path("files/", file_history.history, name="file-history"),
