@@ -3113,7 +3113,56 @@ class ChatTests(TestCase):
         self.assertEqual(rows[0]["operations"], ["office-to-pdf", "pdf-to-docx"])
         self.assertNotIn("usage", hint["content"])
 
-    def test_direct_upload_suggests_skills_only_for_relevant_turns(self):
+    def test_conversation_skill_hints_survive_retries_and_prioritize_current_request(self):
+        from superharry.models import Conversation, SkillRun
+
+        route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
+        conversation = Conversation.objects.create(owner=self.user, preferred_model=route)
+        with patch("superharry.chat.available_route_catalog", return_value={route: {"id": route}}):
+            for prompt in ["Probemos PlayWright", "Gracias", "worker arrancado, vuelve a intentarlo", "hora actual"]:
+                response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": prompt})
+                list(response.streaming_content)
+                payload = self.requests[-1][2]
+                hints = [m["content"] for m in payload["messages"] if m["content"].startswith("Relevant skills")]
+                self.assertEqual(len(hints), 1)
+                self.assertIn('"name":"playwright"', hints[0])
+                self.assertIn("invoke_skill", [t["function"]["name"] for t in payload["tools"]])
+        self.assertEqual(json.loads(hints[0].splitlines()[1])["name"], "clock")
+        self.assertFalse(SkillRun.objects.exists())
+
+    def test_skill_names_and_browser_keywords(self):
+        from superharry.chat import available_chat_skills
+        from superharry.skill_discovery import suggest
+
+        catalog = available_chat_skills(routing=True)
+        for prompt in ("navega", "open a browser", "Busca en línea", "PLAYWRIGHT"):
+            self.assertIn('"name":"playwright"', suggest(catalog, prompt, [], [])["content"])
+        custom = [{"name": "sample-tool", "purpose": "Example"}]
+        self.assertTrue(suggest(custom, "Use SAMPLE TOOL!", [], []))
+        self.assertIsNone(suggest(custom, "sample toolbox", [], []))
+
+    def test_qwen_retry_can_invoke_browser_directly_and_still_requires_consent(self):
+        from superharry.models import Conversation, Message, SkillOutbox
+
+        route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
+        conversation = Conversation.objects.create(owner=self.user, preferred_model=route)
+        Message.objects.create(conversation=conversation, role="user", content="Prueba Playwright en example.com")
+        args = json.dumps({"name": "playwright", "input": "https://example.com/"})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "browser", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory), patch(
+            "superharry.chat.available_route_catalog", return_value={route: {"id": route}},
+        ):
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Vuelve a intentarlo"})
+            list(response.streaming_content)
+        self.assertIn("workspace has no Internet access", self.requests[0][2]["messages"][0]["content"])
+        job = SkillOutbox.objects.get()
+        self.assertEqual(job.state, "awaiting_consent")
+        self.assertEqual(job.payload["runtime"], "playwright-browser")
+
+    def test_direct_upload_suggestions_persist_in_conversation(self):
         from superharry.models import ChatInput, Conversation, SkillOutbox
         from superharry.compaction import estimate_tokens
 
@@ -3132,7 +3181,7 @@ class ChatTests(TestCase):
         self.assertLessEqual(estimate_tokens(first), 300)
         self.assertIn("office-to-pdf", first[0]["content"])
         self.assertIn('"name":"docx"', first[0]["content"])
-        self.assertEqual(hints("Hola"), [])
+        self.assertIn("office-to-pdf", hints("Hola")[0]["content"])
         self.assertIn("office-to-pdf", hints("Convierte el archivo anterior")[0]["content"])
         self.assertFalse(SkillOutbox.objects.exists())
 
@@ -4299,8 +4348,9 @@ class ChatTests(TestCase):
             list(response.streaming_content)
 
         tool_sets = [[tool["function"]["name"] for tool in request[2]["tools"]] for request in self.requests]
-        loaded = ["request_tools", "discover_skills", "load_skill_guidance", "invoke_skill"]
-        self.assertEqual(tool_sets[:4], [["request_tools"], loaded, loaded, loaded])
+        initial = ["request_tools", "invoke_skill"]
+        loaded = [*initial, "discover_skills", "load_skill_guidance"]
+        self.assertEqual(tool_sets[:4], [initial, loaded, loaded, loaded])
 
     def test_new_chat_streams_reply_from_active_model(self):
         saved = self.client.post("/memories/new/", {"content": "Private saved preference"})

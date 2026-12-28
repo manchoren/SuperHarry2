@@ -470,7 +470,7 @@ LOAD_SKILL_GUIDANCE_TOOL = {"type": "function", "function": {
 }}
 EXECUTE_WORKSPACE_COMMAND_TOOL = {"type": "function", "function": {
     "name": "execute_workspace_command",
-    "description": "Run one non-interactive command in the conversation's disposable offline workspace.",
+    "description": "Run one non-interactive command in the disposable workspace without Internet access. Use invoke_skill for available skills, including playwright for browsing. Skip package installation for skill tasks.",
     "parameters": {
         "type": "object",
         "properties": {

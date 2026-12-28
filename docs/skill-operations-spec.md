@@ -6,6 +6,10 @@ Apply the [sandbox resource contract](sandbox-resources.md). Chat ends the curre
 
 ## Discovery and invocation
 
+With automatic discovery enabled, match whole skill names and keyword phrases across case, spaces, hyphens and underscores. Rank current matches first, giving priority to named skills. Fill remaining slots from earlier user requests and selections in the same conversation, most recent first, and available uploads. Recheck the current catalog on each turn. Keep at most three suggestions within 300 tokens and the remaining context budget. Explicit selection takes precedence. Suggestions never grant consent or trigger a run.
+
+When a suggestion fits, local Qwen receives `invoke_skill` alongside `request_tools` on its first call. Guide the model to use the dedicated browser worker for public browsing and skip dependency installation for supported tasks. The workspace remains offline. Preserve explicit installation requests and existing command restrictions.
+
 Group related actions under one skill when they share a purpose and execution boundary. The catalog, chat mentions and agent discovery show one entry per family with a short description of supported actions. Keep existing single-purpose skills compatible. The first migration covers PDF, DOCX and XLSX. Conversion, image processing, browsing, CSV summaries and text summaries retain their own identities.
 
 A multi-operation definition declares unique operation names, input requirements, allowed file selection and optional guidance per operation. The caller supplies one explicit `operation` in the existing JSON input. Django resolves the operation and checks eligibility, authorization, selected inputs and parameters before dispatch. A declaration can narrow host permissions only. Bind the validated operation to the skill run and preserve it through dispatch, recovery and outcome reporting. Reject missing, unknown, conflicting or unauthorized operations without starting work. Return structured errors with safe corrective guidance.

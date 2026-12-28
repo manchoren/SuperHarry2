@@ -1041,13 +1041,21 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         }
         if selected_skill:
             explicit_skill_names.add(selected_skill["name"])
+        hint_included = False
         if auto_tool_discovery and skill is None and not (selected_skill or skill_mentions):
             hint = suggest(
                 available_chat_skills(routing=True), reply.prompt.content, current_files,
                 [row["name"] for row in conversation_inputs + generated],
+                history=(
+                    "\n".join([row.content, row.selected_skill, *(row.selected_skills or [])])
+                    for row in reversed(history_rows)
+                    if row.role == "user" and row.pk < reply.prompt_id
+                ),
+                uploads=[row["name"] for row in conversation_inputs],
             )
             if hint and (capacity is None or estimate_tokens([*context, hint]) + limits.response_reservation_tokens <= capacity):
                 context.insert(1, hint)
+                hint_included = True
         if skill is None:
             if auto_tool_discovery:
                 kwargs["tools"] = [
@@ -1067,7 +1075,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             tools = kwargs["tools"]
             available_tools = {tool["function"]["name"]: tool for tool in tools}
             initial_tools = [tool_discovery_definition(tools)]
-            if selected_skill or skill_mentions:
+            if selected_skill or skill_mentions or hint_included:
                 initial_tools.append(INVOKE_SKILL_TOOL)
             kwargs["tools"] = initial_tools
         guidance_sent = False

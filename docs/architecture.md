@@ -95,6 +95,8 @@ Clicking a PDF in Sources, Results, or a chat reply opens the existing viewer. T
 
 ## Memory and skills
 
+Chat rebuilds [skill suggestions](skill-operations-spec.md#discovery-and-invocation) from the current catalog, user turns and uploads in the conversation. This also works after context compaction. Only bounded metadata enters the hint. No separate routing memory is stored. Browsing runs through the Playwright skill with the existing consent checks.
+
 Sending a chat message authorizes the selected provider to receive that message and the conversation context needed for the reply. Users explicitly save durable memories and can inspect, edit, or delete them. For a new conversation, relevant saved memories are included in hosted requests by default; users can turn this off before the first message. Store the choice with that conversation. Preserve the saved choice of existing conversations and show it as a read-only indicator after creation. Start with bounded retrieval from SQLite.
 
 Discover repository-managed skills and locally stored skill drafts dynamically. The current interface calls the latter “VM skills”; this denotes their application-managed origin, not a requirement to start a separate VM. Repository definitions are read-only in the application; local skills are managed by their owners or administrators and shared for use after preparation. Reject conflicting names. The agent-driven selection and lifecycle are tracked separately from the initial skill runtime.

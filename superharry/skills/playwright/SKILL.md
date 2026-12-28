@@ -8,7 +8,7 @@ metadata:
   upstream_revision: dd47a6a023e249eb1b36e9e943eab89d0900865d
   upstream_version: 5.0.0
 triggers:
-  keywords: [internet, web, browse, website, https, http]
+  keywords: [internet, web, browse, browsing, browser, website, webpage, https, http, url, online, search online, open link, navegador, navegación, navegar, navega, sitio web, página web, pagina web, en línea, en linea, abre el enlace, chromium]
 allowed-tools:
   - isolated-browser
 ---
