@@ -110,3 +110,26 @@ RUN DJANGO_SECRET_KEY=build-only python -m django compilemessages \
 
 USER app
 CMD ["sh", "-ec", "python -m django migrate --noinput && python -m django bootstrap_recovery && python -m django recover_chat_attempts && python -m django prepare_local_router && exec gunicorn --no-control-socket --workers 1 --threads 4 --bind 0.0.0.0:8000 superharry.wsgi:application"]
+
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS skill-ocr-worker
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DJANGO_SETTINGS_MODULE=superharry.settings \
+    HOME=/opt/paddleocr \
+    PADDLEOCR_HOME=/opt/paddleocr \
+    PADDLEX_HOME=/opt/paddleocr
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libgl1 libglib2.0-0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir paddleocr==3.3.2 paddlepaddle==3.1.1
+WORKDIR /app
+RUN python -m pip install --no-cache-dir Django==5.2.19 gunicorn==27.0.1 whitenoise==6.12.0 tzdata==2026.6 Pillow==13.0.0 PyYAML==6.0.2
+COPY superharry/ ./superharry/
+COPY scripts/provision_ocr_weights.py ./scripts/provision_ocr_weights.py
+COPY scripts/ocr_docker_smoke.py ./scripts/ocr_docker_smoke.py
+RUN PADDLEOCR_HOME=/opt/paddleocr python scripts/provision_ocr_weights.py
+RUN useradd --uid 10001 --no-create-home app \
+    && install -d -o app -g app /data \
+    && chown -R app:app /opt/paddleocr
+USER app
+CMD ["sh", "-ec", "while :; do python -m django migrate --check >/dev/null 2>&1 && python -m django process_ocr || true; sleep 30; done"]
