@@ -32,7 +32,7 @@ from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
 from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile
-from .vision import resolve_chat_vision_dispatch
+from .vision import has_image_attachment, resolve_chat_vision_dispatch
 from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
@@ -1488,13 +1488,17 @@ def _schedule_detail_return(request, schedule):
 
 
 
-def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
+def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none", vision_request=False, remote_vision_approval=False, model_selection=None):
     from .chat_turns import ChatTurnOutcome, execute_coordinated_message
     from .conversation_titles import generate_first_title
 
     execution = execute_coordinated_message(
         submission, route_id, max_response_characters, skill,
         reasoning_effort=reasoning_effort, selected_skill=selected_skill, skill_mentions=skill_mentions,
+        model_selection=model_selection or submission.reply.conversation.preferred_model,
+        vision_request=vision_request,
+        remote_vision_approval=remote_vision_approval,
+        inputs=list(submission.reply.prompt.attachments.all()) if vision_request else None,
     )
     with closing(execution):
         for event in execution:
@@ -1519,8 +1523,19 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
                 yield json.dumps(event) + "\n"
 
 
-def reply_response(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
-    content = stream_message(submission, route_id, max_response_characters, skill, selected_skill, skill_mentions, reasoning_effort)
+def reply_response(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none", vision_request=False, remote_vision_approval=False, model_selection=None):
+    content = stream_message(
+        submission,
+        route_id,
+        max_response_characters,
+        skill,
+        selected_skill,
+        skill_mentions,
+        reasoning_effort,
+        vision_request,
+        remote_vision_approval,
+        model_selection,
+    )
     next(content)
     response = StreamingHttpResponse(content, content_type="application/x-ndjson")
     conversation_id = submission.reply.conversation_id
@@ -1531,7 +1546,7 @@ def reply_response(submission, route_id, max_response_characters, skill, selecte
     return response
 
 
-def start_submission(request, identity, create_reply, prompt_text, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none"):
+def start_submission(request, identity, create_reply, prompt_text, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none", vision_request=False, remote_vision_approval=False, model_selection=None):
     route_id = route_id or ChatRoute.active_id()
     provided_key = request.POST.get("submission_id") or request.headers.get("Idempotency-Key")
     try:
@@ -1595,7 +1610,18 @@ def start_submission(request, identity, create_reply, prompt_text, selected_skil
         return HttpResponse(status=204, headers={"Location": location, "X-Conversation-Title": title})
     audit.stage = "model_gateway"
     audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "stage", "updated_at"))
-    return reply_response(submission, route_id, response_limit, skill, selected_skill, skill_mentions, reasoning_effort)
+    return reply_response(
+        submission,
+        route_id,
+        response_limit,
+        skill,
+        selected_skill,
+        skill_mentions,
+        reasoning_effort,
+        vision_request,
+        remote_vision_approval,
+        model_selection,
+    )
 
 
 def _reject_chat_submission(audit, stage, error_code, *, status=400, message=None):
@@ -1707,19 +1733,20 @@ def send(request, conversation_id=None):
             except UnicodeDecodeError:
                 pass
         attachment_data.append((attachment.name[:255], payload, media))
-    has_image = any(
-        media.startswith("image/")
-        or name.lower().endswith(".png")
-        or name.lower().endswith(".jpg")
-        or name.lower().endswith(".jpeg")
+    has_image = has_image_attachment([
+        {"name": name, "media_type": media}
         for name, _payload, media in attachment_data
-    )
+    ])
+    vision_request = request.POST.get("vision_request") in ("1", "true", "yes", "on")
+    remote_vision_approval = request.POST.get("remote_vision_approval") in ("1", "true", "yes", "on")
     dispatch_route_id = resolve_chat_vision_dispatch(
         request.user,
         model_selection,
         route_id,
         route_catalog,
         has_image,
+        vision_request=vision_request,
+        remote_vision_approval=remote_vision_approval,
     )
     if has_image and dispatch_route_id is None:
         return _record_early_rejection(
@@ -1775,7 +1802,19 @@ def send(request, conversation_id=None):
         identity += ("auto_tool_discovery", False)
     if auto_accept_browsing:
         identity += ("auto_accept_browsing", True)
-    return start_submission(request, identity, create_reply, text, selected_skill, skill_mentions, route_id, reasoning_effort)
+    return start_submission(
+        request,
+        identity,
+        create_reply,
+        text,
+        selected_skill,
+        skill_mentions,
+        route_id,
+        reasoning_effort,
+        vision_request,
+        remote_vision_approval,
+        model_selection,
+    )
 
 
 @never_cache

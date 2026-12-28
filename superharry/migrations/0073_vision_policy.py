@@ -9,7 +9,7 @@ def create_default_policy(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("superharry", "0071_merge_20261217_1713"),
+        ("superharry", "0072_message_auto_accept_browsing"),
     ]
 
     operations = [

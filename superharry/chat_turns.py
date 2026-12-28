@@ -890,7 +890,7 @@ def _queued_run_status(reply, owner, text):
     }
 
 
-def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None):
+def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None, model_selection=None, vision_request=False, remote_vision_approval=False):
     from .chat import stream_reply
 
     reply = submission.reply
@@ -961,9 +961,11 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             for item in inputs:
                 if item.media_type == "text/plain":
                     parts.append({"type": "text", "text": f"Input #{item.pk} ({item.name}):\n" + bytes(item.payload).decode("utf-8")})
-                else:
+                elif vision_request:
                     encoded = base64.b64encode(bytes(item.payload)).decode("ascii")
                     parts.append({"type": "image_url", "image_url": {"url": f"data:{item.media_type};base64,{encoded}"}})
+                else:
+                    parts.append({"type": "text", "text": f"Image attachment withheld for explicit inspection consent: {item.name}"})
             context[-1]["content"] = parts
         from .chat import _conversation_sources
         conversation_inputs = list(
@@ -1034,31 +1036,27 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             yield {"model_event": "Conversation context compacted automatically."}
             if estimate_tokens(context) + limits.response_reservation_tokens > capacity:
                 raise GatewayFailure("The request is still too large after context compaction; the original history is intact.")
-        has_image = any(
-            item.media_type.startswith("image/")
-            or item.name.lower().endswith((".png", ".jpg", ".jpeg"))
-            for item in reply.prompt.attachments.all()
-        )
+        from .vision import has_image_attachment, resolve_chat_vision_dispatch
+
+        attached_items = list(reply.prompt.attachments.all())
         if inputs:
-            has_image = has_image or any(
-                item.media_type.startswith("image/")
-                or item.name.lower().endswith((".png", ".jpg", ".jpeg"))
-                for item in inputs
-            )
-        if has_image:
-            from .vision import resolve_chat_vision_dispatch
+            attached_items.extend(inputs)
+        has_image = has_image_attachment(attached_items)
+        if has_image and vision_request:
 
             try:
                 dispatch_catalog = available_route_catalog()
             except GatewayFailure:
                 raise GatewayFailure("The model catalog is unavailable.")
-            selection = reply.conversation.preferred_model
+            selection = model_selection or ("scheduled" if scheduled else reply.conversation.preferred_model)
             dispatch_route_id = resolve_chat_vision_dispatch(
                 submission.owner,
                 selection,
                 route_id,
                 dispatch_catalog,
                 True,
+                vision_request=True,
+                remote_vision_approval=remote_vision_approval,
             )
             if dispatch_route_id is None:
                 raise GatewayFailure("Image inspection is unavailable. The policy or destination changed.")
@@ -2438,30 +2436,6 @@ def execute_coordinated_turn(
             )
             can_run = False
         if can_run:
-            has_image = any(
-                item.media_type.startswith("image/")
-                or item.name.lower().endswith((".png", ".jpg", ".jpeg"))
-                for item in reply.prompt.attachments.all()
-            )
-            if has_image:
-                from .vision import resolve_chat_vision_dispatch
-
-                try:
-                    from .gateway import available_route_catalog
-
-                    dispatch_catalog = available_route_catalog()
-                except GatewayFailure:
-                    raise GatewayFailure("The model catalog is unavailable.")
-                dispatch_route_id = resolve_chat_vision_dispatch(
-                    submission.owner,
-                    reply.conversation.preferred_model,
-                    route_id,
-                    dispatch_catalog,
-                    True,
-                )
-                if dispatch_route_id is None:
-                    raise GatewayFailure("Image inspection is unavailable. The policy or destination changed.")
-                route_id = dispatch_route_id
             from .chat import _STREAM_CANCELLATION_CHECK
 
             cancellation_token = _STREAM_CANCELLATION_CHECK.set(

@@ -245,6 +245,8 @@ class VisionPolicyApiTests(TestCase):
             response = self.client.post("/chat/send/", {
                 "message": "Inspect remotely",
                 "model": "provider/text",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
                 "attachment": SimpleUploadedFile(
                     "pixel.png",
                     b"\x89PNG\r\n\x1a\nsynthetic",
@@ -259,6 +261,8 @@ class VisionPolicyApiTests(TestCase):
             revoked = self.client.post("/chat/send/", {
                 "message": "Inspect after revoke",
                 "model": "provider/text",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
                 "attachment": SimpleUploadedFile(
                     "pixel.png",
                     b"\x89PNG\r\n\x1a\nsynthetic",
@@ -326,6 +330,7 @@ class VisionPolicyApiTests(TestCase):
                 response = self.client.post("/chat/send/", {
                     "message": "Inspect this image",
                     "model": selection,
+                    "vision_request": "1",
                     "attachment": SimpleUploadedFile(
                         "pixel.png",
                         b"\x89PNG\r\n\x1a\nsynthetic",
@@ -348,6 +353,7 @@ class VisionPolicyApiTests(TestCase):
             response = self.client.post("/chat/send/", {
                 "message": "Inspect mixed Auto",
                 "model": "auto",
+                "vision_request": "1",
                 "attachment": SimpleUploadedFile(
                     "pixel.png",
                     b"\x89PNG\r\n\x1a\nsynthetic",
@@ -355,6 +361,147 @@ class VisionPolicyApiTests(TestCase):
                 ),
             })
             self.assertEqual(response.status_code, 400)
+
+    def test_attachment_without_requested_inspection_preserves_normal_route(self):
+        self.client.force_login(self.regular)
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            yield "normal reply"
+
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat.stream_reply", fake_stream_reply
+        ), patch("superharry.chat_turns.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "A normal chat with an attached image",
+                "model": "provider/text",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(response.streaming_content)
+
+        self.assertEqual(captured["route_id"], "provider/text")
+
+    def test_remote_dispatch_requires_per_request_approval_and_fail_closed_without_it(self):
+        from superharry.models import VisionPolicy
+
+        staff = get_user_model().objects.create_user(username="consented-remote-staff", is_staff=True)
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/vision"
+        policy.save()
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+            "provider/vision": {"id": "provider/vision", "capabilities": {"supportsVision": True}},
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            yield "remote inspected"
+
+        self.client.force_login(staff)
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat.stream_reply", fake_stream_reply
+        ), patch("superharry.chat_turns.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            unapproved = self.client.post("/chat/send/", {
+                "message": "Inspect remotely",
+                "model": "provider/text",
+                "vision_request": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            self.assertEqual(unapproved.status_code, 400)
+
+            approved = self.client.post("/chat/send/", {
+                "message": "Inspect remotely",
+                "model": "provider/text",
+                "vision_request": "1",
+                "remote_vision_approval": "1",
+                "attachment": SimpleUploadedFile(
+                    "pixel.png",
+                    b"\x89PNG\r\n\x1a\nsynthetic",
+                    content_type="image/png",
+                ),
+            })
+            list(approved.streaming_content)
+            self.assertEqual(captured["route_id"], "provider/vision")
+
+    def test_scheduled_dispatch_preserves_the_schedule_route_not_conversation_route(self):
+        from django.utils import timezone
+        from superharry.models import ChatInput, Conversation, Schedule
+        from superharry.scheduler import run_due
+
+        conversation = Conversation.objects.create(
+            owner=self.regular,
+            title="Scheduled",
+            preferred_model="provider/conversation",
+        )
+        selected = ChatInput.objects.create(
+            owner=self.regular,
+            name="scheduled.png",
+            media_type="image/png",
+            payload=b"\x89PNG\r\n\x1a\nsynthetic",
+        )
+        schedule = Schedule.objects.create(
+            owner=self.regular,
+            conversation=conversation,
+            prompt="Inspect the selected image",
+            next_run=timezone.now() - timezone.timedelta(minutes=1),
+            timezone="America/Guayaquil",
+            repetition="once",
+            input_ids=[selected.pk],
+            preferred_model="provider/scheduled",
+        )
+        catalog = {
+            "provider/scheduled": {"id": "provider/scheduled", "capabilities": {"supportsVision": False}},
+            "provider/conversation": {"id": "provider/conversation", "capabilities": {"supportsVision": True}},
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured.update(kwargs)
+            captured["messages"] = messages
+            yield "scheduled reply"
+
+        with patch("superharry.scheduler.available_routes", return_value=["provider/scheduled", "provider/conversation"]), patch(
+            "superharry.chat.available_route_catalog", return_value=catalog
+        ), patch("superharry.chat.stream_reply", fake_stream_reply), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), self.settings(
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            run_due()
+
+        self.assertEqual(captured["route_id"], "provider/scheduled")
+        self.assertFalse(any(
+            part.get("type") == "image_url"
+            for message in captured.get("messages", [])
+            if isinstance(message.get("content"), list)
+            for part in message["content"]
+            if isinstance(part, dict)
+        ))
+        schedule.refresh_from_db()
+        self.assertFalse(schedule.canceled)
 
     def test_regular_user_image_dispatch_fails_closed_for_missing_metadata(self):
         self.client.force_login(self.regular)
@@ -367,6 +514,7 @@ class VisionPolicyApiTests(TestCase):
             response = self.client.post("/chat/send/", {
                 "message": "Inspect this image",
                 "model": "provider/text",
+                "vision_request": "1",
                 "attachment": SimpleUploadedFile(
                     "pixel.png",
                     b"\x89PNG\r\n\x1a\nsynthetic",

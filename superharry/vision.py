@@ -9,6 +9,22 @@ from .gateway import GatewayFailure, available_route_catalog
 ROUTE_ALIASES = frozenset({"free", "auto", "superharry-free", "superharry-auto"})
 
 
+def is_image_attachment(name="", media_type=""):
+    name = name.lower() if isinstance(name, str) else ""
+    media_type = media_type.lower() if isinstance(media_type, str) else ""
+    return media_type.startswith("image/") or name.endswith((".png", ".jpg", ".jpeg"))
+
+
+def has_image_attachment(items):
+    return any(
+        is_image_attachment(
+            getattr(item, "name", "") if not isinstance(item, dict) else item.get("name", ""),
+            getattr(item, "media_type", "") if not isinstance(item, dict) else item.get("media_type", ""),
+        )
+        for item in items
+    )
+
+
 def is_vision_staff_authorized(user):
     if not user or not getattr(user, "is_active", False) or not getattr(user, "is_staff", False):
         return False
@@ -136,12 +152,23 @@ def recheck_remote_vision_dispatch(user, policy, catalog):
     return validate_concrete_remote_destination(policy.remote_destination, catalog)
 
 
-def resolve_chat_vision_dispatch(user, model_selection, route_id, catalog, has_image):
-    if not has_image:
+def resolve_chat_vision_dispatch(
+    user,
+    model_selection,
+    route_id,
+    catalog,
+    has_image,
+    *,
+    vision_request=False,
+    remote_vision_approval=False,
+):
+    if not has_image or not vision_request:
         return route_id
     native_route = resolve_native_vision_route(model_selection, route_id, catalog)
     if native_route is not None:
         return native_route
+    if not remote_vision_approval:
+        return None
     from .models import VisionPolicy
 
     policy = VisionPolicy.objects.get_or_create(pk=1)[0]
