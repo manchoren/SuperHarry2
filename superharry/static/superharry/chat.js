@@ -1148,6 +1148,16 @@ async function submitChat(event) {
   if (sendingMessage && reasoningControl) {
     data.set("reasoning_effort", reasoningControl.dataset.choices.split(",")[Number(reasoningControl.value)] || "none");
   }
+  if (sendingMessage) {
+    const remotePixelInspection = form.querySelector("#remote-pixel-inspection");
+    if (remotePixelInspection?.checked && !remotePixelInspection.disabled) {
+      data.set("vision_request", "1");
+      data.set("remote_vision_approval", "1");
+    } else {
+      data.set("vision_request", "off");
+      data.set("remote_vision_approval", "off");
+    }
+  }
   if (sendingMessage && window.chatFilePond) {
     data.delete("attachment");
     window.chatFilePond.getFiles().forEach((item) => data.append("attachment", item.file, item.filename));

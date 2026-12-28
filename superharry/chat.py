@@ -31,8 +31,13 @@ from .gateway_worker import read_gateway_stream
 from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
-from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile
-from .vision import has_image_attachment, resolve_chat_vision_dispatch
+from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile, VisionPolicy
+from .vision import (
+    has_image_attachment,
+    is_vision_staff_authorized,
+    resolve_chat_vision_dispatch,
+    validate_concrete_remote_destination,
+)
 from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
@@ -1088,6 +1093,18 @@ def page(request, conversation_id=None):
         active_submission_for_conversation = ChatSubmission.objects.filter(
             owner=request.user, active=True, reply__conversation=conversation,
         ).first()
+    remote_pixel_inspection_available = False
+    approved_remote_destination = ""
+    if is_vision_staff_authorized(request.user):
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        approved_remote_destination = validate_concrete_remote_destination(
+            policy.remote_destination,
+            route_catalog,
+        ) or ""
+        remote_pixel_inspection_available = (
+            policy.remote_opt_in
+            and bool(approved_remote_destination)
+        )
     return render(request, "chat.html", {
         "conversation_groups": conversation_groups(request.user, conversation),
         "conversation": conversation,
@@ -1112,6 +1129,8 @@ def page(request, conversation_id=None):
         "available_skills": available_skills,
         "auto_tool_discovery": auto_tool_discovery,
         "auto_accept_browsing": auto_accept_browsing,
+        "remote_pixel_inspection_available": remote_pixel_inspection_available,
+        "approved_remote_destination": approved_remote_destination,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
         "active_submission_key": active_submission_for_conversation.key if active_submission_for_conversation else None,

@@ -362,6 +362,58 @@ class VisionPolicyApiTests(TestCase):
             })
             self.assertEqual(response.status_code, 400)
 
+    def test_composer_shows_remote_pixel_consent_only_for_approved_staff_policy(self):
+        from superharry.models import VisionPolicy
+
+        staff = get_user_model().objects.create_user(username="composer-vision-staff", is_staff=True)
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/vision"
+        policy.save()
+        catalog = {
+            "provider/vision": {
+                "id": "provider/vision",
+                "capabilities": {"supportsVision": True},
+            }
+        }
+        self.client.force_login(staff)
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/vision",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            page = self.client.get("/")
+
+        self.assertContains(page, 'id="remote-pixel-inspection"')
+        self.assertContains(page, 'name="remote_vision_approval"')
+        self.assertContains(page, 'name="vision_request"')
+        self.assertNotContains(page, 'id="remote-pixel-inspection" disabled')
+
+        policy.remote_opt_in = False
+        policy.save()
+        self.client.force_login(staff)
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/vision",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            page = self.client.get("/")
+        self.assertContains(page, 'id="remote-pixel-inspection"')
+        self.assertContains(page, 'aria-describedby="remote-pixel-help" disabled')
+
+        self.client.force_login(self.regular)
+        policy.remote_opt_in = True
+        policy.remote_destination = "provider/vision"
+        policy.save()
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), self.settings(
+            CHAT_MODEL="provider/vision",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            regular_page = self.client.get("/")
+        self.assertContains(regular_page, 'id="remote-pixel-inspection"')
+        self.assertContains(regular_page, 'aria-describedby="remote-pixel-help" disabled')
+
     def test_attachment_without_requested_inspection_preserves_normal_route(self):
         self.client.force_login(self.regular)
         catalog = {
