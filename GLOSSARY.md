@@ -85,7 +85,7 @@ _Avoid_: Standalone input, generated file
 An **Input file** available to a conversation, either as a **Conversation attachment** or as a direct upload through the Files panel. Direct uploads are part of the approved Files panel design.
 
 **OCR extraction**:
-Bounded local text extraction from a saved PNG or JPEG Conversation source. It is not triggered by upload alone and never creates a Chat submission.
+Bounded local text extraction from a saved PNG or JPEG Conversation source in English and Latin American Spanish. It is not triggered by upload alone and never creates a Chat submission. The PaddleOCR runtime identifiers are `en` and `es`; the interface/result language identifier is `es-419`, while the provisioned recognition model is the shared Latin model.
 
 **OCR result**:
 An owner and Conversation scoped cached result keyed by source revision, operation, engine version, and parameters. It contains text, bounded text blocks and coordinates, confidence when available, status, and sanitized diagnostics.

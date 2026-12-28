@@ -729,7 +729,7 @@ class OcrResult(models.Model):
     )
     source_revision = models.PositiveBigIntegerField(default=1)
     operation = models.CharField(max_length=32, default="extract-text")
-    engine_version = models.CharField(max_length=64, default="paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5")
+    engine_version = models.CharField(max_length=64, default="paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5-en-es-419")
     parameters = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=32, choices=Status.choices, default=Status.PENDING)
     reason = models.CharField(max_length=100, blank=True, default="")

@@ -19,9 +19,17 @@ from .models import ChatInput, OcrResult
 
 
 OCR_OPERATION = "extract-text"
-OCR_ENGINE_VERSION = "paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5"
+OCR_ENGINE_VERSION = "paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5-en-es-419"
+OCR_LANGUAGE_MODELS = {
+    "en": "en_PP-OCRv5_mobile_rec",
+    "es-419": "latin_PP-OCRv5_mobile_rec",
+}
+OCR_PADDLE_LANGUAGE_CODES = {
+    "en": "en",
+    "es-419": "es",
+}
 OCR_PARAMETERS = {
-    "language": "auto",
+    "language": "en+es-419",
     "max_pixels": 4000000,
     "max_side": 8192,
     "timeout_seconds": 30,
@@ -49,6 +57,8 @@ def validate_weight_manifest(weights_dir):
             manifest.get("paddleocr") != "3.3.2"
             or manifest.get("paddlepaddle") != "3.1.1"
             or manifest.get("ocr_version") != "PP-OCRv5"
+            or manifest.get("languages") != OCR_LANGUAGE_MODELS
+            or manifest.get("runtime_languages") != OCR_PADDLE_LANGUAGE_CODES
         ):
             return False
         cache_files = manifest.get("cache_files")
@@ -120,7 +130,7 @@ def _execute_paddle_process(sender, payload, weights_dir):
         with Image.open(io.BytesIO(payload)) as image:
             image_array = np.asarray(image.convert("RGB"), dtype=np.uint8)
         outputs = []
-        for language in ("en", "es"):
+        for language in OCR_PADDLE_LANGUAGE_CODES.values():
             engine = PaddleOCR(
                 use_textline_orientation=True,
                 lang=language,
@@ -261,33 +271,55 @@ def normalize_paddle_output(raw):
 
 
 def merge_bilingual_results(outputs):
-    text_seen = set()
-    text_parts = []
-    blocks_seen = set()
+    blocks_seen = {}
     blocks = []
     for output in outputs:
         if not isinstance(output, dict):
             continue
-        text = str(output.get("text", "")).strip()
-        normalized_text = re.sub(r"\s+", " ", text).strip()
-        key = normalized_text.casefold()
-        if normalized_text and key not in text_seen:
-            text_seen.add(key)
-            text_parts.append(normalized_text)
         for block in output.get("blocks", []):
             if not isinstance(block, dict):
                 continue
             block_text = re.sub(r"\s+", " ", str(block.get("text", "")).strip())
-            key = block_text.casefold()
-            if not block_text or key in blocks_seen:
+            coordinates = block.get("coordinates", [])
+            if not block_text:
                 continue
-            blocks_seen.add(key)
-            blocks.append({
+            safe_coordinates = coordinates[:8] if isinstance(coordinates, list) else []
+            coordinate_key = json.dumps(safe_coordinates, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            key = (block_text, coordinate_key)
+            confidence = block.get("confidence") if isinstance(block.get("confidence"), (int, float)) else None
+            if key in blocks_seen:
+                existing = blocks_seen[key]
+                if (
+                    confidence is not None
+                    and (existing["confidence"] is None or confidence > existing["confidence"])
+                ):
+                    existing["confidence"] = confidence
+                continue
+            merged_block = {
                 "text": block_text[:4096],
-                "coordinates": block.get("coordinates", [])[:8] if isinstance(block.get("coordinates"), list) else [],
-                "confidence": block.get("confidence") if isinstance(block.get("confidence"), (int, float)) else None,
-            })
-    text = " ".join(text_parts)[:OCR_MAX_TEXT_CHARS]
+                "coordinates": safe_coordinates,
+                "confidence": confidence,
+            }
+            blocks_seen[key] = merged_block
+            blocks.append(merged_block)
+    if blocks:
+        text = " ".join(
+            str(block.get("text", "")).strip()
+            for block in blocks
+            if str(block.get("text", "")).strip()
+        )[:OCR_MAX_TEXT_CHARS]
+    else:
+        text_parts = []
+        seen_text_coordinates = set()
+        for output in outputs:
+            if not isinstance(output, dict):
+                continue
+            normalized_text = re.sub(r"\s+", " ", str(output.get("text", "")).strip())
+            key = (normalized_text, json.dumps([], ensure_ascii=False, separators=(",", ":")))
+            if normalized_text and key not in seen_text_coordinates:
+                seen_text_coordinates.add(key)
+                text_parts.append(normalized_text)
+        text = " ".join(text_parts)[:OCR_MAX_TEXT_CHARS]
     return {"status": "blank" if not text else "complete", "text": text, "blocks": blocks[:OCR_MAX_BLOCKS]}
 
 
@@ -304,6 +336,26 @@ def schedule_ocr_for_saved_input(item):
         return None
     try:
         with transaction.atomic():
+            OcrResult.objects.filter(
+                owner=item.owner,
+                conversation=conversation,
+                source=item,
+            ).exclude(
+                source_revision=item.revision
+            ).filter(
+                status__in=("pending", "running")
+            ).delete()
+            OcrResult.objects.filter(
+                owner=item.owner,
+                conversation=conversation,
+                source=item,
+                source_revision=item.revision,
+                status__in=("pending", "running"),
+            ).exclude(
+                operation=OCR_OPERATION,
+                engine_version=OCR_ENGINE_VERSION,
+                parameters=OCR_PARAMETERS,
+            ).delete()
             result, _ = OcrResult.objects.get_or_create(
                 owner=item.owner,
                 conversation=conversation,
@@ -349,11 +401,17 @@ def process_pending_ocr(limit=25):
             continue
         source = pending.source
         if pending.source_revision != source.revision:
-            OcrResult.objects.filter(pk=pending.pk, status="running").update(
-                status="failed",
-                reason="stale_source",
-                claimed_at=None,
-            )
+            OcrResult.objects.filter(pk=pending.pk, status="running").delete()
+            schedule_ocr_for_saved_input(source)
+            processed += 1
+            continue
+        if (
+            pending.operation != OCR_OPERATION
+            or pending.engine_version != OCR_ENGINE_VERSION
+            or pending.parameters != OCR_PARAMETERS
+        ):
+            OcrResult.objects.filter(pk=pending.pk, status="running").delete()
+            schedule_ocr_for_saved_input(source)
             processed += 1
             continue
         conversation = resolved_source_conversation(source)
@@ -376,6 +434,10 @@ def process_pending_ocr(limit=25):
             owner_id=pending.owner_id,
             revision=pending.source_revision,
         ).first()
+        current_source = ChatInput.objects.select_related("message", "conversation").filter(
+            pk=source.pk,
+            owner_id=pending.owner_id,
+        ).first()
         reauthorized_conversation = resolved_source_conversation(reauthorized_source) if reauthorized_source else None
         if (
             reauthorized_source is None
@@ -384,6 +446,8 @@ def process_pending_ocr(limit=25):
             or reauthorized_conversation.pk != pending.conversation_id
         ):
             OcrResult.objects.filter(pk=pending.pk).delete()
+            if current_source is not None:
+                schedule_ocr_for_saved_input(current_source)
             processed += 1
             continue
         text = str(outcome.get("text", ""))[:OCR_MAX_TEXT_CHARS]

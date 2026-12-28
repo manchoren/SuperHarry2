@@ -13,7 +13,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='ocrresult',
             name='engine_version',
-            field=models.CharField(default='paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5', max_length=64),
+            field=models.CharField(default='paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5-en-es-419', max_length=64),
         ),
         migrations.AlterField(
             model_name='ocrresult',

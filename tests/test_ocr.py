@@ -28,6 +28,14 @@ class OcrPublicSeamTests(TestCase):
                 "paddleocr": "3.3.2",
                 "paddlepaddle": "3.1.1",
                 "ocr_version": "PP-OCRv5",
+                "languages": {
+                    "en": "en_PP-OCRv5_mobile_rec",
+                    "es-419": "latin_PP-OCRv5_mobile_rec",
+                },
+                "runtime_languages": {
+                    "en": "en",
+                    "es-419": "es",
+                },
                 "cache_files": {
                     "model/model.params": hashlib.sha256(b"original-weight").hexdigest()
                 },
@@ -348,6 +356,14 @@ class OcrPublicSeamTests(TestCase):
         with patch("superharry.ocr.run_paddle_ocr", side_effect=revise_during_processing):
             self.assertEqual(process_pending_ocr(), 1)
         self.assertFalse(type(result).objects.filter(pk=result.pk).exists())
+        rescheduled = type(result).objects.filter(
+            owner=owner,
+            conversation=conversation,
+            source=source,
+            source_revision=source.revision,
+            status="pending",
+        )
+        self.assertEqual(rescheduled.count(), 1)
 
     def test_stale_source_revision_is_rejected_during_processing(self):
         from unittest.mock import patch
@@ -369,9 +385,125 @@ class OcrPublicSeamTests(TestCase):
         with patch("superharry.ocr.run_paddle_ocr") as worker:
             self.assertEqual(process_pending_ocr(), 1)
             worker.assert_not_called()
-        result.refresh_from_db()
-        self.assertEqual(result.status, "failed")
-        self.assertEqual(result.reason, "stale_source")
+        self.assertFalse(type(result).objects.filter(pk=result.pk).exists())
+        rescheduled = type(result).objects.filter(
+            owner=owner,
+            conversation=conversation,
+            source=source,
+            source_revision=source.revision,
+            status="pending",
+        )
+        self.assertEqual(rescheduled.count(), 1)
+
+    def test_public_scheduler_replaces_stale_pending_revision(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-public-reschedule-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Public reschedule")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        stale = schedule_ocr_for_saved_input(source)
+        source.revision += 1
+        source.save(update_fields=("revision",))
+
+        current = schedule_ocr_for_saved_input(source)
+
+        self.assertNotEqual(stale.pk, current.pk)
+        self.assertFalse(OcrResult.objects.filter(pk=stale.pk).exists())
+        self.assertEqual(current.source_revision, source.revision)
+        self.assertEqual(current.status, "pending")
+
+    def test_public_scheduler_replaces_pending_with_stale_engine_parameters(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import OCR_ENGINE_VERSION, OCR_OPERATION, OCR_PARAMETERS, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-public-stale-key-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Public stale key")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        stale = schedule_ocr_for_saved_input(source)
+        stale.operation = "old-operation"
+        stale.engine_version = "old-engine"
+        stale.parameters = {"language": "old"}
+        stale.save(update_fields=("operation", "engine_version", "parameters"))
+
+        current = schedule_ocr_for_saved_input(source)
+
+        self.assertNotEqual(stale.pk, current.pk)
+        self.assertFalse(OcrResult.objects.filter(pk=stale.pk).exists())
+        self.assertEqual(current.operation, OCR_OPERATION)
+        self.assertEqual(current.engine_version, OCR_ENGINE_VERSION)
+        self.assertEqual(current.parameters, OCR_PARAMETERS)
+
+    def test_english_and_spanish_runtime_and_provision_identifiers_match(self):
+        from superharry.ocr import (
+            OCR_LANGUAGE_MODELS,
+            OCR_PADDLE_LANGUAGE_CODES,
+            OCR_PARAMETERS,
+            validate_weight_manifest,
+        )
+        from scripts.provision_ocr_weights import (
+            OCR_LANGUAGE_MODELS as PROVISION_LANGUAGE_MODELS,
+            OCR_PADDLE_LANGUAGE_CODES as PROVISION_PADDLE_LANGUAGE_CODES,
+        )
+
+        self.assertEqual(
+            OCR_PADDLE_LANGUAGE_CODES,
+            {"en": "en", "es-419": "es"},
+        )
+        self.assertEqual(
+            OCR_LANGUAGE_MODELS,
+            {
+                "en": "en_PP-OCRv5_mobile_rec",
+                "es-419": "latin_PP-OCRv5_mobile_rec",
+            },
+        )
+        self.assertEqual(PROVISION_LANGUAGE_MODELS, OCR_LANGUAGE_MODELS)
+        self.assertEqual(PROVISION_PADDLE_LANGUAGE_CODES, OCR_PADDLE_LANGUAGE_CODES)
+        self.assertEqual(OCR_PARAMETERS["language"], "en+es-419")
+
+        import json
+        import tempfile
+        from pathlib import Path
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / ".paddlex" / "official_models" / "model"
+            cache.mkdir(parents=True)
+            weight = cache / "model.params"
+            weight.write_bytes(b"weight")
+            manifest = {
+                "paddleocr": "3.3.2",
+                "paddlepaddle": "3.1.1",
+                "ocr_version": "PP-OCRv5",
+                "languages": OCR_LANGUAGE_MODELS,
+                "runtime_languages": {
+                    "en": "en",
+                    "es-419": "es",
+                },
+                "cache_files": {
+                    "model/model.params": hashlib.sha256(b"weight").hexdigest()
+                },
+            }
+            (root / "weights.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "provisioned-v1").write_text("provisioned", encoding="ascii")
+            self.assertTrue(validate_weight_manifest(directory))
+
+            manifest["languages"] = {"en": "en_PP-OCRv5_mobile_rec", "es": "latin_PP-OCRv5_mobile_rec"}
+            (root / "weights.json").write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertFalse(validate_weight_manifest(directory))
 
     def test_retention_purge_removes_only_expired_terminal_results(self):
         from django.core.management import call_command
@@ -392,17 +524,31 @@ class OcrPublicSeamTests(TestCase):
         OcrResult.objects.filter(pk=expired.pk).update(updated_at=timezone.now() - timezone.timedelta(days=31))
         call_command("process_ocr", verbosity=0)
         self.assertFalse(OcrResult.objects.filter(pk=expired.pk).exists())
-        self.assertTrue(OcrResult.objects.filter(pk=pending.pk).exists())
+        self.assertFalse(OcrResult.objects.filter(pk=pending.pk).exists())
+        self.assertTrue(OcrResult.objects.filter(
+            owner=owner,
+            conversation=conversation,
+            source=source,
+            source_revision=source.revision,
+            status="pending",
+        ).exists())
 
     def test_bilingual_duplicate_text_is_deduplicated_deterministically(self):
         from superharry.ocr import merge_bilingual_results
 
         merged = merge_bilingual_results([
-            {"status": "complete", "text": "Hello  World", "blocks": [{"text": "Hello", "coordinates": [1], "confidence": 0.9}]},
-            {"status": "complete", "text": "hello world", "blocks": [{"text": "hello", "coordinates": [1], "confidence": 0.8}]},
+            {"status": "complete", "text": "Repeat", "blocks": [{"text": "Repeat", "coordinates": [1], "confidence": 0.9}]},
+            {"status": "complete", "text": "Repeat", "blocks": [{"text": "Repeat", "coordinates": [2], "confidence": 0.8}]},
         ])
-        self.assertEqual(merged["text"], "Hello World")
-        self.assertEqual(len(merged["blocks"]), 1)
+        self.assertEqual(merged["text"], "Repeat Repeat")
+        self.assertEqual(len(merged["blocks"]), 2)
+
+        exact_duplicate = merge_bilingual_results([
+            {"status": "complete", "text": "Hello", "blocks": [{"text": "Hello", "coordinates": [1], "confidence": 0.9}]},
+            {"status": "complete", "text": "Hello", "blocks": [{"text": "Hello", "coordinates": [1], "confidence": 0.8}]},
+        ])
+        self.assertEqual(exact_duplicate["text"], "Hello")
+        self.assertEqual(len(exact_duplicate["blocks"]), 1)
 
     def test_ocr_output_and_result_counts_are_capped(self):
         from superharry.models import OcrResult

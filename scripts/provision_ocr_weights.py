@@ -4,6 +4,16 @@ import hashlib
 import json
 
 
+OCR_LANGUAGE_MODELS = {
+    "en": "en_PP-OCRv5_mobile_rec",
+    "es-419": "latin_PP-OCRv5_mobile_rec",
+}
+OCR_PADDLE_LANGUAGE_CODES = {
+    "en": "en",
+    "es-419": "es",
+}
+
+
 def main():
     target = os.environ.get("PADDLEOCR_HOME", "/opt/paddleocr")
     os.makedirs(target, exist_ok=True)
@@ -14,7 +24,7 @@ def main():
         from paddleocr import PaddleOCR
     except (ImportError, OSError) as error:
         raise SystemExit(f"PaddleOCR is unavailable: {type(error).__name__}: {error}") from error
-    for paddle_language in ("en", "es"):
+    for paddle_language in OCR_PADDLE_LANGUAGE_CODES.values():
         PaddleOCR(
             use_textline_orientation=True,
             lang=paddle_language,
@@ -39,7 +49,8 @@ def main():
         "paddleocr": "3.3.2",
         "paddlepaddle": "3.1.1",
         "ocr_version": "PP-OCRv5",
-        "languages": {"en": "en_PP-OCRv5_mobile_rec", "es": "latin_PP-OCRv5_mobile_rec"},
+        "languages": OCR_LANGUAGE_MODELS,
+        "runtime_languages": OCR_PADDLE_LANGUAGE_CODES,
         "cache_files": cache_files,
     }
     with open(os.path.join(target, "weights.json"), "w", encoding="utf-8") as handle:
