@@ -35,6 +35,13 @@ OCR_RETENTION_DAYS = 30
 OCR_CLAIM_SECONDS = 90
 
 
+def source_payload_digest(source):
+    if source is None:
+        return ""
+    payload = bytes(source.payload or b"")
+    return hashlib.sha256(payload).hexdigest()
+
+
 def validate_weight_manifest(weights_dir):
     if not weights_dir:
         return False
@@ -323,6 +330,7 @@ def schedule_ocr_for_saved_input(item):
     if validation != "valid":
         OcrResult.objects.filter(source=item).delete()
         return None
+    payload_digest = source_payload_digest(item)
     try:
         with transaction.atomic():
             OcrResult.objects.filter(source=item).exclude(
@@ -342,6 +350,7 @@ def schedule_ocr_for_saved_input(item):
                 source=item,
                 source_revision=item.revision,
             ).exclude(
+                source_payload_digest=payload_digest,
                 operation=OCR_OPERATION,
                 engine_version=OCR_ENGINE_VERSION,
                 parameters=OCR_PARAMETERS,
@@ -351,12 +360,14 @@ def schedule_ocr_for_saved_input(item):
                 conversation=conversation,
                 source=item,
                 source_revision=item.revision,
+                source_payload_digest=payload_digest,
                 operation=OCR_OPERATION,
                 engine_version=OCR_ENGINE_VERSION,
                 parameters=OCR_PARAMETERS,
                 defaults={
                     "owner": item.owner,
                     "conversation": conversation,
+                    "source_payload_digest": payload_digest,
                     "status": "pending",
                 },
             )
@@ -370,6 +381,7 @@ def schedule_ocr_for_saved_input(item):
             conversation=conversation,
             source=item,
             source_revision=item.revision,
+            source_payload_digest=payload_digest,
             operation=OCR_OPERATION,
             engine_version=OCR_ENGINE_VERSION,
             parameters=OCR_PARAMETERS,
@@ -402,6 +414,11 @@ def process_pending_ocr(limit=25):
             schedule_ocr_for_saved_input(source)
             processed += 1
             continue
+        if pending.source_payload_digest != source_payload_digest(source):
+            OcrResult.objects.filter(pk=pending.pk, status="running").delete()
+            schedule_ocr_for_saved_input(source)
+            processed += 1
+            continue
         if (
             pending.operation != OCR_OPERATION
             or pending.engine_version != OCR_ENGINE_VERSION
@@ -425,11 +442,31 @@ def process_pending_ocr(limit=25):
             OcrResult.objects.filter(pk=pending.pk).delete()
             processed += 1
             continue
-        outcome = run_paddle_ocr(bytes(source.payload), weights_dir=os.environ.get("PADDLEOCR_WEIGHTS_DIR", ""))
+        if source.media_type not in {"image/png", "image/jpeg"}:
+            OcrResult.objects.filter(pk=pending.pk, status="running").delete()
+            schedule_ocr_for_saved_input(source)
+            processed += 1
+            continue
+        worker_source = ChatInput.objects.select_related("message", "conversation").filter(
+            pk=source.pk,
+            owner_id=pending.owner_id,
+            revision=pending.source_revision,
+            media_type__in=("image/png", "image/jpeg"),
+        ).first()
+        if worker_source is None:
+            OcrResult.objects.filter(pk=pending.pk, status="running").delete()
+            schedule_ocr_for_saved_input(source)
+            processed += 1
+            continue
+        worker_media_type = worker_source.media_type
+        worker_payload_digest = source_payload_digest(worker_source)
+        worker_payload = bytes(worker_source.payload)
+        outcome = run_paddle_ocr(worker_payload, weights_dir=os.environ.get("PADDLEOCR_WEIGHTS_DIR", ""))
         reauthorized_source = ChatInput.objects.select_related("message", "conversation").filter(
             pk=source.pk,
             owner_id=pending.owner_id,
             revision=pending.source_revision,
+            media_type=worker_media_type,
         ).first()
         current_source = ChatInput.objects.select_related("message", "conversation").filter(
             pk=source.pk,
@@ -438,6 +475,7 @@ def process_pending_ocr(limit=25):
         reauthorized_conversation = resolved_source_conversation(reauthorized_source) if reauthorized_source else None
         if (
             reauthorized_source is None
+            or source_payload_digest(reauthorized_source) != worker_payload_digest
             or reauthorized_conversation is None
             or reauthorized_conversation.owner_id != pending.owner_id
             or reauthorized_conversation.pk != pending.conversation_id
@@ -457,6 +495,7 @@ def process_pending_ocr(limit=25):
             conversation_id=pending.conversation_id,
             source_id=reauthorized_source.pk,
             source_revision=pending.source_revision,
+            source_payload_digest=worker_payload_digest,
         ).update(
             status=outcome["status"],
             reason=outcome.get("reason", "") if outcome["status"] == "failed" else "",
@@ -479,7 +518,7 @@ def apply_ocr_caps(owner, conversation):
         status__in=("complete", "blank", "failed"),
         updated_at__lt=retention_before,
     ).delete()
-    results = list(OcrResult.objects.filter(owner=owner, conversation=conversation).exclude(status="running").order_by("-pk"))
+    results = list(OcrResult.objects.filter(owner=owner, conversation=conversation).order_by("-pk"))
     if len(results) > OCR_MAX_RESULTS_PER_CONVERSATION:
         OcrResult.objects.filter(pk__in=[item.pk for item in results[OCR_MAX_RESULTS_PER_CONVERSATION:]]).delete()
         results = results[:OCR_MAX_RESULTS_PER_CONVERSATION]
@@ -517,6 +556,7 @@ def inspect_ocr_result(owner, conversation, source):
         conversation=conversation,
         source=source,
         source_revision=source.revision,
+        source_payload_digest=source_payload_digest(source),
         operation=OCR_OPERATION,
         engine_version=OCR_ENGINE_VERSION,
         parameters=OCR_PARAMETERS,

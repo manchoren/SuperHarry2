@@ -728,6 +728,7 @@ class OcrResult(models.Model):
         related_name="ocr_results",
     )
     source_revision = models.PositiveBigIntegerField(default=1)
+    source_payload_digest = models.CharField(max_length=64, blank=True, default="")
     operation = models.CharField(max_length=32, default="extract-text")
     engine_version = models.CharField(max_length=64, default="paddleocr-3.3.2-paddlepaddle-3.1.1-pp-ocrv5-en-es-419")
     parameters = models.JSONField(default=dict, blank=True)
@@ -744,7 +745,7 @@ class OcrResult(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=("owner", "conversation", "source", "source_revision", "operation", "engine_version", "parameters"),
+                fields=("owner", "conversation", "source", "source_revision", "source_payload_digest", "operation", "engine_version", "parameters"),
                 name="unique_owner_conversation_ocr_source",
             ),
         ]

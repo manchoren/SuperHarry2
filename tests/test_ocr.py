@@ -365,6 +365,68 @@ class OcrPublicSeamTests(TestCase):
         )
         self.assertEqual(rescheduled.count(), 1)
 
+    def test_payload_mutation_during_processing_rejects_stale_result_and_reschedules_identity(self):
+        from unittest.mock import patch
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import process_pending_ocr, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-payload-mutation-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Payload mutation")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        stale = schedule_ocr_for_saved_input(source)
+
+        def mutate_payload(*args, **kwargs):
+            source.payload = self.image_png((25, 16))
+            source.save(update_fields=("payload",))
+            return {"status": "complete", "text": "late text", "blocks": []}
+
+        with patch("superharry.ocr.run_paddle_ocr", side_effect=mutate_payload):
+            self.assertEqual(process_pending_ocr(), 1)
+
+        self.assertFalse(OcrResult.objects.filter(pk=stale.pk).exists())
+        rescheduled = OcrResult.objects.filter(
+            owner=owner,
+            conversation=conversation,
+            source=source,
+            source_revision=source.revision,
+            status="pending",
+        )
+        self.assertEqual(rescheduled.count(), 1)
+        self.assertNotEqual(rescheduled.get().source_payload_digest, stale.source_payload_digest)
+
+    def test_media_type_mutation_during_processing_rejects_result_without_rescheduling(self):
+        from unittest.mock import patch
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import process_pending_ocr, schedule_ocr_for_saved_input
+
+        owner = get_user_model().objects.create_user(username="ocr-media-mutation-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Media mutation")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        stale = schedule_ocr_for_saved_input(source)
+
+        def mutate_media_type(*args, **kwargs):
+            source.media_type = "text/plain"
+            source.save(update_fields=("media_type",))
+            return {"status": "complete", "text": "late text", "blocks": []}
+
+        with patch("superharry.ocr.run_paddle_ocr", side_effect=mutate_media_type):
+            self.assertEqual(process_pending_ocr(), 1)
+
+        self.assertFalse(OcrResult.objects.filter(pk=stale.pk).exists())
+        self.assertFalse(OcrResult.objects.filter(source=source).exists())
+
     def test_stale_source_revision_is_rejected_during_processing(self):
         from unittest.mock import patch
         from superharry.models import ChatInput, Conversation
@@ -494,6 +556,36 @@ class OcrPublicSeamTests(TestCase):
             OCR_MAX_RESULTS_PER_CONVERSATION,
         )
 
+    def test_running_rows_count_toward_result_cap(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import OCR_MAX_RESULTS_PER_CONVERSATION, apply_ocr_caps
+
+        owner = get_user_model().objects.create_user(username="ocr-running-count-cap-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Running count cap")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        for index in range(OCR_MAX_RESULTS_PER_CONVERSATION + 1):
+            OcrResult.objects.create(
+                owner=owner,
+                conversation=conversation,
+                source=source,
+                source_revision=index + 1,
+                status="running",
+                storage_bytes=0,
+            )
+
+        apply_ocr_caps(owner, conversation)
+
+        self.assertLessEqual(
+            OcrResult.objects.filter(owner=owner, conversation=conversation).count(),
+            OCR_MAX_RESULTS_PER_CONVERSATION,
+        )
+
     def test_public_scheduler_deletes_rows_for_now_mismatched_source(self):
         from superharry.models import ChatInput, Conversation, OcrResult
         from superharry.ocr import schedule_ocr_for_saved_input
@@ -574,6 +666,32 @@ class OcrPublicSeamTests(TestCase):
         schedule_ocr_for_saved_input(second_source)
 
         self.assertFalse(OcrResult.objects.filter(pk=first.pk).exists())
+
+    def test_running_rows_count_toward_storage_cap(self):
+        from superharry.models import ChatInput, Conversation, OcrResult
+        from superharry.ocr import OCR_MAX_STORAGE_BYTES, apply_ocr_caps
+
+        owner = get_user_model().objects.create_user(username="ocr-running-storage-cap-owner")
+        conversation = Conversation.objects.create(owner=owner, title="Running storage cap")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        running = OcrResult.objects.create(
+            owner=owner,
+            conversation=conversation,
+            source=source,
+            source_revision=1,
+            status="running",
+            storage_bytes=OCR_MAX_STORAGE_BYTES + 1,
+        )
+
+        apply_ocr_caps(owner, conversation)
+
+        self.assertFalse(OcrResult.objects.filter(pk=running.pk).exists())
 
     def test_english_and_spanish_runtime_and_provision_identifiers_match(self):
         from superharry.ocr import (

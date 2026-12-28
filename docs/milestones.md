@@ -21,7 +21,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Common image and video attachments preview in the browser; office files and other formats remain downloadable. Exercise the Input detail and PDF preview spacing in desktop and narrow browser viewports according to the [UI contribution guide](ui-contribution.md).
 - Saved PNG and JPEG Conversation sources schedule idempotent OCR after persistence only. Composer and Files-panel uploads preserve PNG/JPEG media types, resolve message-backed attachments through their Conversation, and never create a reply or Chat submission from upload alone.
 - OCR acceptance requires pinned CPU PaddleOCR weight/cache identities, consistent `en`/`es-419` interface and `en`/`es` runtime provisioning with the shared Latin recognition model, bounded process execution and decoding, and Docker evidence for English, Latin American Spanish, rotated text, blank images, malformed input, unavailable weights, pixel limits, and timeout limits. Local fixture tests do not establish deployment acceptance.
-- OCR results are owner and Conversation scoped, reuse only matching source revision and engine parameters, reauthorize reads and writes, clean up deleted or mismatched sources, replace stale terminal/pending work for the current revision through the public scheduler, and apply text/block/storage/count/retention caps immediately during scheduling and processing. OCR text remains available through the approved inspection endpoint and is not silently added to model context.
+- OCR results are owner and Conversation scoped, reuse only matching source revision, payload identity, and engine parameters, reauthorize reads and writes, revalidate media type and payload identity before writing, clean up deleted or mismatched sources, replace stale terminal/pending work for the current revision through the public scheduler, and apply text/block/storage/count/retention caps immediately during scheduling and processing. Running, pending, and terminal rows participate in storage/count accounting. OCR text remains available through the approved inspection endpoint and is not silently added to model context.
 
 ## 3. Skills and isolated execution
 
@@ -60,7 +60,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ### Issue #318 OCR
 
-On Docker Desktop, the disposable image `issue-318-ocr-worker:latest` passed `scripts/ocr_docker_smoke.py` with exact command:
+On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:
 
 ```text
 docker run --rm -e DJANGO_SECRET_KEY=ocr-smoke-only -e DJANGO_DATABASE_PATH=/tmp/ocr-smoke.sqlite3 -e HOME=/opt/paddleocr -e PADDLEX_HOME=/opt/paddleocr -e PADDLEOCR_HOME=/opt/paddleocr issue-318-ocr-worker:latest python scripts/ocr_docker_smoke.py
