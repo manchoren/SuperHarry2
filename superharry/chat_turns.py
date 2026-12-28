@@ -890,7 +890,7 @@ def _queued_run_status(reply, owner, text):
     }
 
 
-def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None):
+def execute_coordinated_message(submission, route_id, max_response_characters, skill, *, reasoning_effort="none", scheduled=False, inputs=None, selected_skill=None, skill_mentions=None, model_selection=None, vision_request=False, remote_vision_approval=False):
     from .chat import stream_reply
 
     reply = submission.reply
@@ -962,8 +962,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 if item.media_type == "text/plain":
                     parts.append({"type": "text", "text": f"Input #{item.pk} ({item.name}):\n" + bytes(item.payload).decode("utf-8")})
                 else:
-                    encoded = base64.b64encode(bytes(item.payload)).decode("ascii")
-                    parts.append({"type": "image_url", "image_url": {"url": f"data:{item.media_type};base64,{encoded}"}})
+                    parts.append({"type": "text", "text": f"Image attachment withheld until vision dispatch is confirmed: {item.name}"})
             context[-1]["content"] = parts
         from .chat import _conversation_sources
         conversation_inputs = list(
@@ -1034,6 +1033,55 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             yield {"model_event": "Conversation context compacted automatically."}
             if estimate_tokens(context) + limits.response_reservation_tokens > capacity:
                 raise GatewayFailure("The request is still too large after context compaction; the original history is intact.")
+        from .vision import has_image_attachment, resolve_chat_vision_dispatch
+        from .vision import is_image_attachment, resolve_native_vision_route, recheck_remote_vision_dispatch
+        from .models import VisionPolicy
+
+        attached_items = list(reply.prompt.attachments.all())
+        if inputs:
+            attached_items.extend(inputs)
+        has_image = has_image_attachment(attached_items)
+        if has_image:
+            try:
+                dispatch_catalog = available_route_catalog()
+            except GatewayFailure:
+                raise GatewayFailure("The model catalog is unavailable.")
+            selection = model_selection or ("scheduled" if scheduled else reply.conversation.preferred_model)
+            selected_route_id = route_id
+            if selection == "free":
+                selected_route_id = settings.CHAT_MODEL
+            elif selection == "auto":
+                from .models import ChatRoute
+                selected_route_id = ChatRoute.active_id()
+            elif isinstance(selection, str) and selection not in {"free", "auto", "superharry-free", "superharry-auto"}:
+                selected_route_id = selection
+            native_route = resolve_native_vision_route(selection, selected_route_id, dispatch_catalog)
+            remote_route = None
+            if remote_vision_approval:
+                policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+                remote_route = recheck_remote_vision_dispatch(
+                    submission.owner,
+                    policy,
+                    dispatch_catalog,
+                )
+            if remote_vision_approval:
+                dispatch_route_id = remote_route if native_route is None else None
+            elif native_route is not None:
+                dispatch_route_id = native_route
+            elif vision_request:
+                dispatch_route_id = None
+            else:
+                dispatch_route_id = route_id
+            if dispatch_route_id is None:
+                raise GatewayFailure("Image inspection is unavailable. The policy or destination changed.")
+            route_id = dispatch_route_id
+            if native_route is not None or remote_route is not None:
+                parts = [{"type": "text", "text": context[-1]["content"]}]
+                for item in attached_items:
+                    if is_image_attachment(item.name, item.media_type):
+                        encoded = base64.b64encode(bytes(item.payload)).decode("ascii")
+                        parts.append({"type": "image_url", "image_url": {"url": f"data:{item.media_type};base64,{encoded}"}})
+                context[-1]["content"] = parts
         kwargs = {"route_id": route_id, "reasoning_effort": reasoning_effort, "on_submit": submission.mark_submitted}
         auto_tool_discovery = scheduled or reply.prompt.auto_tool_discovery
         explicit_skill_names = {

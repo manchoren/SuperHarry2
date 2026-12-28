@@ -2,7 +2,7 @@ import uuid
 import secrets
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -301,6 +301,63 @@ class ChatRoute(models.Model):
     @classmethod
     def select(cls, route_id):
         cls.objects.update_or_create(pk=1, defaults={"route_id": route_id})
+
+
+class VisionPolicy(models.Model):
+    auxiliary_model = models.CharField(
+        max_length=255,
+        default="qwen3.5:4b",
+        help_text="Local auxiliary model used for image inspection.",
+    )
+    ocr_engine = models.CharField(
+        max_length=32,
+        default="paddleocr",
+        choices=(("paddleocr", "CPU PaddleOCR"),),
+    )
+    ocr_device = models.CharField(
+        max_length=16,
+        default="cpu",
+        choices=(("cpu", "CPU"),),
+    )
+    placement = models.CharField(
+        max_length=16,
+        default="adaptive",
+        choices=(("adaptive", "Adaptive"),),
+    )
+    automatic_preparation = models.BooleanField(default=True)
+    max_active_inspections = models.PositiveSmallIntegerField(
+        default=1,
+        validators=(MinValueValidator(1), MaxValueValidator(16)),
+    )
+    idle_seconds = models.PositiveIntegerField(
+        default=300,
+        validators=(MinValueValidator(1), MaxValueValidator(86400)),
+    )
+    remote_opt_in = models.BooleanField(default=False)
+    remote_destination = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Concrete OmniRoute model ID. Routing aliases are not allowed.",
+    )
+
+    class Meta:
+        verbose_name = "vision and auxiliary model policy"
+        verbose_name_plural = "vision and auxiliary model policy"
+
+    def as_dict(self):
+        return {
+            "auxiliary_model": self.auxiliary_model,
+            "ocr_engine": self.ocr_engine,
+            "ocr_device": self.ocr_device,
+            "placement": self.placement,
+            "automatic_preparation": self.automatic_preparation,
+            "max_active_inspections": self.max_active_inspections,
+            "idle_seconds": self.idle_seconds,
+            "remote_opt_in": self.remote_opt_in,
+            "remote_destination": self.remote_destination,
+        }
+
 
 
 class ChatLimits(models.Model):

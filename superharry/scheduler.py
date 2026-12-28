@@ -393,6 +393,7 @@ def _run_due():
             skill,
             scheduled=True,
             inputs=[selected[item] for item in schedule.input_ids],
+            model_selection=route,
         ):
             if isinstance(event, ChatTurnOutcome):
                 outcome = event

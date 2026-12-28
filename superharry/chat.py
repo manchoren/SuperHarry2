@@ -31,7 +31,14 @@ from .gateway_worker import read_gateway_stream
 from .compaction import compact_conversation, context_state, context_token_limit
 from .soul import guidance
 from .memories import relevant_memory_excerpts
-from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile
+from .models import ChatInput, ChatLimits, ChatProcessingAudit, ChatRoute, ChatSubmission, Conversation, ConversationEvent, ConversationWorkspace, Message, ModelFavorite, ModelVisibility, Schedule, ScheduleOccurrence, SkillArtifact, TelegramChatLink, UserProfile, VisionPolicy
+from .vision import (
+    has_image_attachment,
+    is_vision_staff_authorized,
+    resolve_native_vision_route,
+    resolve_chat_vision_dispatch,
+    validate_concrete_remote_destination,
+)
 from .chat_audit import record as record_chat_audit
 from .quota import AdmissionDenied, admit
 from .schedule_time import resolve_wall_time
@@ -1078,6 +1085,9 @@ def page(request, conversation_id=None):
     for option in model_options:
         option_route = conversation_route_id(option["id"])
         option["context_limit"] = context_token_limit(option["id"], option_route, route_catalog, limits)
+        option["native_vision"] = (
+            resolve_native_vision_route(option["id"], option_route, route_catalog) is not None
+        )
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
     route_id = conversation_route_id(model_selection)
@@ -1087,6 +1097,23 @@ def page(request, conversation_id=None):
         active_submission_for_conversation = ChatSubmission.objects.filter(
             owner=request.user, active=True, reply__conversation=conversation,
         ).first()
+    remote_pixel_inspection_available = False
+    approved_remote_destination = ""
+    if is_vision_staff_authorized(request.user):
+        policy = VisionPolicy.objects.get_or_create(pk=1)[0]
+        approved_remote_destination = validate_concrete_remote_destination(
+            policy.remote_destination,
+            route_catalog,
+        ) or ""
+        remote_pixel_inspection_available = (
+            policy.remote_opt_in
+            and bool(approved_remote_destination)
+            and resolve_native_vision_route(
+                model_selection,
+                route_id,
+                route_catalog,
+            ) is None
+        )
     return render(request, "chat.html", {
         "conversation_groups": conversation_groups(request.user, conversation),
         "conversation": conversation,
@@ -1111,6 +1138,8 @@ def page(request, conversation_id=None):
         "available_skills": available_skills,
         "auto_tool_discovery": auto_tool_discovery,
         "auto_accept_browsing": auto_accept_browsing,
+        "remote_pixel_inspection_available": remote_pixel_inspection_available,
+        "approved_remote_destination": approved_remote_destination,
         "available_skill_names": {item["name"] for item in available_skills},
         "submission_id": uuid4(),
         "active_submission_key": active_submission_for_conversation.key if active_submission_for_conversation else None,
@@ -1487,13 +1516,17 @@ def _schedule_detail_return(request, schedule):
 
 
 
-def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
+def stream_message(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none", vision_request=False, remote_vision_approval=False, model_selection=None):
     from .chat_turns import ChatTurnOutcome, execute_coordinated_message
     from .conversation_titles import generate_first_title
 
     execution = execute_coordinated_message(
         submission, route_id, max_response_characters, skill,
         reasoning_effort=reasoning_effort, selected_skill=selected_skill, skill_mentions=skill_mentions,
+        model_selection=model_selection or submission.reply.conversation.preferred_model,
+        vision_request=vision_request,
+        remote_vision_approval=remote_vision_approval,
+        inputs=list(submission.reply.prompt.attachments.all()) if vision_request else None,
     )
     with closing(execution):
         for event in execution:
@@ -1518,8 +1551,19 @@ def stream_message(submission, route_id, max_response_characters, skill, selecte
                 yield json.dumps(event) + "\n"
 
 
-def reply_response(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none"):
-    content = stream_message(submission, route_id, max_response_characters, skill, selected_skill, skill_mentions, reasoning_effort)
+def reply_response(submission, route_id, max_response_characters, skill, selected_skill=None, skill_mentions=None, reasoning_effort="none", vision_request=False, remote_vision_approval=False, model_selection=None):
+    content = stream_message(
+        submission,
+        route_id,
+        max_response_characters,
+        skill,
+        selected_skill,
+        skill_mentions,
+        reasoning_effort,
+        vision_request,
+        remote_vision_approval,
+        model_selection,
+    )
     next(content)
     response = StreamingHttpResponse(content, content_type="application/x-ndjson")
     conversation_id = submission.reply.conversation_id
@@ -1530,7 +1574,7 @@ def reply_response(submission, route_id, max_response_characters, skill, selecte
     return response
 
 
-def start_submission(request, identity, create_reply, prompt_text, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none"):
+def start_submission(request, identity, create_reply, prompt_text, selected_skill=None, skill_mentions=None, route_id=None, reasoning_effort="none", vision_request=False, remote_vision_approval=False, model_selection=None):
     route_id = route_id or ChatRoute.active_id()
     provided_key = request.POST.get("submission_id") or request.headers.get("Idempotency-Key")
     try:
@@ -1594,7 +1638,18 @@ def start_submission(request, identity, create_reply, prompt_text, selected_skil
         return HttpResponse(status=204, headers={"Location": location, "X-Conversation-Title": title})
     audit.stage = "model_gateway"
     audit.save(update_fields=("submission", "conversation", "prompt_message", "assistant_attempt", "stage", "updated_at"))
-    return reply_response(submission, route_id, response_limit, skill, selected_skill, skill_mentions, reasoning_effort)
+    return reply_response(
+        submission,
+        route_id,
+        response_limit,
+        skill,
+        selected_skill,
+        skill_mentions,
+        reasoning_effort,
+        vision_request,
+        remote_vision_approval,
+        model_selection,
+    )
 
 
 def _reject_chat_submission(audit, stage, error_code, *, status=400, message=None):
@@ -1690,7 +1745,15 @@ def send(request, conversation_id=None):
         payload = attachment.read(settings.CHAT_ATTACHMENT_MAX_BYTES + 1)
         if len(payload) > settings.CHAT_ATTACHMENT_MAX_BYTES:
             return _record_early_rejection(request, "malformed_request", "An attachment exceeds the size limit.")
-        media = "application/octet-stream"
+        media = getattr(attachment, "content_type", "") or "application/octet-stream"
+        if media.startswith("image/"):
+            pass
+        elif attachment.name.lower().endswith(".png"):
+            media = "image/png"
+        elif attachment.name.lower().endswith(".jpg") or attachment.name.lower().endswith(".jpeg"):
+            media = "image/jpeg"
+        else:
+            media = "application/octet-stream"
         if attachment.name.lower().endswith(".csv"):
             try:
                 payload.decode("utf-8")
@@ -1698,6 +1761,29 @@ def send(request, conversation_id=None):
             except UnicodeDecodeError:
                 pass
         attachment_data.append((attachment.name[:255], payload, media))
+    has_image = has_image_attachment([
+        {"name": name, "media_type": media}
+        for name, _payload, media in attachment_data
+    ])
+    vision_request = request.POST.get("vision_request") in ("1", "true", "yes", "on")
+    remote_vision_approval = request.POST.get("remote_vision_approval") in ("1", "true", "yes", "on")
+    dispatch_route_id = resolve_chat_vision_dispatch(
+        request.user,
+        model_selection,
+        route_id,
+        route_catalog,
+        has_image,
+        vision_request=vision_request,
+        remote_vision_approval=remote_vision_approval,
+    )
+    if has_image and dispatch_route_id is None:
+        return _record_early_rejection(
+            request,
+            "malformed_request",
+            "Image inspection is unavailable for the selected route.",
+            400,
+        )
+    route_id = dispatch_route_id
     memory_enabled = conversation is None and request.POST.get("memory_enabled", "on") == "on"
     auto_tool_discovery = request.POST.get("auto_tool_discovery", "on") != "off"
     auto_accept_browsing = request.POST.get("auto_accept_browsing") == "on"
@@ -1744,7 +1830,19 @@ def send(request, conversation_id=None):
         identity += ("auto_tool_discovery", False)
     if auto_accept_browsing:
         identity += ("auto_accept_browsing", True)
-    return start_submission(request, identity, create_reply, text, selected_skill, skill_mentions, route_id, reasoning_effort)
+    return start_submission(
+        request,
+        identity,
+        create_reply,
+        text,
+        selected_skill,
+        skill_mentions,
+        route_id,
+        reasoning_effort,
+        vision_request,
+        remote_vision_approval,
+        model_selection,
+    )
 
 
 @never_cache

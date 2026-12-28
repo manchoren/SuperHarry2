@@ -5,7 +5,7 @@
 {% block ui_content %}
 <header class="sh-heading settings-heading"><div><h1>{% translate "Settings" %}</h1><p class="sh-muted">{% translate "Manage your profile, password, and agent guidance." %}</p></div></header>
 
-<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="{% translate 'Settings sections' %}"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>{% translate "Profile" %}</a><a id="telegram-tab" href="#telegram" role="tab" aria-controls="telegram" aria-selected="{% if active_settings_section == "telegram" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "telegram" %}0{% else %}-1{% endif %}"{% if active_settings_section == "telegram" %} class="is-active" aria-current="page"{% endif %}>{% translate "Telegram" %}</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>{% translate "Agent" %}</a>{% if can_manage_models %}<a id="workspaces-tab" href="#workspaces" role="tab" aria-controls="workspaces" aria-selected="false" tabindex="-1">{% translate "Workspaces" %}</a><a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">{% translate "Models" %}</a>{% endif %}</nav>
+<nav class="sh-tabs" data-settings-tabs role="tablist" aria-label="{% translate 'Settings sections' %}"><a id="profile-tab" href="#profile" role="tab" aria-controls="profile" aria-selected="{% if active_settings_section == "profile" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "profile" %}0{% else %}-1{% endif %}"{% if active_settings_section == "profile" %} class="is-active" aria-current="page"{% endif %}>{% translate "Profile" %}</a><a id="telegram-tab" href="#telegram" role="tab" aria-controls="telegram" aria-selected="{% if active_settings_section == "telegram" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "telegram" %}0{% else %}-1{% endif %}"{% if active_settings_section == "telegram" %} class="is-active" aria-current="page"{% endif %}>{% translate "Telegram" %}</a><a id="agent-tab" href="#agent" role="tab" aria-controls="agent" aria-selected="{% if active_settings_section == "agent" %}true{% else %}false{% endif %}" tabindex="{% if active_settings_section == "agent" %}0{% else %}-1{% endif %}"{% if active_settings_section == "agent" %} class="is-active" aria-current="page"{% endif %}>{% translate "Agent" %}</a>{% if can_manage_models %}<a id="workspaces-tab" href="#workspaces" role="tab" aria-controls="workspaces" aria-selected="false" tabindex="-1">{% translate "Workspaces" %}</a><a id="models-tab" href="#models" role="tab" aria-controls="models" aria-selected="false" tabindex="-1">{% translate "Models" %}</a>{% endif %}{% if can_manage_vision %}<a id="vision-tab" href="#vision" role="tab" aria-controls="vision" aria-selected="false" tabindex="-1">{% translate "Vision" %}</a>{% endif %}</nav>
 <div class="settings-grid">
   <section class="profile-settings-panel{% if active_settings_section == "profile" %} is-active{% endif %}" id="profile" role="tabpanel" aria-labelledby="profile-heading">
     <div class="profile-settings-columns">
@@ -170,6 +170,43 @@
       <button class="sh-button sh-button-primary" type="submit">{% translate "Save workspace limits" %}</button>
     </form>
   </section>
+  {% endif %}
+  {% if can_manage_vision %}
+  <section class="settings-card sh-card settings-vision-card" id="vision" role="tabpanel" aria-labelledby="vision-heading">
+    <h2 id="vision-heading">{% translate "Vision and auxiliary model" %}</h2>
+    <p class="sh-muted">{% translate "Configure local inspection defaults. Remote inspection requires explicit staff opt-in and a concrete OmniRoute vision route." %}</p>
+    <form method="post" action="{% url 'settings-vision-policy' %}" class="vision-policy-form sh-stack" data-vision-policy-form>
+      {% csrf_token %}
+      <label class="sh-field" for="vision-auxiliary-model">{% translate "Local auxiliary model" %}
+        <input id="vision-auxiliary-model" name="auxiliary_model" maxlength="255" value="{{ vision_policy.auxiliary_model }}" required>
+      </label>
+      <label class="sh-field" for="vision-ocr-engine">{% translate "OCR engine" %}
+        <select id="vision-ocr-engine" name="ocr_engine"><option value="paddleocr" selected>{% translate "CPU PaddleOCR" %}</option></select>
+      </label>
+      <label class="sh-field" for="vision-ocr-device">{% translate "OCR placement" %}
+        <select id="vision-ocr-device" name="ocr_device"><option value="cpu" selected>{% translate "CPU" %}</option></select>
+      </label>
+      <label class="sh-field" for="vision-placement">{% translate "Model placement" %}
+        <select id="vision-placement" name="placement"><option value="adaptive" selected>{% translate "Adaptive" %}</option></select>
+      </label>
+      <label class="sh-check" for="vision-automatic-preparation"><input id="vision-automatic-preparation" type="checkbox" name="automatic_preparation" value="1"{% if vision_policy.automatic_preparation %} checked{% endif %}><span>{% translate "Prepare automatically" %}</span></label>
+      <label class="sh-field" for="vision-active-inspections">{% translate "Maximum active inspections" %}
+        <input id="vision-active-inspections" type="number" min="1" max="16" step="1" name="max_active_inspections" value="{{ vision_policy.max_active_inspections }}" required>
+      </label>
+      <label class="sh-field" for="vision-idle-seconds">{% translate "Idle unload seconds" %}
+        <input id="vision-idle-seconds" type="number" min="1" max="86400" step="1" name="idle_seconds" value="{{ vision_policy.idle_seconds }}" required>
+      </label>
+      <label class="sh-check" for="vision-remote-opt-in"><input id="vision-remote-opt-in" type="checkbox" name="remote_opt_in" value="1"{% if vision_policy.remote_opt_in %} checked{% endif %}><span>{% translate "I explicitly opt in to remote inspection" %}</span></label>
+      <label class="sh-field" for="vision-remote-destination">{% translate "OmniRoute vision destination" %}
+        <input id="vision-remote-destination" name="remote_destination" maxlength="255" value="{{ vision_policy.remote_destination }}" placeholder="provider/concrete-model">
+        <small class="sh-muted">{% translate "Use a concrete route ID, never Free or Auto." %}</small>
+      </label>
+      <p class="vision-policy-feedback settings-feedback" role="status" aria-live="polite" data-vision-policy-feedback hidden></p>
+      <button class="sh-button sh-button-primary" type="submit">{% translate "Save vision policy" %}</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if can_manage_models %}
   <section class="settings-card sh-card settings-models-card" id="models" role="tabpanel" aria-labelledby="models-heading" data-models-panel>
     <div class="settings-models-heading">
       <div><h2 id="models-heading">{% translate "Models" %}</h2><p class="sh-muted">{% translate "Control which gateway models users can newly select. Your star remains personal." %}</p></div>

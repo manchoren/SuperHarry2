@@ -40,6 +40,16 @@ _Avoid_: Selected model, default model
 The global catalog setting that controls whether a concrete model can be newly selected.
 _Avoid_: Provider health, route configuration
 
+**Vision policy**:
+Server-side auxiliary inspection settings, including the local model, OCR engine, placement, preparation, active-inspection and idle limits, and remote opt-in destination.
+It is independent of Conversation model selection.
+
+**Native vision**:
+The chat request path for confirmed image support on every concrete candidate route. Missing metadata or mixed candidate support disables native vision instead of guessing.
+
+**Remote vision destination**:
+A concrete OmniRoute route with confirmed vision support that staff explicitly opt into. Free and Auto aliases are prohibited.
+
 ## Skills and files
 
 **Skill operation**
