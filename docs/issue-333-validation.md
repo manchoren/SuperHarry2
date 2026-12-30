@@ -17,6 +17,8 @@ Result: passed with `PASS: Mermaid SVG and PNG downloads, themes, reopen, inert 
 The controlled Chromium smoke downloaded and reopened SVG and PNG files in light and dark themes. It verified rendered text, valid PNG payloads, inert SVG payloads, and no external page requests.
 It reopens the downloaded files directly when Chromium permits file URLs and falls back to validated in-memory content.
 SVG exports remove executable elements, event handlers, external links, external resource attributes and external presentation URLs. Diagram source and export limits protect the browser from oversized or excessively complex renders.
+CSS escape sequences in imports, resource URLs and presentation attributes are decoded before rejection. HTML Mermaid labels are converted to inert SVG text so labels remain present in SVG and PNG exports.
+Reopened SVG pages are checked for the diagram labels and active-content markers. Reopened PNG pages are checked for image labels, natural dimensions, nonblank pixels and multiple rendered colors, with external requests collected across the browser context.
 
 ## Red-green evidence
 

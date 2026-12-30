@@ -518,13 +518,29 @@ function validateMermaidSource(source) {
 }
 
 function sanitizeMermaidStyle(styleText) {
-  return String(styleText || "")
+  const text = String(styleText || "");
+  const decoded = decodeCssEscapes(text).replace(/\/\*[\s\S]*?\*\//g, "");
+  const normalized = decoded.toLowerCase();
+  if (
+    /@import\b|expression\s*\(|(?:-moz-binding|behavior)\s*:|(?:javascript|vbscript|data|https?|ftp|file)\s*:|^\/\//m.test(normalized)
+  ) return "";
+  const urls = Array.from(normalized.matchAll(/url\s*\(\s*(['"]?)(.*?)\1\s*\)/gi));
+  if (urls.some(match => {
+    const url = decodeCssEscapes(match[2].trim()).toLowerCase();
+    return url && !url.startsWith("#");
+  })) return "";
+  return text
     .replace(/@import[^;]*;?/gi, "")
     .replace(/expression\s*\([^)]*\)/gi, "")
     .replace(/(?:-moz-binding|behavior)\s*:[^;]*(?:;|$)/gi, "")
-    .replace(/url\s*\(\s*(['"]?)(?!#)[^)]+\1\s*\)/gi, "")
-    .replace(/url\s*\(\s*(['"]?)javascript:[^)]+\1\s*\)/gi, "")
-    .replace(/url\s*\(\s*(['"]?)data:[^)]+\1\s*\)/gi, "");
+    .replace(/url\s*\(\s*(['"]?)[^)]*\1\s*\)/gi, "");
+}
+
+function decodeCssEscapes(text) {
+  return String(text || "").replace(/\\([0-9a-f]{1,6})(?:\r\n|[ \n\r\t\f]?)/gi, (match, hex) => {
+    const codePoint = parseInt(hex, 16);
+    return codePoint === 0 || codePoint > 0x10ffff ? "\uFFFD" : String.fromCodePoint(codePoint);
+  }).replace(/\\([^\r\n\f0-9a-f])/gi, "$1");
 }
 
 function appendAssistantText(container, text) {
@@ -543,15 +559,36 @@ function appendAssistantText(container, text) {
 function sanitizeMermaidSvg(svgText) {
   const parsed = new DOMParser().parseFromString(svgText, "image/svg+xml");
   if (parsed.querySelector("parsererror")) throw new Error("The diagram SVG could not be parsed.");
-  parsed.querySelectorAll("script, foreignObject, iframe, object, embed, link, meta, image, animate, animateTransform, set, discard").forEach(node => node.remove());
+  parsed.querySelectorAll("foreignObject").forEach(node => {
+    const label = (node.textContent || "").replace(/\s+/g, " ").trim();
+    if (!label) {
+      node.remove();
+      return;
+    }
+    const text = parsed.createElementNS("http://www.w3.org/2000/svg", "text");
+    const x = Number.parseFloat(node.getAttribute("x") || "0");
+    const y = Number.parseFloat(node.getAttribute("y") || "0");
+    const width = Number.parseFloat(node.getAttribute("width") || "0");
+    const height = Number.parseFloat(node.getAttribute("height") || "0");
+    text.setAttribute("x", String(Number.isFinite(x + width / 2) ? x + width / 2 : 0));
+    text.setAttribute("y", String(Number.isFinite(y + height / 2) ? y + height / 2 : 0));
+    text.setAttribute("text-anchor", "middle");
+    text.setAttribute("dominant-baseline", "middle");
+    text.textContent = label;
+    node.replaceWith(text);
+  });
+  parsed.querySelectorAll("script, iframe, object, embed, link, meta, image, animate, animateTransform, set, discard").forEach(node => node.remove());
   parsed.querySelectorAll("*").forEach(node => {
     for (const attribute of Array.from(node.attributes)) {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim();
-      const externalUrl = /(?:^|[\s("' ])(?:javascript|vbscript|data|https?|ftp|file):|^\/\//i.test(value);
+      const decodedValue = decodeCssEscapes(value).replace(/\/\*[\s\S]*?\*\//g, "");
+      const lowerDecodedValue = decodedValue.toLowerCase();
+      const externalUrl = /(?:^|[\s("' ])(?:javascript|vbscript|data|https?|ftp|file):|^\/\//i.test(lowerDecodedValue);
       const resourceAttribute = ["href", "xlink:href", "src", "poster", "action", "formaction", "background", "data"].includes(name);
       const presentationAttribute = ["fill", "stroke", "filter", "clip-path", "mask", "marker", "marker-start", "marker-mid", "marker-end", "cursor", "color-profile"].includes(name);
-      if (name.startsWith("on") || name === "xml:base" || externalUrl || resourceAttribute && !value.startsWith("#")) {
+      const escapedResourceValue = decodedValue.trim();
+      if (name.startsWith("on") || name === "xml:base" || externalUrl || resourceAttribute && !escapedResourceValue.startsWith("#")) {
         node.removeAttribute(attribute.name);
       }
       if (name === "style") {
@@ -559,8 +596,12 @@ function sanitizeMermaidSvg(svgText) {
         if (safeStyle) node.setAttribute(attribute.name, safeStyle);
         else node.removeAttribute(attribute.name);
       }
-      if (presentationAttribute && /url\s*\(/i.test(value) && !/^url\s*\(\s*(['"]?)#[^)]*\1\s*\)$/i.test(value)) {
-        node.removeAttribute(attribute.name);
+      if (presentationAttribute) {
+        const presentationUrls = Array.from(lowerDecodedValue.matchAll(/url\s*\(\s*(['"]?)(.*?)\1\s*\)/gi));
+        if (presentationUrls.some(match => {
+          const url = decodeCssEscapes(match[2].trim()).toLowerCase();
+          return url && !url.startsWith("#");
+        })) node.removeAttribute(attribute.name);
       }
     }
     if (node.localName === "style") {

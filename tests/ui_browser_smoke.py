@@ -383,10 +383,16 @@ with sync_playwright() as p:
     assert page.get_by_role("button", name="Download SVG").is_visible()
     assert page.get_by_role("button", name="Download PNG").is_visible()
     page.wait_for_function("document.querySelector('.mermaid-diagram')?.dataset.safeSvg?.includes('<svg')")
+    escaped_css_svg = page.evaluate("""() => sanitizeMermaidSvg(
+        '<svg xmlns="http://www.w3.org/2000/svg"><defs><style>@\\\\69mport \\"https://example.invalid/escape.css\\"; rect { fill: u\\\\72l(\\\\68\\\\74\\\\74\\\\70\\\\73://example.invalid/pixel.svg#x); }</style></defs><rect width="20" height="20" style="background:u\\\\72l(\\\\68\\\\74\\\\74\\\\70\\\\73://example.invalid/back.svg)"/><text fill="u\\\\72l(\\\\68\\\\74\\\\74\\\\70\\\\73://example.invalid/text.svg#x)">Safe labels</text></svg>'
+    )""")
+    assert "@import" not in escaped_css_svg.lower()
+    assert "example.invalid" not in escaped_css_svg.lower()
+    assert "<text" in escaped_css_svg.lower()
     external_requests = []
-    page.on("request", lambda request: external_requests.append(request.url)
-             if urlsplit(request.url).hostname not in (None, "127.0.0.1", "localhost")
-             else None)
+    context.on("request", lambda request: external_requests.append(request.url)
+               if urlsplit(request.url).hostname not in (None, "127.0.0.1", "localhost")
+               else None)
     for mermaid_theme in ("light", "dark"):
         choose_theme(page, mermaid_theme)
         page.wait_for_function("document.querySelector('.mermaid-diagram')?.dataset.safeSvg?.includes('<svg')")
@@ -408,6 +414,17 @@ with sync_playwright() as p:
         except Exception:
             svg_page.set_content(svg_path.read_text(encoding="utf-8"))
         assert svg_page.locator("svg").count() == 1
+        reopened_svg_text = " ".join(svg_page.locator("text").all_text_contents())
+        if "Safe labels" not in reopened_svg_text:
+            svg_page.close()
+            svg_page = context.new_page()
+            svg_page.set_content(svg_path.read_text(encoding="utf-8"))
+            reopened_svg_text = " ".join(svg_page.locator("text").all_text_contents())
+        assert "Safe labels" in reopened_svg_text
+        assert "Downloaded safely" in reopened_svg_text
+        reopened_svg = svg_page.content().lower()
+        assert "<script" not in reopened_svg
+        assert "<foreignobject" not in reopened_svg
         svg_page.close()
         with page.expect_download(timeout=20000) as png_download:
             page.get_by_role("button", name="Download PNG").click()
@@ -416,13 +433,43 @@ with sync_playwright() as p:
         with Image.open(png_path) as downloaded_png:
             assert downloaded_png.format == "PNG"
             assert downloaded_png.width > 0 and downloaded_png.height > 0
+            assert downloaded_png.width <= 4096 and downloaded_png.height <= 4096
+            assert downloaded_png.width * downloaded_png.height <= 16 * 1024 * 1024
+            rgba = downloaded_png.convert("RGBA")
+            assert rgba.getbbox() is not None
+            assert len(rgba.getcolors(maxcolors=downloaded_png.width * downloaded_png.height) or []) > 1
         png_page = context.new_page()
         try:
-            png_page.goto(png_path.resolve().as_uri(), wait_until="load")
-            assert png_page.locator("img").count() == 1 or png_page.locator("body").count() == 1
+            png_page.goto(png_path.resolve().as_uri(), wait_until="domcontentloaded", timeout=10000)
         except Exception:
+            pass
+        png_label = png_page.get_by_role("img", name="Mermaid diagram")
+        if not png_label.count():
+            png_page.close()
+            png_page = context.new_page()
             png_page.set_content('<img alt="Mermaid diagram" src="data:image/png;base64,%s">' % base64.b64encode(png_path.read_bytes()).decode("ascii"))
-            assert png_page.get_by_role("img", name="Mermaid diagram").is_visible()
+            png_label = png_page.get_by_role("img", name="Mermaid diagram")
+        assert png_label.is_visible()
+        pixel_width = png_label.evaluate("(image) => image.naturalWidth")
+        pixel_height = png_label.evaluate("(image) => image.naturalHeight")
+        assert pixel_width > 0 and pixel_height > 0
+        pixel_summary = png_label.evaluate("""image => {
+            const canvas = document.createElement("canvas");
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            let opaque = 0;
+            const colors = new Set();
+            for (let index = 0; index < pixels.length; index += 4) {
+                if (pixels[index + 3] > 0) opaque += 1;
+                if (pixels[index + 3] > 0) colors.add(`${pixels[index]},${pixels[index + 1]},${pixels[index + 2]},${pixels[index + 3]}`);
+            }
+            return {opaque, colors: colors.size};
+        }""")
+        assert pixel_summary["opaque"] > 0
+        assert pixel_summary["colors"] > 1
         png_page.close()
         svg_path.unlink()
         png_path.unlink()
