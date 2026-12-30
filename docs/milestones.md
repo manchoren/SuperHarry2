@@ -16,7 +16,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 - Users can create, inspect, edit, and delete only their own memories.
 - New conversations default to memory use; the choice can be disabled before the first message and is immutable after the conversation starts.
-- Web and Telegram conversations receive a short title from the first user message through the same model route in the account's interface language. Verify fallback on title failure and no regeneration on later messages.
+- Web and Telegram conversations receive a short title from the first user message through the same model route in the account's interface language. Verify reply completion before title generation finishes, automatic sidebar refresh, one retry on timeout, fallback on repeated failure and no regeneration on later messages.
 - Uploaded and generated files remain owner-scoped except for the documented administrator file-history exception. Downloads, individual deletion, period deletion, and audit visibility enforce server-side authorization.
 - Common image and video attachments preview in the browser; office files and other formats remain downloadable. Exercise the Input detail and PDF preview spacing in desktop and narrow browser viewports according to the [UI contribution guide](ui-contribution.md).
 - Saved PNG and JPEG Conversation sources schedule idempotent OCR after persistence only. Composer and Files-panel uploads preserve PNG/JPEG media types, resolve message-backed attachments through their Conversation, and never create a reply or Chat submission from upload alone.

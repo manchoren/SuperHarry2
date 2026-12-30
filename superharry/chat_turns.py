@@ -129,6 +129,8 @@ def requested_tool_definitions(arguments, available_tools, active_tools):
     }
 
 
+MAX_SKILL_INVOCATIONS = 50
+
 DOCUMENT_FAMILY_ALIASES = {
     "read-docx": ("docx", "read"),
     "create-docx": ("docx", "create"),
@@ -1022,7 +1024,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 or reason in {"approval_timeout", "approval_invalid", "worker_offline", "wait_expired", "delivery_uncertain", "browser_consent_expired"}
                 or bool(outcome.get("external_action_uncertain"))
                 or not job.repository_skill or bool(job.execution_payload.get("action_request"))
-                or skill_invocation_count >= 3
+                or skill_invocation_count >= MAX_SKILL_INVOCATIONS
             )
             return json.dumps({
                 "status": outcome["status"], "skill": name, "operation": operation,
@@ -1391,6 +1393,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             if break_execution or not submission_can_continue():
                 cancelled = True
                 break
+            skills_before_round = skill_invocation_count
             followup = None
             cancellation_token = _STREAM_CANCELLATION_CHECK.set(cancellation_check)
             try:
@@ -1485,7 +1488,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                         text_seen = False
                         ChatProcessingAudit.objects.filter(submission=submission, state=ChatProcessingAudit.State.PROCESSING).update(stage=ChatProcessingAudit.Stage.TOOL_DISPATCH)
                         allowed = {tool["function"]["name"] for tool in kwargs.get("tools", [])}
-                        if tool_rounds >= 8:
+                        if tool_rounds >= 8 and call.get("name") != "invoke_skill":
                             raise ToolBudgetExhausted(
                                 "The bounded tool-call budget was exhausted. Submit a new Chat message to retry."
                             )
@@ -1818,12 +1821,12 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                     })
                                 skill_invocations.add(skill_invocation_key)
                                 skill_invocation_count += 1
-                                if skill_invocation_count > 3:
+                                if skill_invocation_count > MAX_SKILL_INVOCATIONS:
                                     raise SkillInvocationRejection({
                                         "status": "rejected",
                                         "error_code": "retry_budget_exhausted",
                                         "retryable": False,
-                                        "message": "The bounded same-turn skill recovery retry budget was exhausted.",
+                                        "message": "The skill invocation limit for this turn was reached.",
                                         "guidance": "Submit a new Chat message to try the request again.",
                                     })
                                 args["name"] = resolved_skill_name
@@ -2495,7 +2498,8 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 break
             if followup is None:
                 break
-            tool_rounds += 1
+            if skill_invocation_count == skills_before_round or skill_invocation_count > MAX_SKILL_INVOCATIONS:
+                tool_rounds += 1
             if tool_rounds > 8:
                 raise ToolBudgetExhausted(
                     "The bounded tool-call budget was exhausted. Submit a new Chat message to retry."

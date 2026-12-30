@@ -36,6 +36,43 @@ class ContextUsageTests(SimpleTestCase):
         self.assertEqual(state["response_reservation_tokens"], 2048)
 
 
+class TitleWorkerTests(TransactionTestCase):
+    def test_background_title_reaches_sidebar(self):
+        from threading import Event
+        from superharry import conversation_titles
+        from superharry.models import Conversation, Message
+
+        owner = get_user_model().objects.create_user(username="title-owner")
+        self.client.force_login(owner)
+        conversation = Conversation.objects.create(owner=owner, title="Trip ideas")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Trip ideas")
+        reply = conversation.messages.create(role=Message.Role.ASSISTANT, prompt=prompt, content="OK")
+        started, release = Event(), Event()
+
+        def delayed_title(*args, **kwargs):
+            started.set()
+            if not release.wait(5):
+                return []
+            return ["Travel plans"]
+
+        with patch.object(conversation_titles, "stream_reply", delayed_title):
+            future = conversation_titles.generate_first_title(reply, "test/model")
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertFalse(future.done())
+                self.assertEqual(self.client.get("/chat/status/").json()["conversations"][0]["title"], "Trip ideas")
+            finally:
+                release.set()
+                future.result(timeout=5)
+        self.assertEqual(self.client.get("/chat/status/").json()["conversations"][0]["title"], "Travel plans")
+
+
+def run_title_inline(worker, *args):
+    from superharry.conversation_titles import _request_title
+
+    _request_title(*args)
+
+
 class ChatTests(TestCase):
     def test_clock_skill_returns_live_time_in_configured_zone(self):
         from datetime import datetime
@@ -63,7 +100,29 @@ class ChatTests(TestCase):
         self.assertTrue(any(question in m["content"] for m in messages if m["role"] == "user"))
         self.assertTrue(any("+05:45 (Asia/Kathmandu)" in m["content"] for m in messages if m["role"] == "tool"))
 
-    def test_precreated_telegram_conversation_gets_english_title(self):
+    def test_title_runs_after_reply_and_retries_timeout(self):
+        from superharry.models import Conversation
+
+        with patch("superharry.conversation_titles._executor.submit") as submit:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post("/chat/send/", {"message": "Trip ideas"})
+                b"".join(response.streaming_content)
+            self.assertEqual(len(self.requests), 1)
+            submit.assert_called_once()
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertEqual(conversation.title, "Trip ideas")
+        _, *args = submit.call_args.args
+        from superharry.conversation_titles import _request_title
+        with patch("superharry.conversation_titles.stream_reply",
+                   side_effect=[TimeoutError(), ["Travel plans"]]) as stream:
+            _request_title(*args)
+        self.assertEqual(stream.call_count, 2)
+        self.assertEqual(stream.call_args.kwargs["total_timeout"], 120)
+        conversation.refresh_from_db()
+        self.assertEqual(conversation.title, "Travel plans")
+
+    @patch("superharry.conversation_titles._executor.submit", side_effect=run_title_inline)
+    def test_precreated_telegram_conversation_gets_english_title(self, submit):
         from superharry.models import Conversation
 
         conversation = Conversation.objects.create(
@@ -76,7 +135,8 @@ class ChatTests(TestCase):
         self.assertIn("English", self.requests[-1][2]["messages"][0]["content"])
         self.assertEqual(conversation.title, "Hello there")
 
-    def test_title_timeout_preserves_saved_answer_and_fallback(self):
+    @patch("superharry.conversation_titles._executor.submit", side_effect=run_title_inline)
+    def test_title_timeout_preserves_saved_answer_and_fallback(self, submit):
         from superharry.models import Conversation
 
         with patch("superharry.conversation_titles.stream_reply", side_effect=TimeoutError):
@@ -87,7 +147,8 @@ class ChatTests(TestCase):
         self.assertEqual(conversation.title, "Trip ideas")
         self.assertEqual(conversation.messages.order_by("pk").last().content, "Hello there")
 
-    def test_first_title_uses_chat_route_and_profile_language_once(self):
+    @patch("superharry.conversation_titles._executor.submit", side_effect=run_title_inline)
+    def test_first_title_uses_chat_route_and_profile_language_once(self, submit):
         from superharry.models import Conversation, UserProfile
 
         UserProfile.objects.update_or_create(user=self.user, defaults={"interface_language": "es-419"})
@@ -548,6 +609,37 @@ class ChatTests(TestCase):
             output = ''.join(json.loads(chunk).get('text', '') for chunk in ambiguous.streaming_content)
             self.assertIn('Which file should I use?', output)
             self.assertEqual(SkillRun.objects.filter(owner=self.user, skill_name=skill.name).count(), 1)
+
+    def test_skill_invocation_limit(self):
+        from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
+
+        conversation = Conversation.objects.create(owner=self.user, title="Rejected conversion retries")
+        prompt = Message.objects.create(conversation=conversation, role="user", content="Earlier PDF")
+        selected = ChatInput.objects.create(
+            owner=self.user,
+            message=prompt,
+            name="selected.pdf",
+            media_type="application/pdf",
+            payload=b"%PDF- synthetic",
+        )
+
+        for index in range(51):
+            args = {
+                "name": "convert",
+                "input": json.dumps({"operation": "pdf-to-docx", "parameters": {"filename": f"file{index}.docx"}}),
+                "input_ids": [selected.pk],
+            }
+            call = {"index": 0, "id": str(index), "function": {"name": "invoke_skill", "arguments": json.dumps(args)}}
+            event = {"choices": [{"delta": {"tool_calls": [call]}}]}
+            self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n'))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory), patch(
+            "superharry.skill_lifecycle.execution_outcome", return_value={"status": "complete", "output": "Ready"}
+        ):
+            response = self.client.post(f"/chat/{conversation.pk}/send/", {"message": "Convert the PDF repeatedly"})
+            list(response.streaming_content)
+        self.assertEqual(SkillRun.objects.filter(owner=self.user).count(), 50)
+        self.assertIn("retry_budget_exhausted", str(self.requests[-1][2]["messages"]))
 
     def test_convert_invalid_parameter_and_duplicate_retry_are_structured(self):
         from superharry.models import ChatInput, Conversation, Message, SkillOutbox, SkillRun
