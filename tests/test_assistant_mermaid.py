@@ -15,4 +15,6 @@ class AssistantMermaidSeamTests(SimpleTestCase):
         self.assertIn("vendor/mermaid.min.js", template)
         self.assertIn("renderMermaidBlocks", script)
         self.assertIn("MAX_MERMAID_SOURCE_LENGTH", script)
-        self.assertNotRegex(script, r'if \(event\.activity\)\s*\{\s*answerSource = "";')
+        self.assertIn("let answerSegmentStart = 0", script)
+        self.assertIn("let spanningMermaid = null", script)
+        self.assertNotRegex(script, r"(?m)^\s*answerSource\s*=.*")

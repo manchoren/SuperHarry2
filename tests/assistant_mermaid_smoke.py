@@ -89,9 +89,11 @@ def main():
           const output = article.querySelector("[data-assistant-source]");
           const encoder = new TextEncoder();
           const events = [
+            {text: "Before tool.\\n"},
             {text: "```mermaid\\nflowchart TD\\n A[Start]"},
             {activity: {kind: "tool", label: "Search", state: "complete"}},
             {text: " --> B[Done]\\n```"},
+            {text: " After tool."},
             {done: true},
           ];
           const stream = new ReadableStream({
@@ -108,6 +110,14 @@ def main():
         assert page.locator(".mermaid-source-incomplete").count() >= 1
         assert page.locator(".mermaid-render-error").count() == 2
         assert page.locator(".assistant-response a, .assistant-response script, .assistant-response foreignObject").count() == 0
+        streamed_article = page.locator("#messages article").nth(11)
+        assert streamed_article.inner_text().count("Before tool.") == 1
+        assert streamed_article.inner_text().count("After tool.") == 1
+        assert streamed_article.locator(".mermaid-block[data-mermaid-source]").evaluate_all(
+            """elements => elements.filter(element =>
+              element.dataset.mermaidSource === "flowchart TD\\n A[Start] --> B[Done]"
+            ).length"""
+        ) == 1
         assert not external_requests
 
         page.locator("body").evaluate("(body) => body.dataset.theme = 'dark'")

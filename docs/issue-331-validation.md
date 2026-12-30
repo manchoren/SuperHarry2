@@ -10,6 +10,7 @@ Issue #331 adds local, safe Mermaid rendering to web chat assistant responses.
 - Diagram source length, line count and statement complexity are bounded. Failure and oversized cases preserve the Mermaid source and show a subtle error.
 - Chromium smoke coverage exercises representative flowchart, sequence, class, state, ER, Gantt, pie and Git graph diagrams.
 - Smoke coverage also exercises an incomplete sequence fence, unsafe input, an oversized block, theme refresh, page reload, and Mermaid source split across an interleaved tool activity event.
+- Streamed text and Mermaid segments are asserted once across interleaved tool activity: the cumulative source remains intact, activity remains in the event order, and repeated text or diagram source markers are not emitted.
 
 ## Commands
 

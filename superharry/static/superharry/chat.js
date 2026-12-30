@@ -645,24 +645,20 @@ function appendMessage(role, text, state = null) {
 function ensureAssistantActivity(output) {
   const article = output.parentElement;
   if (!article) return null;
+  let completed = null;
   if (output.classList?.contains("assistant-response") && output.hasChildNodes()) {
-    const completed = document.createElement("div");
+    completed = document.createElement("div");
     completed.className = "assistant-response";
     completed.dataset.assistantSource = "true";
     completed.dataset.assistantSourceValue = output.dataset.assistantSourceValue || "";
     while (output.firstChild) completed.append(output.firstChild);
     article.insertBefore(completed, output);
   }
-  if (output.hasChildNodes()) {
-    const paragraph = document.createElement("p");
-    while (output.firstChild) paragraph.append(output.firstChild);
-    article.insertBefore(paragraph, output);
-  }
   const activity = document.createElement("div");
   activity.className = "assistant-activity sh-assistant-activity";
   activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
   article.insertBefore(activity, output);
-  return activity;
+  return {element: activity, completed};
 }
 
 function updateLiveActivityRow(rows, row) {
@@ -884,6 +880,8 @@ async function readReply(body, output) {
   let pending = "";
   let answerArrived = false;
   let answerSource = "";
+  let answerSegmentStart = 0;
+  let spanningMermaid = null;
   const runningTools = new Map();
   let block = null;
   try {
@@ -907,7 +905,31 @@ async function readReply(body, output) {
           const isTool = row.kind === "tool";
           const previous = isTool && row.state !== "running" && runningTools.get(row.label);
           if (!previous && (!block || output.hasChildNodes())) {
-            block = {element: ensureAssistantActivity(output), rows: []};
+            const ensured = ensureAssistantActivity(output);
+            if (ensured) block = {element: ensured.element, rows: []};
+            if (ensured?.completed) {
+              const openingPattern = /^```[ \t]*mermaid[ \t]*\r?$/gm;
+              let opening = null;
+              let match;
+              while ((match = openingPattern.exec(answerSource))) {
+                const closingPattern = /^```[ \t]*\r?$/gm;
+                closingPattern.lastIndex = openingPattern.lastIndex;
+                const closing = closingPattern.exec(answerSource);
+                if (!closing) {
+                  opening = match;
+                  break;
+                }
+              }
+              if (opening) {
+                spanningMermaid = {
+                  anchor: ensured.completed,
+                  start: answerSegmentStart,
+                  openingIndex: opening.index,
+                  contentStart: openingPattern.lastIndex,
+                };
+              }
+            }
+            answerSegmentStart = answerSource.length;
           }
           const target = previous || block;
           if (previous) runningTools.delete(row.label);
@@ -976,7 +998,27 @@ async function readReply(body, output) {
           }
           if (event.text) {
             answerSource += event.text;
-            void renderMermaidBlocks(output, answerSource);
+            if (spanningMermaid) {
+              const closingPattern = /^```[ \t]*\r?$/gm;
+              closingPattern.lastIndex = spanningMermaid.contentStart;
+              const closing = closingPattern.exec(answerSource);
+              if (closing) {
+                const closingEnd = closingPattern.lastIndex;
+                void renderMermaidBlocks(
+                  spanningMermaid.anchor,
+                  answerSource.slice(spanningMermaid.start, closingEnd),
+                );
+                answerSegmentStart = closingEnd;
+                spanningMermaid = null;
+                if (closingEnd < answerSource.length) {
+                  void renderMermaidBlocks(output, answerSource.slice(answerSegmentStart));
+                } else {
+                  output.replaceChildren();
+                }
+              }
+            } else {
+              void renderMermaidBlocks(output, answerSource.slice(answerSegmentStart));
+            }
           }
         }
       }
