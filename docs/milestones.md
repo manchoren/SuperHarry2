@@ -10,6 +10,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Chat streams and persists through OmniRoute, retains interrupted partial replies, and supports explicit retry without automatic resubmission.
 - For [assistant response formatting](assistant-response-design.md), verify that streamed, refreshed and reopened answers render consistently across model routes. Raw view and Copy response must preserve the original Markdown, including interrupted answers. User messages, reasoning, tool activity and Telegram delivery remain unchanged.
 - Check tables, highlighted code, KaTeX and Mermaid in both themes and on narrow screens. Verify code copying, diagram controls and SVG and PNG downloads. An incomplete Mermaid fence stays readable as source until closed.
+- Issue #333 keeps Mermaid SVG and PNG exports self-contained and inert; controlled Chromium evidence downloads and reopens both formats in light and dark themes and verifies no external requests.
 - Verify local rendering with external requests blocked. Unsafe content must remain inert in the transcript and exported diagrams. Malformed or oversized blocks must leave their source and the surrounding response usable.
 - Administrators can list, test, maintain, and select gateway routes. Inference and management credentials remain separate.
 - Daily limits, response caps, per-user overrides, and one active response per conversation apply. Local rejection is free and idempotent redelivery counts once.

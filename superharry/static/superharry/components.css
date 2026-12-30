@@ -463,3 +463,32 @@
   .catalog-settings-columns { grid-template-columns: minmax(0, 1fr); }
   .catalog-password-section { padding-top: 1rem; padding-left: 0; border-top: 1px solid var(--line); border-left: 0; }
 }
+
+.assistant-response { min-width: 0; }
+.assistant-response > p { margin: 0 0 .75rem; }
+.mermaid-diagram {
+  max-width: 100%;
+  margin: .75rem 0;
+  overflow: hidden;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius);
+  background: var(--sh-surface);
+}
+.mermaid-render {
+  min-height: 8rem;
+  padding: .75rem;
+  overflow: auto;
+  text-align: center;
+}
+.mermaid-render svg { max-width: 100%; height: auto; }
+.mermaid-source-error { margin: 0; overflow: auto; text-align: left; white-space: pre-wrap; }
+.mermaid-download-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  padding: .65rem;
+  border-top: 1px solid var(--sh-line);
+}
+.mermaid-download-toolbar .sh-button { min-height: 2.25rem; }
+.mermaid-export-status { color: var(--sh-muted); font-size: .875rem; }

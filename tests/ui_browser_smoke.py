@@ -3,12 +3,15 @@
 import os
 import json
 import atexit
+import base64
+from urllib.parse import urlsplit
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from pathlib import Path
 from wsgiref.simple_server import make_server
+from PIL import Image
 
 temporary_directory = tempfile.TemporaryDirectory(prefix="superharry-ui-")
 os.environ.update(
@@ -126,6 +129,18 @@ Message.objects.create(
         {"kind": "notice", "label": "Conversation context compacted automatically."},
         {"kind": "notice", "label": "Auto used test/alternate"},
     ],
+)
+mermaid_prompt = Message.objects.create(
+    conversation=conversation,
+    role="user",
+    content="Draw a safe Mermaid diagram",
+)
+Message.objects.create(
+    conversation=conversation,
+    role="assistant",
+    content='Before\n\n```mermaid\nflowchart LR\n  A[Safe labels] --> B[Downloaded safely]\n```\n\nAfter',
+    complete=True,
+    prompt=mermaid_prompt,
 )
 Schedule.objects.create(
     owner=user,
@@ -307,6 +322,7 @@ with sync_playwright() as p:
     page.locator("#id_username").fill("ui-test")
     page.locator("#id_password").fill("synthetic-password-32")
     page.get_by_role("button", name="Sign in").click()
+    page.wait_for_url("**/")
     assert page.get_by_role("heading", name="New chat").is_visible()
     with context.new_page() as parallel_page:
         check_parallel_chat(parallel_page, "http://127.0.0.1:18765", conversation.pk)
@@ -363,6 +379,57 @@ with sync_playwright() as p:
         assert page.get_by_role("button", name="Toggle conversations").count() == 0, path
     page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
     assert page.locator("#messages .sh-status-warning").filter(has_text="Incomplete reply").first.is_visible()
+    assert page.locator(".mermaid-diagram").count() == 1
+    assert page.get_by_role("button", name="Download SVG").is_visible()
+    assert page.get_by_role("button", name="Download PNG").is_visible()
+    page.wait_for_function("document.querySelector('.mermaid-diagram')?.dataset.safeSvg?.includes('<svg')")
+    external_requests = []
+    page.on("request", lambda request: external_requests.append(request.url)
+             if urlsplit(request.url).hostname not in (None, "127.0.0.1", "localhost")
+             else None)
+    for mermaid_theme in ("light", "dark"):
+        choose_theme(page, mermaid_theme)
+        page.wait_for_function("document.querySelector('.mermaid-diagram')?.dataset.safeSvg?.includes('<svg')")
+        assert page.locator(".mermaid-render svg").count() == 1
+        svg_text = page.locator(".mermaid-diagram").evaluate("element => element.dataset.safeSvg")
+        assert "<text" in svg_text or "<tspan" in svg_text
+        assert "<script" not in svg_text.lower()
+        assert "<foreignobject" not in svg_text.lower()
+        external_url_svg = svg_text.lower().replace("http://www.w3.org/2000/svg", "").replace("http://www.w3.org/1999/xlink", "")
+        assert "https://" not in external_url_svg
+        assert "http://" not in external_url_svg
+        with page.expect_download(timeout=20000) as svg_download:
+            page.get_by_role("button", name="Download SVG").click()
+        svg_path = Path(".issue333-mermaid-%s.svg" % mermaid_theme)
+        svg_download.value.save_as(str(svg_path))
+        svg_page = context.new_page()
+        svg_page.set_content(svg_text)
+        assert svg_page.locator("svg").count() == 1
+        svg_page.close()
+        with page.expect_download(timeout=20000) as png_download:
+            page.get_by_role("button", name="Download PNG").click()
+        png_path = Path(".issue333-mermaid-%s.png" % mermaid_theme)
+        png_download.value.save_as(str(png_path))
+        with Image.open(png_path) as downloaded_png:
+            assert downloaded_png.format == "PNG"
+            assert downloaded_png.width > 0 and downloaded_png.height > 0
+        png_page = context.new_page()
+        png_page.set_content('<img alt="Mermaid diagram" src="data:image/png;base64,%s">' % base64.b64encode(png_path.read_bytes()).decode("ascii"))
+        assert png_page.get_by_role("img", name="Mermaid diagram").is_visible()
+        png_page.close()
+        svg_path.unlink()
+        png_path.unlink()
+    assert external_requests == [], external_requests
+    if os.environ.get("UI_CHAT_ONLY") == "1":
+        print("PASS: Mermaid SVG and PNG downloads, themes, reopen, inert exports, and external-request checks")
+        browser.close()
+        gateway.shutdown()
+        gateway_thread.join(timeout=5)
+        gateway.server_close()
+        server.shutdown()
+        server_thread.join(timeout=5)
+        server.server_close()
+        raise SystemExit(0)
     assert page.get_by_role("button", name="Retry reply").first.is_visible()
     assert page.locator('[aria-label="Saved memory is off"]').count() == 1
     assert page.locator('[aria-label="Saved memory is off"]').get_attribute("title") == "Saved memory is off"
@@ -508,6 +575,7 @@ with sync_playwright() as p:
     rail_link.focus()
     assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle !== 'none'")
     files_link = page.get_by_role("link", name="Conversation files")
+    files_link.wait_for(state="visible")
     assert files_link.is_visible()
     assert composer_options.locator("details.composer-popover summary").nth(0).is_visible()
     assert composer_options.locator("details.composer-popover summary").nth(1).is_visible()

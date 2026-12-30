@@ -470,6 +470,258 @@ function appendMessage(role, text, state = null) {
   return content;
 }
 
+const mermaidFencePattern = /```mermaid[^\n]*\n([\s\S]*?)```/gi;
+
+function currentMermaidTheme() {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "default";
+}
+
+function initializeMermaid() {
+  if (!window.mermaid) return false;
+  window.mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: currentMermaidTheme(),
+    flowchart: {htmlLabels: false},
+  });
+  return true;
+}
+
+function splitAssistantText(text) {
+  const parts = [];
+  let cursor = 0;
+  mermaidFencePattern.lastIndex = 0;
+  let match;
+  while ((match = mermaidFencePattern.exec(text)) !== null) {
+    if (match.index > cursor) parts.push({type: "text", value: text.slice(cursor, match.index)});
+    parts.push({type: "mermaid", value: match[1].trim()});
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < text.length) parts.push({type: "text", value: text.slice(cursor)});
+  return parts;
+}
+
+function appendAssistantText(container, text) {
+  const paragraphs = text.split(/\n{2,}/);
+  paragraphs.forEach((paragraph, index) => {
+    if (!paragraph && index === 0) return;
+    const line = document.createElement("p");
+    paragraph.split("\n").forEach((part, lineIndex) => {
+      if (lineIndex) line.append(document.createElement("br"));
+      line.append(document.createTextNode(part));
+    });
+    container.append(line);
+  });
+}
+
+function sanitizeMermaidSvg(svgText) {
+  const parsed = new DOMParser().parseFromString(svgText, "image/svg+xml");
+  if (parsed.querySelector("parsererror")) throw new Error("The diagram SVG could not be parsed.");
+  parsed.querySelectorAll("script, foreignObject, iframe, object, embed, link, meta, image, animate, animateTransform, set, discard").forEach(node => node.remove());
+  parsed.querySelectorAll("*").forEach(node => {
+    for (const attribute of Array.from(node.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim();
+      if (name.startsWith("on") || /(?:javascript|data|https?):/i.test(value) && name === "href") {
+        node.removeAttribute(attribute.name);
+      }
+      if ((name === "href" || name === "xlink:href") && !value.startsWith("#")) {
+        node.removeAttribute(attribute.name);
+      }
+      if (name === "style") {
+        node.setAttribute(attribute.name, value
+          .replace(/@import[^;]*;?/gi, "")
+          .replace(/url\((['"]?)(?!#)[^)]+\)/gi, "url(#none)")
+          .replace(/expression\([^)]*\)/gi, ""));
+      }
+    }
+    if (node.localName === "style") {
+      node.textContent = node.textContent
+        .replace(/@import[^;]*;?/gi, "")
+        .replace(/url\((['"]?)(?!#)[^)]+\)/gi, "url(#none)");
+    }
+  });
+  const svg = parsed.documentElement;
+  svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  svg.querySelectorAll("a").forEach(link => {
+    for (const attribute of Array.from(link.attributes)) {
+      if (attribute.name.toLowerCase().startsWith("href")) {
+        link.removeAttribute(attribute.name);
+      }
+    }
+  });
+  return new XMLSerializer().serializeToString(svg);
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function safeFilename(index) {
+  return `mermaid-diagram-${index}`;
+}
+
+async function downloadMermaidPng(diagram, status) {
+  const svgText = diagram.dataset.safeSvg;
+  if (!svgText) return;
+  status.textContent = "";
+  try {
+    const svgBlob = new Blob([svgText], {type: "image/svg+xml;charset=utf-8"});
+    const url = URL.createObjectURL(svgBlob);
+    const image = new Image();
+    const loaded = new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("The PNG could not be created."));
+    });
+    image.src = url;
+    await loaded;
+    let width = image.naturalWidth || 1600;
+    let height = image.naturalHeight || 900;
+    const scale = Math.min(2, 4096 / Math.max(width, height));
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The PNG could not be created.");
+    context.drawImage(image, 0, 0, width, height);
+    URL.revokeObjectURL(url);
+    const png = await new Promise((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("The PNG could not be created.")), "image/png");
+    });
+    downloadBlob(png, `${safeFilename(diagram.dataset.diagramIndex)}.png`);
+  } catch (error) {
+    status.textContent = gettext("The PNG could not be exported.");
+  }
+}
+
+function createMermaidToolbar(diagram, index) {
+  diagram.dataset.diagramIndex = String(index);
+  const toolbar = document.createElement("div");
+  toolbar.className = "mermaid-download-toolbar";
+  toolbar.setAttribute("role", "group");
+  toolbar.setAttribute("aria-label", gettext("Diagram downloads"));
+  const svgButton = document.createElement("button");
+  svgButton.type = "button";
+  svgButton.className = "sh-button sh-button-secondary mermaid-download-svg";
+  svgButton.textContent = gettext("Download SVG");
+  svgButton.setAttribute("aria-label", gettext("Download SVG"));
+  const pngButton = document.createElement("button");
+  pngButton.type = "button";
+  pngButton.className = "sh-button sh-button-secondary mermaid-download-png";
+  pngButton.textContent = gettext("Download PNG");
+  pngButton.setAttribute("aria-label", gettext("Download PNG"));
+  const status = document.createElement("span");
+  status.className = "mermaid-export-status";
+  status.setAttribute("role", "status");
+  svgButton.addEventListener("click", () => {
+    if (!diagram.dataset.safeSvg) {
+      status.textContent = gettext("The SVG could not be exported.");
+      return;
+    }
+    downloadBlob(new Blob([diagram.dataset.safeSvg], {type: "image/svg+xml;charset=utf-8"}), `${safeFilename(index)}.svg`);
+  });
+  pngButton.addEventListener("click", () => downloadMermaidPng(diagram, status));
+  toolbar.append(svgButton, pngButton, status);
+  return toolbar;
+}
+
+async function renderMermaidDiagram(diagram, source, index) {
+  const target = diagram.querySelector(".mermaid-render");
+  if (!window.mermaid || !target) return;
+  target.setAttribute("aria-busy", "true");
+  const id = `mermaid-export-${index}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    const result = await window.mermaid.render(id, source);
+    const safeSvg = sanitizeMermaidSvg(result.svg);
+    target.replaceChildren();
+    const svgContainer = document.createElement("div");
+    svgContainer.innerHTML = safeSvg;
+    target.append(svgContainer);
+    const svg = svgContainer.querySelector("svg");
+    if (svg) {
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", gettext("Mermaid diagram"));
+    }
+    diagram.dataset.safeSvg = safeSvg;
+  } catch (error) {
+    diagram.removeAttribute("data-safe-svg");
+    target.replaceChildren();
+    const pre = document.createElement("pre");
+    pre.className = "mermaid-source-error";
+    pre.textContent = source;
+    target.append(pre);
+    const notice = diagram.querySelector(".mermaid-export-status");
+    if (notice) notice.textContent = gettext("The diagram could not be exported.");
+  } finally {
+    target.removeAttribute("aria-busy");
+  }
+}
+
+function renderAssistantMermaid(container, source) {
+  const parts = splitAssistantText(source);
+  if (!parts.some(part => part.type === "mermaid")) return container;
+  const fragment = document.createDocumentFragment();
+  let diagramIndex = 0;
+  for (const part of parts) {
+    if (part.type === "text") {
+      appendAssistantText(fragment, part.value);
+      continue;
+    }
+    diagramIndex += 1;
+    const diagram = document.createElement("section");
+    diagram.className = "mermaid-diagram";
+    diagram.dataset.source = part.value;
+    const render = document.createElement("div");
+    render.className = "mermaid-render";
+    diagram.append(render);
+    diagram.append(createMermaidToolbar(diagram, diagramIndex));
+    fragment.append(diagram);
+    renderMermaidDiagram(diagram, part.value, diagramIndex);
+  }
+  container.replaceChildren(fragment);
+  container.dataset.mermaidSource = source;
+  container.classList.add("assistant-response");
+  return container;
+}
+
+function renderHistoricalMermaid() {
+  initializeMermaid();
+  document.querySelectorAll(".sh-message:not(.sh-message-user) > p").forEach(paragraph => {
+    const source = paragraph.textContent;
+    if (!/```mermaid[^\n]*\n[\s\S]*```/i.test(source)) return;
+    const response = document.createElement("div");
+    response.className = "assistant-response";
+    paragraph.replaceWith(response);
+    renderAssistantMermaid(response, source);
+  });
+}
+
+renderHistoricalMermaid();
+
+let mermaidThemeObserverTimer = null;
+new MutationObserver(() => {
+  window.clearTimeout(mermaidThemeObserverTimer);
+  mermaidThemeObserverTimer = window.setTimeout(() => {
+    initializeMermaid();
+    document.querySelectorAll(".mermaid-diagram[data-source]").forEach(diagram => {
+      const source = diagram.dataset.source;
+      const index = Number(diagram.dataset.diagramIndex || 1);
+      delete diagram.dataset.safeSvg;
+      renderMermaidDiagram(diagram, source, index);
+    });
+  }, 50);
+}).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+
 function ensureAssistantActivity(output) {
   const article = output.parentElement;
   if (!article) return null;
@@ -703,6 +955,7 @@ async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   let answerArrived = false;
+  let assistantSource = "";
   const runningTools = new Map();
   let block = null;
   try {
@@ -793,7 +1046,19 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          if (event.text) output.append(document.createTextNode(event.text));
+          if (event.text) {
+            assistantSource += event.text;
+            if (!output.classList.contains("assistant-response")) {
+              output.classList.add("assistant-response");
+              output.textContent = "";
+            }
+            if (/```mermaid[^\n]*\n[\s\S]*```/i.test(assistantSource)) {
+              renderAssistantMermaid(output, assistantSource);
+            } else {
+              output.replaceChildren();
+              appendAssistantText(output, assistantSource);
+            }
+          }
         }
       }
     }
