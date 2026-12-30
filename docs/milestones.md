@@ -62,7 +62,6 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## Current evidence
 
-<<<<<<< HEAD
 ### Issue #329 original response view
 
 The Django history seam verifies independent Rendered / Raw Markdown controls and the exact Unicode, HTML and whitespace source available to Copy response. The Chromium smoke `python tests/ui_assistant_response_view_smoke.py` verifies two responses toggle independently, raw source remains exact, and clipboard confirmation reports success. Windows browser evidence normalizes returned clipboard line endings to CRLF, while the source passed to the clipboard retains its original whitespace.
@@ -107,9 +106,21 @@ Exact command:
 
 ```text
 python tests/ui_mermaid_viewer_smoke.py
+python tests/issue328_code_blocks_smoke.py
 ```
 
 Result: passed in Chromium at 1440×900 and 375×812, covering the independent-viewer, zoom/pan/reset, source/copy, keyboard/Escape, focus-return, narrow and theme checks.
+
+### Issue #330 mathematical formulas
+
+Controlled browser evidence on Docker-compatible local Django and Chromium:
+
+```text
+python -m tests.ui_issue330_math_smoke
+PASS: local KaTeX, reload, split streaming, invalid formulas, code literals, themes, narrow, no external requests
+```
+
+The smoke used a locally bundled KaTeX build and fonts, replayed completed and split formulas, verified malformed expressions, kept code literals out of rendering, exercised light/dark themes at 390 px, and blocked all non-local browser requests.
 
 ### Issue #318 OCR
 
