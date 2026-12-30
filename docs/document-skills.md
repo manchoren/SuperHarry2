@@ -1,5 +1,12 @@
 # Document skills
 
+The conversation file list marks new uploads with `added_this_turn`.
+For a comparison of two newly supplied documents, each matching reader can
+receive its own input ID without asking the user to repeat the filenames.
+On follow-up comparison requests, the same rule applies when the conversation
+has exactly two uploads and no generated files. This exception applies only
+to read operations. File ownership and conversation checks still apply.
+
 The [operation contract](skill-operations-spec.md) defines discovery, invocation and compatibility for these three families.
 
 The bundled `pdf`, `docx`, and `xlsx` skills adapt the corresponding Anthropic Agent Skills from commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` of [anthropics/skills](https://github.com/anthropics/skills). The original `SKILL.md` for each is retained in its `references` directory along with the upstream Apache-2.0 license. The local `SKILL.md` and Python entrypoint deliberately narrow and adapt the upstream workflows to SuperHarry's fixed isolated worker; the upstream instructions assume tools such as Node, Pandoc, LibreOffice, pandas, or unrestricted command execution that this worker does not provide.

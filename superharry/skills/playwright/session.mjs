@@ -1,5 +1,5 @@
 import net from "node:net";
-import { imageCandidates } from "./images.mjs";
+import { commonsImages, imageCandidates, isCommonsSearch } from "./images.mjs";
 import { TextDecoder } from "node:util";
 import { chromium } from "./vendor/node_modules/playwright/index.mjs";
 
@@ -362,6 +362,8 @@ async function main() {
     });
     await context.routeWebSocket("**/*", (route) => route.close());
     const openedMainPages = new Set();
+    const commonsSearch = !browserSearch && !input.browser_handoff && isCommonsSearch(input.target_url);
+    let commonsBody;
     const mainNavigationFinals = new Map();
     let visitedMainUrls = new Set();
     let mainRedirectCount = 0;
@@ -507,7 +509,10 @@ async function main() {
         responseBytes += mediated.body.length;
         if (responseBytes > MAX_BROWSER_BYTES) throw new Error("Page resource limit");
         await route.fulfill({ status: mediated.status, headers: mediated.headers, body: mediated.body });
-        if (isMainNavigation && mediated.status >= 200 && mediated.status < 300) openedMainPages.add(url);
+        if (isMainNavigation && mediated.status >= 200 && mediated.status < 300) {
+          if (commonsSearch && url === input.target_url) commonsBody = mediated.body.toString("utf8");
+          openedMainPages.add(url);
+        }
       } catch {
         await route.abort("blockedbyclient").catch(() => {});
       }
@@ -759,6 +764,13 @@ async function main() {
       const sourceUrl = publicCitation(openedPage.url());
       if (!sourceUrl || !citations.includes(sourceUrl)) continue;
       const title = (await openedPage.title()).slice(0, 500);
+      if (commonsSearch && openedPage.url() === input.target_url) {
+        for (const url of commonsImages(commonsBody, validHttpUrl)) images.add(url);
+        const text = images.size ? "Wikimedia Commons image search. Retrieve a candidate with download."
+          : "No matching JPEG or PNG candidates.";
+        pageRecords.push({ title, sourceUrl, text });
+        continue;
+      }
       const text = (await openedPage.locator("body").innerText({ timeout: 5_000 })).slice(0, multiPageResult ? 3000 : MAX_PAGE_TEXT);
       pageRecords.push({ title, sourceUrl, text });
       if (images.size < 4) {

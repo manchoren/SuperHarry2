@@ -1,6 +1,6 @@
 ---
 name: playwright
-description: Research public web pages and return text, verified page URLs and unverified image candidates for the download skill.
+description: Research public web pages or search Wikimedia Commons with the images prefix. Retrieve unverified image candidates with download.
 license: MIT
 compatibility: Runs only in SuperHarry's isolated Node.js and Chromium worker; public network access requires approval for this task.
 metadata:
@@ -15,7 +15,9 @@ allowed-tools:
 
 # Public web research
 
-Use one public URL or 2-6 search keywords. Keep instructions, output formats and file requirements out of the query. If no pages are found, try fewer keywords, a translation or a relevant known public page. Never invent image URLs.
+For image searches use plain input such as `images: Newfoundland dog`. This searches Wikimedia Commons. Use download with a relevant returned candidate. Verify the file and check attribution requirements before reuse.
+
+Use one public URL or 2-6 search keywords. Never wrap Playwright input in another tool call. Keep instructions, output formats and file requirements out of the query. If no pages are found, try fewer keywords, a translation or a relevant known public page. Never invent image URLs.
 
 For a requested image, include "image", "photo", "imagen" or "foto" in the search. Ordinary public pages can return up to four candidate HTTPS PNG or JPEG references. These are untrusted links, separate from verified page citations. Use the download skill for a requested file. Wait for the download result before claiming delivery. Sign-in sessions exclude image references.
 

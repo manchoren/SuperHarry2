@@ -355,7 +355,7 @@ def describe_skill_mentions(names, owner=None):
 
 
 def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids,
-                       cross_conversation_input_ids=None, cross_conversation_artifact_ids=None):
+                       cross_conversation_input_ids=None, cross_conversation_artifact_ids=None, *, comparison_ids=None):
     cross_conversation_input_ids = cross_conversation_input_ids or set()
     cross_conversation_artifact_ids = cross_conversation_artifact_ids or set()
     if scheduled:
@@ -375,7 +375,9 @@ def select_skill_files(owner, reply, scheduled, inputs, input_ids, artifact_ids,
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, run__reply__conversation=reply.conversation).only("id", "name"))
         candidates += list(ChatInput.objects.filter(owner=owner, pk__in=cross_conversation_input_ids).only("id", "name"))
         candidates += list(SkillArtifact.objects.filter(run__owner=owner, pk__in=cross_conversation_artifact_ids).only("id", "name"))
-        require_unambiguous_file_choice(reply.prompt.content, selected, candidates)
+        if not (comparison_ids and len(selected) == 1 and isinstance(selected[0], ChatInput)
+                and selected[0].pk in comparison_ids):
+            require_unambiguous_file_choice(reply.prompt.content, selected, candidates)
         from .conversation_workspaces import provision_workspace
         try:
             workspace = provision_workspace(owner, reply.conversation)
@@ -492,7 +494,7 @@ EXECUTE_WORKSPACE_COMMAND_TOOL = {"type": "function", "function": {
     },
 }}
 INVOKE_SKILL_TOOL = {"type": "function", "function": {
-    "name": "invoke_skill", "description": "Run a skill with the input required by its operation. Creation operations such as pdf create can generate downloadable files from text without attachments. Pass the operation payload as a JSON string in input and omit file IDs for these operations. For playwright, use one public URL or 2-6 search keywords, e.g. 'puppy photo'. Never send a paragraph of task instructions as the search query. Only when the user explicitly asks for a website change, you may also provide a concise action_request describing the requested change; the owner must enable the HTTPS handoff and approve the exact prepared submission before it is sent. Ask the user if the file choice is ambiguous.",
+    "name": "invoke_skill", "description": "Run a skill with the input required by its operation. Creation operations such as pdf create can generate downloadable files from text without attachments. Pass the operation payload as a JSON string in input and omit file IDs for these operations. For playwright, input is plain text, never nested JSON. Use one public URL, 2-6 search keywords, or 'images: puppy' for Wikimedia Commons image search. Retrieve a returned image with download. Never send a paragraph of task instructions as the search query. Only when the user explicitly asks for a website change, you may also provide a concise action_request describing the requested change; the owner must enable the HTTPS handoff and approve the exact prepared submission before it is sent. Ask the user if the file choice is ambiguous.",
     "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "input": {"type": "string"}, "action_request": {"type": "string", "maxLength": 1000}, "input_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}, "artifact_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}},
                    "required": ["name", "input"], "additionalProperties": False},
 }}

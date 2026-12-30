@@ -2461,6 +2461,54 @@ class ChatTests(TestCase):
         }}]}}]}
         self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
 
+    def test_playwright_stops_after_repeated_malformed_searches(self):
+        from superharry.models import SkillRun
+
+        self.queue_browser_query('{"name":"download","input":"dog"}')
+        self.queue_browser_query('{"input": {"query":"dog photo"}}')
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a dog photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            b"".join(response.streaming_content)
+            self.assertFalse(SkillRun.objects.exists())
+            self.assertEqual(len(self.requests), 3)
+            self.assertNotIn("tools", self.requests[-1][2])
+            self.assertIn("Stop retrying", json.dumps(self.requests[-1][2]["messages"]))
+
+    def test_playwright_normalizes_chat_91_before_approval(self):
+        from superharry.models import SkillRun
+
+        self.queue_browser_query(json.dumps({
+            "name": "playwright", "input": "dog breed image", "search_keywords": "Newfoundland dog photo",
+        }))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=3):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a dog photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            self.addCleanup(response.close)
+            next(chunk for chunk in response.streaming_content if b'"run_status"' in chunk)
+            self.assertEqual(SkillRun.objects.get().execution_payload["search_query"], "Newfoundland dog photo")
+            response.close()
+
+    def test_playwright_rejects_nested_action_then_routes_image_search(self):
+        from urllib.parse import parse_qs, urlsplit
+        from superharry.models import SkillRun
+
+        self.queue_browser_query('{"name":"playwright","input":"dog","action_request":"submit"}')
+        self.queue_browser_query("images: Newfoundland dog & cat")
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=3):
+            response = self.client.post("/chat/send/", {
+                "message": "Find a dog photo", "selected_skill": "playwright", "live_skills": "1",
+            })
+            self.addCleanup(response.close)
+            next(chunk for chunk in response.streaming_content if b'"run_status"' in chunk)
+            self.assertIn("invalid_browser_input", json.dumps(self.requests[1][2]["messages"]))
+            url = urlsplit(SkillRun.objects.get().execution_payload["target_url"])
+            self.assertEqual(url.hostname, "commons.wikimedia.org")
+            self.assertEqual(parse_qs(url.query)["gsrsearch"], ["Newfoundland dog & cat"])
+            response.close()
+
     def test_live_search_rephrases_verbose_input_before_approval(self):
         from superharry.models import SkillRun, SkillOutbox, ChatSubmission
 
@@ -4610,6 +4658,17 @@ class ChatTests(TestCase):
                     self.assertFalse(SkillOutbox.objects.exists())
                     self.assertIn("The user did not explicitly select this skill.", str(events))
 
+    def test_comparison_reads_only_match_the_requested_document_family(self):
+        from superharry.chat_turns import COMPARISON_REQUEST, comparison_read_ids
+
+        self.assertRegex("can you tell me the diferences between those documents?", COMPARISON_REQUEST)
+        self.assertNotRegex("Read my file", COMPARISON_REQUEST)
+        documents = [("pdf", 1), ("docx", 2)]
+        read = '{"operation":"read"}'
+        self.assertEqual(comparison_read_ids(documents, "docx", read), {2})
+        self.assertFalse(comparison_read_ids(documents, "pdf", '{"operation":"create"}'))
+        self.assertFalse(comparison_read_ids(documents + [("pdf", 3)], "pdf", read))
+
     def test_qwen_recovers_discovery_and_reads_both_current_documents(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from superharry.models import ChatInput, SkillRun, Message
@@ -4617,7 +4676,7 @@ class ChatTests(TestCase):
         route = "superharry-llama/qwen4:35b-a3b-ud-iq1_s"
         with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=2), patch(
             "superharry.chat.available_route_catalog", return_value={route: {"id": route}}
-        ), patch("superharry.skill_lifecycle.execution_outcome", side_effect=lambda job: {
+        ), patch("superharry.skill_lifecycle.execution_outcome", side_effect=lambda job, directory=None: {
             "status": "complete", "output": f"Terms from {job.skill_name}",
         }):
             response = self.client.post("/chat/send/", {
@@ -4640,6 +4699,7 @@ class ChatTests(TestCase):
         self.assertEqual(events[-1], {"done": True})
         self.assertEqual(len(self.requests), 5)
         initial = self.requests[0][2]
+        self.assertIn('"added_this_turn": true', str(initial["messages"]))
         self.assertIn("invoke_skill", [tool["function"]["name"] for tool in initial["tools"]])
         for filename, file_id in files.items():
             self.assertIn(json.dumps({"name": filename.split(".")[-1], "input_ids": [file_id],

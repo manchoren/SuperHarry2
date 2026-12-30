@@ -1,5 +1,5 @@
 import net from "node:net";
-import { imageCandidates } from "./images.mjs";
+import { commonsImages, imageCandidates, isCommonsSearch } from "./images.mjs";
 import { chromium } from "./vendor/node_modules/playwright/index.mjs";
 
 const MAX_INPUT = 8 * 1024 * 1024;
@@ -121,6 +121,8 @@ async function main() {
     const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false, javaScriptEnabled: false });
     await context.routeWebSocket("**/*", (webSocketRoute) => webSocketRoute.close());
     const openedMainPages = new Set();
+    let commonsBody;
+    const commonsSearch = isCommonsSearch(input.target_url);
     let requestCount = 0;
     const mainNavigationFinals = new Map();
     const visitedMainUrls = new Set([input.target_url]);
@@ -151,6 +153,7 @@ async function main() {
         }
         await route.fulfill({ status: mediated.status, headers: mediated.headers, body: mediated.body });
         if (isMainNavigation && mediated.status >= 200 && mediated.status < 300) {
+          if (commonsSearch && url === input.target_url) commonsBody = mediated.body.toString("utf8");
           openedMainPages.add(url);
         }
       } catch {
@@ -170,9 +173,13 @@ async function main() {
     }
     if (!validHttpUrl(page.url())) throw new Error("The page attempted a non-public navigation");
     const title = (await page.title()).slice(0, 500);
-    const text = (await page.locator("body").innerText({ timeout: 5_000 })).slice(0, MAX_PAGE_TEXT);
+    const images = commonsSearch
+      ? commonsImages(commonsBody, validHttpUrl)
+      : await imageCandidates(page, validHttpUrl);
+    const text = commonsSearch
+      ? (images.length ? "Wikimedia Commons image search. Retrieve a candidate with download." : "No matching JPEG or PNG candidates.")
+      : (await page.locator("body").innerText({ timeout: 5_000 })).slice(0, MAX_PAGE_TEXT);
     const citations = [...openedMainPages].filter(validHttpUrl).slice(0, 10);
-    const images = await imageCandidates(page, validHttpUrl);
     const output = [
       `Title: ${title}`,
       `Opened URL: ${page.url()}`,
