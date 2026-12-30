@@ -62,6 +62,10 @@ Preserve the original source for any block that cannot be rendered, including di
 
 Apply the same presentation to streamed updates, history refreshes and reopened conversations. Keep original response text separate from the rendered view and from interleaved activity. Use shared accessible controls with keyboard focus, localized labels and reduced-motion support.
 
+### Original response view
+
+Each assistant response starts in Rendered view and keeps an independent Rendered / Raw Markdown choice. Raw Markdown shows the answer source only, outside reasoning, tool activity and controls. Copy response copies that source, including partial text retained after interruption, and reports success or failure. Streaming appends text only to the answer source and never introduces reasoning or tool events into it.
+
 ## Testing Decisions
 
 Test observable behavior with deterministic answers through two existing interfaces. Avoid assertions about parser internals or generated markup structure.

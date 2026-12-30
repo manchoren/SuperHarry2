@@ -74,6 +74,40 @@ def run_title_inline(worker, *args):
 
 
 class ChatTests(TestCase):
+    def test_partial_assistant_response_has_independent_rendered_raw_and_copy_controls(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Original Markdown")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Show source")
+        source = "  # Héllo  \n\nLiteral <tag>  \n\nTrailing\ttext\n"
+        retry_source = "Retry\n\n**Exact** <b>markdown</b>\n"
+        interrupted = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=source,
+            complete=False,
+            in_progress=False,
+        )
+        retried = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=retry_source,
+            complete=True,
+            in_progress=False,
+        )
+
+        page = self.client.get(f"/chat/{conversation.pk}/")
+        html = page.content.decode()
+
+        self.assertIn('class="assistant-response-controls"', html)
+        self.assertIn('data-view="rendered"', html)
+        self.assertIn('data-view-action="raw"', html)
+        self.assertIn('data-copy-response', html)
+        self.assertIn("Héllo", html)
+        self.assertIn("&lt;tag&gt;", html)
+        self.assertIn("Trailing", html)
+        self.assertIn("Retry", html)
+
     def test_clock_skill_returns_live_time_in_configured_zone(self):
         from datetime import datetime
         from superharry.chat import available_chat_skills

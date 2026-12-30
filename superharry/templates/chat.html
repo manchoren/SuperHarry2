@@ -49,6 +49,18 @@
           </span>
         {% endif %}
       </header>
+        {% if message.role == "assistant" %}
+          <div class="assistant-response" data-view="rendered">
+            <div class="assistant-response-controls" role="group" aria-label="{% translate 'Assistant response view' %}">
+              <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="rendered" aria-pressed="true">{% translate "Rendered" %}</button>
+              <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="raw" aria-pressed="false">{% translate "Raw Markdown" %}</button>
+              <button type="button" class="sh-button sh-button-secondary" data-copy-response>{% translate "Copy response" %}</button>
+              <span class="assistant-copy-status" role="status" aria-live="polite"></span>
+            </div>
+            <script type="application/json" data-assistant-response-source>["{{ message.content|escapejs }}"]</script>
+            <pre class="assistant-response-source" hidden>{{ message.content }}</pre>
+          </div>
+        {% endif %}
       {% if message.selected_skills or message.selected_skill %}
         <p class="message-skill-mentions"><span>Skills:</span>
           {% for skill_name in message.selected_skills %}
@@ -66,7 +78,7 @@
         {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
       {% endfor %}
       {% for segment in message.timeline %}
-      {% if segment.text %}<p>{{ segment.text }}</p>{% endif %}
+      {% if segment.text %}<p{% if message.role == "assistant" %} class="assistant-response-rendered"{% endif %}>{{ segment.text }}</p>{% endif %}
       {% if message.role == "assistant" and segment.groups %}
         <div class="assistant-activity sh-assistant-activity" aria-label="{% translate 'Assistant attempt activity' %}">
           {% for group in segment.groups %}

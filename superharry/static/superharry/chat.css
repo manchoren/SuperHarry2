@@ -211,6 +211,15 @@ pre { overflow-x: auto; }
 .sh-attempt-cancelled { display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: auto; color: var(--muted); font-size: .875rem; font-weight: 650; }
 .sh-attempt-cancelled .sh-icon { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; }
 .assistant-activity { display: grid; gap: .35rem; margin: 0 0 .55rem; max-width: 100%; color: var(--text); font-size: .8125rem; }
+.assistant-response { margin: 0 0 .45rem; }
+.assistant-response-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+.assistant-view-button[aria-pressed="true"] { background: var(--surface-soft); font-weight: 700; }
+.assistant-copy-status { min-height: 1.25rem; color: var(--muted); font-size: .8125rem; }
+.sh-message[data-view="raw"] .assistant-response-rendered,
+.sh-message[data-view="raw"] .sh-assistant-activity,
+.sh-message[data-view="raw"] .skill-artifacts,
+.sh-message[data-view="raw"] .skill-failure { display: none; }
+.assistant-response-source { margin: .5rem 0 0; padding: .65rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface-soft); }
 .assistant-activity-group, .assistant-activity-notices, .assistant-activity-reasoning { width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface-soft); }
 .assistant-activity-group summary, .assistant-activity-notices summary, .assistant-activity-reasoning { display: flex; align-items: center; gap: .45rem; min-height: 2.25rem; padding: .35rem .65rem; color: var(--text); }
 .assistant-activity-group summary, .assistant-activity-notices summary { cursor: pointer; }

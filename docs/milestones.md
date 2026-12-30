@@ -61,6 +61,10 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## Current evidence
 
+### Issue #329 original response view
+
+The Django history seam verifies independent Rendered / Raw Markdown controls and the exact Unicode, HTML and whitespace source available to Copy response. The Chromium smoke `python tests/ui_assistant_response_view_smoke.py` verifies two responses toggle independently, raw source remains exact, and clipboard confirmation reports success. Windows browser evidence normalizes returned clipboard line endings to CRLF, while the source passed to the clipboard retains its original whitespace.
+
 ### Issue #318 OCR
 
 On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:
