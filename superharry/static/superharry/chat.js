@@ -577,6 +577,64 @@ function renderAssistantMarkdown(output, source) {
   }
   output.innerHTML = blocks.join("");
   output.dataset.assistantSource = String(source || "");
+  renderAssistantCodeBlocks(output);
+}
+
+const codeLanguageLabels = {
+  bash: "Bash", sh: "Shell", shell: "Shell", c: "C", cpp: "C++", "c++": "C++",
+  csharp: "C#", cs: "C#", css: "CSS", go: "Go", html: "HTML", java: "Java",
+  javascript: "JavaScript", js: "JavaScript", json: "JSON", python: "Python", py: "Python",
+  rust: "Rust", rs: "Rust", sql: "SQL", ts: "TypeScript", typescript: "TypeScript",
+};
+
+function renderAssistantCodeBlocks(container) {
+  if (!container) return;
+  container.querySelectorAll("pre > code").forEach((code) => {
+    const pre = code.closest("pre");
+    if (!pre || pre.dataset.codeEnhanced) return;
+    pre.dataset.codeEnhanced = "true";
+    const languageClass = Array.from(code.classList).find((name) => name.startsWith("language-"));
+    const language = languageClass ? languageClass.slice("language-".length).toLowerCase() : "";
+    const wrapper = document.createElement("div");
+    wrapper.className = "assistant-code-block";
+    const header = document.createElement("div");
+    header.className = "assistant-code-header";
+    const label = document.createElement("span");
+    label.className = "assistant-code-language";
+    label.textContent = codeLanguageLabels[language] || (language ? language : gettext("Code"));
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "sh-button sh-button-secondary assistant-code-copy";
+    copy.textContent = gettext("Copy code");
+    const status = document.createElement("span");
+    status.className = "assistant-code-copy-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    copy.addEventListener("click", async () => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(code.textContent);
+        } else {
+          const temporary = document.createElement("textarea");
+          temporary.value = code.textContent;
+          temporary.setAttribute("readonly", "");
+          temporary.style.position = "fixed";
+          temporary.style.opacity = "0";
+          document.body.append(temporary);
+          temporary.select();
+          const copied = document.execCommand("copy");
+          temporary.remove();
+          if (!copied) throw new Error("Copy failed");
+        }
+        status.textContent = gettext("Copied");
+      } catch {
+        status.textContent = gettext("Could not copy");
+      }
+    });
+    header.append(label, copy, status);
+    pre.before(wrapper);
+    wrapper.append(header, pre);
+  });
 }
 
 function renderAssistantMarkdownString(source) {

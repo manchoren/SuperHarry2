@@ -59,6 +59,26 @@ article p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #composer small { display: block; }
 code, pre { font-family: ui-monospace, Consolas, monospace; }
 pre { overflow-x: auto; }
+.assistant-response { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-block { margin: .75rem 0; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-soft); overflow: hidden; }
+.code-block-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.25rem; padding: .35rem .55rem .35rem .75rem; border-bottom: 1px solid var(--line); }
+.code-block-language { color: var(--muted); font-size: .75rem; font-weight: 700; letter-spacing: .02em; }
+.code-block-copy { min-height: 2rem; padding: .25rem .55rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); color: var(--text); cursor: pointer; }
+.code-block-copy:hover { background: var(--accent-soft); }
+.code-block-copy:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.code-block-copy[data-copied="true"] { color: var(--success, #137333); }
+.code-block-copy[data-copy-failed="true"] { color: var(--danger, #b42318); }
+.code-block pre { margin: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .75rem; color: var(--text); background: var(--code-bg, #f7f8fa); white-space: pre; tab-size: 2; }
+:root[data-theme="dark"] .code-block pre, :root[data-theme="dark"] .code-block { --code-bg: #151922; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .code-block pre, :root:not([data-theme]) .code-block { --code-bg: #151922; } }
+.code-token-comment { color: #64748b; }
+.code-token-string { color: #a31515; }
+.code-token-keyword { color: #7c3aed; font-weight: 650; }
+.code-token-number { color: #0369a1; }
+:root[data-theme="dark"] .code-token-comment { color: #94a3b8; }
+:root[data-theme="dark"] .code-token-string { color: #fca5a5; }
+:root[data-theme="dark"] .code-token-keyword { color: #c4b5fd; }
+:root[data-theme="dark"] .code-token-number { color: #7dd3fc; }
 .menu-toggle { display: none; }
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; }
 .login-card { width: min(100%, 27rem); padding: clamp(1.5rem, 5vw, 2.5rem); background: var(--surface); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: var(--shadow); }

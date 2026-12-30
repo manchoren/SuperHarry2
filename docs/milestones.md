@@ -61,6 +61,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## Current evidence
 
+<<<<<<< HEAD
 ### Issue #329 original response view
 
 The Django history seam verifies independent Rendered / Raw Markdown controls and the exact Unicode, HTML and whitespace source available to Copy response. The Chromium smoke `python tests/ui_assistant_response_view_smoke.py` verifies two responses toggle independently, raw source remains exact, and clipboard confirmation reports success. Windows browser evidence normalizes returned clipboard line endings to CRLF, while the source passed to the clipboard retains its original whitespace.
@@ -96,6 +97,10 @@ Environment status:
 ### Issue #332 Mermaid diagram viewer
 
 Controlled Chromium coverage verifies independent diagram instances, fullscreen dialog controls, zoom, keyboard and pointer pan/reset, exact source copying with feedback, source/diagram toggling, Escape and close-button focus return, narrow layouts, and theme changes. The public browser seam is `window.MermaidDiagramViewer.setup(root)` and the viewer script is locally bundled with the chat page.
+
+### Issue #328 code blocks
+
+The live and saved chat code-block smoke verifies known and unknown fenced languages, incomplete-fence readability, exact code-only clipboard text, keyboard copy confirmation, both themes, narrow-layout containment and horizontal scrolling within code blocks.
 
 Exact command:
 
