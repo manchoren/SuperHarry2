@@ -143,8 +143,11 @@
       });
 
       copy.addEventListener("click", async () => {
+        let copied = false;
         try {
+          if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
           await navigator.clipboard.writeText(this.source);
+          copied = true;
         } catch (_) {
           const temporary = document.createElement("textarea");
           temporary.value = this.source;
@@ -152,10 +155,17 @@
           temporary.style.opacity = "0";
           document.body.append(temporary);
           temporary.select();
-          document.execCommand("copy");
-          temporary.remove();
+          try {
+            copied = document.execCommand("copy") === true;
+          } catch (_) {
+            copied = false;
+          } finally {
+            temporary.remove();
+          }
         }
-        feedback.textContent = gettext("Source copied");
+        feedback.textContent = copied
+          ? gettext("Source copied")
+          : gettext("Copy failed");
       });
 
       let dragging = false;

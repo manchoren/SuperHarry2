@@ -55,6 +55,21 @@ with sync_playwright() as playwright:
     dialog.get_by_role("button", name="Show source").click()
     source = dialog.locator("textarea")
     assert source.input_value() == "flowchart LR\nA[First] --> B[Second]"
+    page.evaluate(
+        """
+        () => {
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: () => Promise.reject(new Error("denied")) }
+          });
+          document.execCommand = () => false;
+        }
+        """
+    )
+    dialog.get_by_role("button", name="Copy source").click()
+    assert dialog.get_by_text("Copy failed").is_visible()
+
+    page.evaluate("() => { document.execCommand = () => true; }")
     dialog.get_by_role("button", name="Copy source").click()
     assert dialog.get_by_text("Source copied").is_visible()
 
