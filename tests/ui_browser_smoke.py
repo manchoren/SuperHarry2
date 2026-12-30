@@ -124,7 +124,7 @@ prompt = Message.objects.create(
 Message.objects.create(
     conversation=conversation,
     role="assistant",
-    content="Saved $x^2+1=0$. Display $$\\sum_{i=1}^{n} i$$. Invalid $\\notacommand$.",
+    content=r"Saved $x^2+1=0$. Display $$\sum_{i=1}^{n} i$$. Invalid $\notacommand$. Escaped \$5 and \$x$; escaped \\($x^2$\\); escaped \\[x^2\\].",
     complete=False,
     prompt=prompt,
     activity=[
@@ -385,6 +385,10 @@ with sync_playwright() as p:
     assert page.locator("#messages .katex").count() >= 2
     assert page.locator("#messages .formula-error").count() == 1
     assert page.locator("#messages .formula-error").inner_text() == r"$\notacommand$"
+    saved_text = page.locator("#messages").inner_text()
+    assert r"Escaped \$5 and \$x$" in saved_text
+    assert r"escaped \\($x^2$\\)" in saved_text
+    assert r"escaped \\[x^2\\]" in saved_text
     for theme_name in ("light", "dark"):
         page.set_viewport_size({"width": 390, "height": 844})
         choose_theme(page, theme_name)

@@ -455,11 +455,26 @@ function findClosingDelimiter(source, start, delimiter) {
     index = source.indexOf(delimiter, index);
     if (index < 0) return -1;
     let backslashes = 0;
-    for (let cursor = index - 1; cursor >= 0 && source[cursor] === "\\"; cursor -= 1) backslashes += 1;
+    if (delimiter === "$" || delimiter === "$$") {
+      for (let cursor = index - 1; cursor >= 0 && source[cursor] === "\\"; cursor -= 1) backslashes += 1;
+    } else {
+      for (let cursor = index - 1; cursor >= 0 && source[cursor] === "\\"; cursor -= 1) backslashes += 1;
+    }
     if (backslashes % 2 === 0) return index;
     index += delimiter.length;
   }
   return -1;
+}
+
+function isEscapedOpeningDelimiter(source, index) {
+  let backslashes = 0;
+  if (source[index] === "\\") {
+    for (let cursor = index - 1; cursor >= 0 && source[cursor] === "\\"; cursor -= 1) backslashes += 1;
+  } else {
+    for (let cursor = index - 1; cursor >= 0 && source[cursor] === "\\"; cursor -= 1) backslashes += 1;
+  }
+  if (backslashes % 2 === 1) return true;
+  return index > 0 && source[index - 1] === "$" && isEscapedOpeningDelimiter(source, index - 1);
 }
 
 function appendFormula(container, source, displayMode, openingDelimiter, closingDelimiter) {
@@ -503,7 +518,11 @@ function renderAssistantResponse(container, source) {
       {token: "\\[", index: source.indexOf("\\[", cursor)},
       {token: "\\(", index: source.indexOf("\\(", cursor)},
       {token: "$", index: source.indexOf("$", cursor)},
-    ].filter(candidate => candidate.index >= 0);
+    ].filter(candidate => {
+      if (candidate.index < 0) return false;
+      if (candidate.token === "`" || candidate.token === "```") return true;
+      return !isEscapedOpeningDelimiter(source, candidate.index);
+    });
     for (const candidate of candidates) {
       if (!found || candidate.index < found.index) found = candidate;
     }

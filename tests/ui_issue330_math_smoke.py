@@ -139,14 +139,22 @@ try:
         assert live.locator(".katex").count() == 0
         page.evaluate(r"""
             window.renderAssistantResponse(document.querySelector('#issue330-live'),
-                'Split $E=mc^2$ display $$x^2$$ invalid $\\notacommand$ inline \\(\\notacommand\\) display \\[\\notacommand\\] dollar-display $$\\notacommand$$');
+                'Split $E=mc^2$ display $$x^2$$ invalid $\\notacommand$ inline \\(\\notacommand\\) display \\[\\notacommand\\] dollar-display $$\\notacommand$$ escaped-dollars \\$5 and \\$x$ escaped-inline \\\\(x^2\\\\) escaped-display \\\\[x^2\\\\] escaped-dollar-display \\$$x^2$$');
         """)
         assert live.locator(".katex").count() >= 2
+        escaped_text = live.inner_text()
+        assert "escaped-dollars \\$5 and \\$x$" in escaped_text
+        assert "\\$5" in escaped_text
+        assert "\\$x$" in escaped_text
+        assert r"\\(x^2\\)" in escaped_text
+        assert r"\\[x^2\\]" in escaped_text
+        assert "\\$$x^2$$" in escaped_text
         invalid_sources = live.locator(".formula-error").all_text_contents()
         assert "$\\notacommand$" in invalid_sources
         assert "\\(\\notacommand\\)" in invalid_sources
         assert "\\[\\notacommand\\]" in invalid_sources
         assert "$$\\notacommand$$" in invalid_sources
+        assert len(invalid_sources) == 4
         assert external_requests == [], external_requests
         print("PASS: local KaTeX, reload, split streaming, invalid formulas, code literals, themes, narrow, no external requests")
         browser.close()
