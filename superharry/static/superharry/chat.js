@@ -153,35 +153,6 @@ compactContext?.addEventListener("click", async () => {
         document.querySelector("#composer")?.after(section);
         return section;
       })();
-
-      function rerenderMermaidForTheme() {
-        document.querySelectorAll("[data-assistant-source]").forEach((container) => {
-          const source = container.dataset.assistantSourceValue;
-          if (source != null) void renderMermaidBlocks(container, source);
-        });
-      }
-
-      const mermaidThemeObserver = new MutationObserver((mutations) => {
-        if (mutations.some((mutation) => mutation.attributeName === "data-theme" || mutation.attributeName === "class")) {
-          rerenderMermaidForTheme();
-        }
-      });
-
-      if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => {
-          document.querySelectorAll("[data-assistant-source]").forEach((container) => {
-            void renderMermaidBlocks(container);
-          });
-          mermaidThemeObserver.observe(document.documentElement, {attributes: true});
-          mermaidThemeObserver.observe(document.body, {attributes: true});
-        }, {once: true});
-      } else {
-        document.querySelectorAll("[data-assistant-source]").forEach((container) => {
-          void renderMermaidBlocks(container);
-        });
-        mermaidThemeObserver.observe(document.documentElement, {attributes: true});
-        mermaidThemeObserver.observe(document.body, {attributes: true});
-      }
       const notice = document.createElement("p");
       notice.textContent = gettext("Conversation context compacted manually.");
       history.append(notice);
@@ -478,142 +449,140 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
-const MAX_MERMAID_SOURCE_LENGTH = 50000;
-const MAX_MERMAID_SOURCE_LINES = 500;
-const MAX_MERMAID_COMPLEXITY = 300;
-
-function mermaidTheme() {
-  const root = document.documentElement;
-  const theme = root.dataset.theme || root.dataset.shTheme || document.body?.dataset.theme || document.body?.dataset.shTheme || "";
-  if (theme.includes("dark") || document.body?.classList.contains("theme-dark")) return "dark";
-  return "default";
+function escapeMarkdownHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
-function mermaidSourceIsSafe(source) {
-  if (!source || source.length > MAX_MERMAID_SOURCE_LENGTH) return false;
-  if (source.split(/\r?\n/).length > MAX_MERMAID_SOURCE_LINES) return false;
-  if (/https?:|\/\/|data:|javascript:/i.test(source)) return false;
-  if (/^\s*click\b|^\s*link\b|<script|<iframe|<object|<embed|<foreignobject/i.test(source)) return false;
-  const statements = source.split(/[\n;{}]/).filter(Boolean).length;
-  if (statements > MAX_MERMAID_COMPLEXITY) return false;
-  return true;
+function safeMarkdownLink(url) {
+  const decoder = document.createElement("textarea");
+  let cleaned = String(url).trim();
+  for (let pass = 0; pass < 3; pass++) {
+    decoder.innerHTML = cleaned;
+    const decoded = decoder.value;
+    if (decoded === cleaned) break;
+    cleaned = decoded.trim();
+  }
+  if (!cleaned || cleaned.startsWith("//") || cleaned.includes("\\") ||
+      /[\u0000-\u001f\u007f-\u009f]/.test(cleaned)) return null;
+  const scheme = cleaned.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
+  if (scheme && !["http", "https", "mailto"].includes(scheme)) return null;
+  return escapeMarkdownHtml(cleaned);
 }
 
-function sanitizeMermaidSvg(svg) {
-  const documentFragment = new DOMParser().parseFromString(svg, "image/svg+xml");
-  const root = documentFragment.documentElement;
-  if (!root || root.nodeName.toLowerCase() === "parsererror" || root.nodeName.toLowerCase() !== "svg") return "";
-  root.querySelectorAll("script,foreignObject,iframe,object,embed,a,image").forEach((element) => element.remove());
-  root.querySelectorAll("*").forEach((element) => {
-    Array.from(element.attributes).forEach((attribute) => {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.trim();
-      if (name.startsWith("on") || ((name === "href" || name.endsWith(":href")) && /^(?:https?:|javascript:|data:|\/\/)/i.test(value))) {
-        element.removeAttribute(attribute.name);
-      }
-      if (name === "style" && /(?:https?:|javascript:|data:|\/\/|url\()/.test(value)) {
-        element.removeAttribute(attribute.name);
-      }
-    });
+function renderMarkdownInline(source) {
+  let escaped = escapeMarkdownHtml(source);
+  const code = [];
+  escaped = escaped.replace(/`([^`]+)`/g, (_, value) => {
+    code.push(`<code>${value}</code>`);
+    return `\u0000CODE${code.length - 1}\u0000`;
   });
-  return new XMLSerializer().serializeToString(root);
+  escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+    const safe = safeMarkdownLink(url);
+    if (!safe) return escapeMarkdownHtml(label);
+    return `<a href="${safe}" rel="noopener noreferrer">${escapeMarkdownHtml(label)}</a>`;
+  });
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  escaped = escaped.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  escaped = escaped.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  escaped = escaped.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
+  code.forEach((value, index) => {
+    escaped = escaped.replace(`\u0000CODE${index}\u0000`, value);
+  });
+  return escaped;
 }
 
-async function renderMermaidBlock(block, source) {
-  block.replaceChildren();
-  const wrapper = document.createElement("div");
-  wrapper.className = "mermaid-diagram";
-  wrapper.dataset.mermaidSource = source;
-  block.append(wrapper);
-
-  if (!mermaidSourceIsSafe(source)) {
-    const pre = document.createElement("pre");
-    pre.className = "mermaid-source";
-    pre.textContent = `\`\`\`mermaid\n${source}\n\`\`\``;
-    const error = document.createElement("small");
-    error.className = "mermaid-render-error";
-    error.setAttribute("role", "alert");
-    error.textContent = gettext("Diagram was not rendered.");
-    block.replaceChildren(pre, error);
-    return;
-  }
-
-  if (!window.mermaid?.render) {
-    const pre = document.createElement("pre");
-    pre.className = "mermaid-source";
-    pre.textContent = `\`\`\`mermaid\n${source}\n\`\`\``;
-    block.replaceChildren(pre);
-    return;
-  }
-
-  try {
-    window.mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      suppressErrorRendering: true,
-      theme: mermaidTheme(),
-      flowchart: {htmlLabels: false},
-    });
-    const id = `mermaid-${Date.now()}-${Math.random().toString(36).replace(/[^a-z0-9]/g, "")}`;
-    const result = await window.mermaid.render(id, source);
-    const svg = sanitizeMermaidSvg(result.svg);
-    if (!svg) throw new Error("Unsafe Mermaid SVG");
-    wrapper.innerHTML = svg;
-  } catch (_error) {
-    const pre = document.createElement("pre");
-    pre.className = "mermaid-source";
-    pre.textContent = `\`\`\`mermaid\n${source}\n\`\`\``;
-    const error = document.createElement("small");
-    error.className = "mermaid-render-error";
-    error.setAttribute("role", "alert");
-    error.textContent = gettext("Diagram could not be rendered.");
-    block.replaceChildren(pre, error);
-  }
-}
-
-function appendAssistantText(container, text) {
-  if (!text) return;
-  container.append(document.createTextNode(text));
-}
-
-async function renderMermaidBlocks(container, sourceOverride = null) {
-  if (!container) return;
-  const source = sourceOverride ?? container.dataset.assistantSourceValue ?? container.textContent;
-  container.dataset.assistantSourceValue = source;
-
-  if (!source.includes("```")) {
-    container.replaceChildren(document.createTextNode(source));
-    return;
-  }
-
-  container.replaceChildren();
-  let cursor = 0;
-  const openingPattern = /^```[ \t]*mermaid[ \t]*\r?$/gm;
-  let opening;
-  while ((opening = openingPattern.exec(source))) {
-    appendAssistantText(container, source.slice(cursor, opening.index));
-    const contentStart = openingPattern.lastIndex;
-    const closingPattern = /^```[ \t]*\r?$/gm;
-    closingPattern.lastIndex = contentStart;
-    const closing = closingPattern.exec(source);
-    if (!closing) {
-      const pre = document.createElement("pre");
-      pre.className = "mermaid-source mermaid-source-incomplete";
-      pre.dataset.mermaidIncomplete = "true";
-      pre.textContent = source.slice(opening.index);
-      container.append(pre);
-      cursor = source.length;
-      break;
+function renderAssistantMarkdown(output, source) {
+  const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+  const blocks = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim();
+      index++;
+      const code = [];
+      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
+      if (index < lines.length) index++;
+      const className = language ? ` class="language-${escapeMarkdownHtml(language)}"` : "";
+      blocks.push(`<pre><code${className}>${escapeMarkdownHtml(code.join("\n"))}</code></pre>`);
+      continue;
     }
-
-    const diagram = document.createElement("div");
-    diagram.className = "mermaid-block";
-    diagram.dataset.mermaidSource = source.slice(contentStart, closing.index).replace(/^\r?\n/, "").replace(/\r?\n$/, "");
-    container.append(diagram);
-    void renderMermaidBlock(diagram, diagram.dataset.mermaidSource);
-    cursor = closingPattern.lastIndex;
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const level = heading[1].length;
+      blocks.push(`<h${level}>${renderMarkdownInline(heading[2])}</h${level}>`);
+      index++;
+      continue;
+    }
+    if (/^ {0,3}((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)) {
+      blocks.push("<hr>");
+      index++;
+      continue;
+    }
+    if (line.startsWith(">")) {
+      const quote = [];
+      while (index < lines.length && lines[index].startsWith(">")) {
+        quote.push(lines[index].replace(/^>\s?/, ""));
+        index++;
+      }
+      blocks.push(`<blockquote>${renderAssistantMarkdownString(quote.join("\n"))}</blockquote>`);
+      continue;
+    }
+    const item = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+    if (item) {
+      const ordered = /^\d+[.)]/.test(item[2]);
+      const tag = ordered ? "ol" : "ul";
+      const items = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+        if (!match) break;
+        let text = match[3];
+        const task = text.match(/^\[([ xX])\]\s*(.*)$/);
+        if (task) {
+          items.push(`<li class="task-list-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}> ${renderMarkdownInline(task[2])}</li>`);
+        } else {
+          items.push(`<li>${renderMarkdownInline(text)}</li>`);
+        }
+        index++;
+      }
+      blocks.push(`<${tag}>${items.join("")}</${tag}>`);
+      continue;
+    }
+    if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[index + 1])) {
+      const headers = line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+        rows.push(lines[index].trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim()));
+        index++;
+      }
+      blocks.push(`<div class="markdown-table-scroll"><table><thead><tr>${headers.map(cell => `<th>${renderMarkdownInline(cell)}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${renderMarkdownInline(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      continue;
+    }
+    if (!line.trim()) {
+      index++;
+      continue;
+    }
+    const paragraph = [line];
+    index++;
+    while (index < lines.length && lines[index].trim() &&
+      !/^#{1,6}\s|^```|^>|^(\s*)([-*+]|\d+[.)])\s/.test(lines[index])) {
+      paragraph.push(lines[index++]);
+    }
+    blocks.push(`<p>${renderMarkdownInline(paragraph.join(" "))}</p>`);
   }
-  if (cursor < source.length) appendAssistantText(container, source.slice(cursor));
+  output.innerHTML = blocks.join("");
+  output.dataset.assistantSource = String(source || "");
+}
+
+function renderAssistantMarkdownString(source) {
+  const host = document.createElement("div");
+  renderAssistantMarkdown(host, source);
+  return host.innerHTML;
 }
 
 function appendMessage(role, text, state = null) {
@@ -629,10 +598,10 @@ function appendMessage(role, text, state = null) {
   if (role === "You") {
     const avatar = document.querySelector(".sidebar-footer .user-avatar");
     if (avatar) header.append(avatar.cloneNode(true));
-  }
-  article.append(header);
-  let content;
-  if (role === "Assistant") {
+    const content = document.createElement("p");
+    content.textContent = text;
+    article.append(header, content);
+  } else {
     const response = document.createElement("div");
     response.className = "assistant-response";
     response.dataset.view = "rendered";
@@ -643,94 +612,79 @@ function appendMessage(role, text, state = null) {
         <button type="button" class="sh-button sh-button-secondary" data-copy-response>${gettext("Copy response")}</button>
         <span class="assistant-copy-status" role="status" aria-live="polite"></span>
       </div>
+      <pre class="assistant-response-source" hidden></pre>
     `;
-    const source = document.createElement("pre");
-    source.className = "assistant-response-source";
-    source.hidden = true;
+    const source = response.querySelector(".assistant-response-source");
     source.textContent = text;
-    response.append(source);
-    content = document.createElement("p");
-    content.className = "assistant-response-rendered";
-    content.textContent = text;
-    article.append(response, content);
+    const content = document.createElement("div");
+    content.className = "assistant-markdown";
+    content.dataset.assistantSource = text;
+    renderAssistantMarkdown(content, text);
+    response.append(content);
+    article.append(header, response);
     setupAssistantResponse(response);
-  } else {
-    content = document.createElement("p");
-    content.textContent = text;
-    article.append(content);
   }
   messages.append(article);
-  if (role === "Assistant") void renderMermaidBlocks(content, text);
-  return content;
+  return article.querySelector(role === "You" ? "p" : ".assistant-markdown");
 }
 
 function setupAssistantResponse(response) {
   if (!response || response.dataset.controlsReady) return;
   response.dataset.controlsReady = "true";
-  const article = response.closest("article");
   const source = response.querySelector(".assistant-response-source");
-  const sourceJson = response.querySelector("[data-assistant-response-source]");
-  if (source && sourceJson) {
-    try {
-      const values = JSON.parse(sourceJson.textContent);
-      if (Array.isArray(values) && typeof values[0] === "string") source.textContent = values[0];
-    } catch {}
-  }
   const renderedButtons = response.querySelectorAll("[data-view-action]");
   response.addEventListener("click", async (event) => {
     const viewButton = event.target.closest("[data-view-action]");
     if (viewButton) {
-      const view = viewButton.dataset.viewAction;
-      response.dataset.view = view;
-      if (article) article.dataset.view = view;
-      source.hidden = view !== "raw";
-      for (const button of renderedButtons) {
-        button.setAttribute("aria-pressed", button.dataset.viewAction === view ? "true" : "false");
-      }
+      response.dataset.view = viewButton.dataset.viewAction;
+      if (source) source.hidden = viewButton.dataset.viewAction !== "raw";
+      renderedButtons.forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.viewAction === viewButton.dataset.viewAction ? "true" : "false");
+      });
       return;
     }
     const copyButton = event.target.closest("[data-copy-response]");
-    if (!copyButton) return;
+    if (!copyButton || !source) return;
     const status = response.querySelector(".assistant-copy-status");
-    const text = source.textContent;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(source.textContent);
       } else {
         const temporary = document.createElement("textarea");
-        temporary.value = text;
+        temporary.value = source.textContent;
         temporary.setAttribute("readonly", "");
         temporary.style.position = "fixed";
         temporary.style.opacity = "0";
         document.body.append(temporary);
         temporary.select();
-        if (!document.execCommand("copy")) throw new Error("Copy failed");
+        const copied = document.execCommand("copy");
         temporary.remove();
+        if (!copied) throw new Error("Copy failed");
       }
-      status.textContent = gettext("Copied");
+      if (status) status.textContent = gettext("Copied");
     } catch {
-      status.textContent = gettext("Could not copy");
+      if (status) status.textContent = gettext("Could not copy");
     }
   });
 }
 
 document.querySelectorAll(".assistant-response").forEach(setupAssistantResponse);
 
-function ensureAssistantActivity(output) {
+function ensureAssistantActivity(output, position = "before") {
   const article = output.parentElement;
   if (!article) return null;
-  let completed = null;
-  if (output.hasChildNodes()) {
-    completed = document.createElement("p");
-    completed.className = "assistant-response-rendered";
-    while (output.firstChild) completed.append(output.firstChild);
-    article.insertBefore(completed, output);
+  if (!output.classList?.contains("assistant-markdown") && output.hasChildNodes()) {
+    const paragraph = document.createElement("p");
+    while (output.firstChild) paragraph.append(output.firstChild);
+    if (position === "after") article.insertBefore(paragraph, output.nextSibling);
+    else article.insertBefore(paragraph, output);
   }
   const activity = document.createElement("div");
   activity.className = "assistant-activity sh-assistant-activity";
   activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
-  article.insertBefore(activity, output);
-  return {element: activity, completed};
+  if (position === "after") article.insertBefore(activity, output.nextSibling);
+  else article.insertBefore(activity, output);
+  return activity;
 }
 
 function updateLiveActivityRow(rows, row) {
@@ -950,10 +904,9 @@ function renderLiveActivity(activity, rows) {
 async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
+  let markdownSource = output?.dataset.assistantSource || "";
+  let markdownOutput = output;
   let answerArrived = false;
-  let answerSource = "";
-  let answerSegmentStart = 0;
-  let spanningMermaid = null;
   const runningTools = new Map();
   let block = null;
   try {
@@ -976,38 +929,30 @@ async function readReply(body, output) {
           const row = event.activity;
           const isTool = row.kind === "tool";
           const previous = isTool && row.state !== "running" && runningTools.get(row.label);
-          if (!previous && (!block || output.hasChildNodes())) {
-            const ensured = ensureAssistantActivity(output);
-            if (ensured) block = {element: ensured.element, rows: []};
-            if (ensured?.completed) {
-              const openingPattern = /^```[ \t]*mermaid[ \t]*\r?$/gm;
-              let opening = null;
-              let match;
-              while ((match = openingPattern.exec(answerSource))) {
-                const closingPattern = /^```[ \t]*\r?$/gm;
-                closingPattern.lastIndex = openingPattern.lastIndex;
-                const closing = closingPattern.exec(answerSource);
-                if (!closing) {
-                  opening = match;
-                  break;
-                }
+          if (!previous) {
+            if (block?.textSeen || (!block && answerArrived)) {
+              const article = markdownOutput.parentElement;
+              if (article) {
+                const activity = ensureAssistantActivity(markdownOutput, "after");
+                const nextOutput = document.createElement("div");
+                nextOutput.className = "assistant-markdown";
+                nextOutput.dataset.assistantSource = "";
+                article.insertBefore(nextOutput, activity.nextSibling);
+                markdownOutput = nextOutput;
+                markdownSource = "";
+                block = {element: activity, rows: [], textSeen: false, source: ""};
               }
-              if (opening) {
-                spanningMermaid = {
-                  anchor: ensured.completed,
-                  start: answerSegmentStart,
-                  openingIndex: opening.index,
-                  contentStart: openingPattern.lastIndex,
-                };
-              }
+            } else if (!block) {
+              block = {element: ensureAssistantActivity(markdownOutput), rows: [], textSeen: false, source: markdownSource};
             }
-            answerSegmentStart = answerSource.length;
           }
           const target = previous || block;
           if (previous) runningTools.delete(row.label);
           if (isTool && row.state === "running") runningTools.set(row.label, target);
-          updateLiveActivityRow(target.rows, row);
-          if (target.element) renderLiveActivity(target.element, target.rows);
+          if (target) {
+            updateLiveActivityRow(target.rows, row);
+            if (target.element) renderLiveActivity(target.element, target.rows);
+          }
           continue;
         }
         if (event.run_status) {
@@ -1058,9 +1003,25 @@ async function readReply(body, output) {
         }
         if (event.model_event) {
           if (event.model_event === "Auto model is unknown") continue;
-          if (!liveActivityRows.some(row => row.kind === "notice" && row.label === event.model_event)) {
-            liveActivityRows.push({kind: "notice", label: event.model_event, state: "complete"});
-            if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
+          const row = {kind: "notice", label: event.model_event, state: "complete"};
+          if (block?.textSeen || (!block && answerArrived)) {
+            const article = markdownOutput.parentElement;
+            if (article) {
+              const activity = ensureAssistantActivity(markdownOutput, "after");
+              const nextOutput = document.createElement("div");
+              nextOutput.className = "assistant-markdown";
+              nextOutput.dataset.assistantSource = "";
+              article.insertBefore(nextOutput, activity.nextSibling);
+              markdownOutput = nextOutput;
+              markdownSource = "";
+              block = {element: activity, rows: [], textSeen: false, source: ""};
+            }
+          } else if (!block) {
+            block = {element: ensureAssistantActivity(markdownOutput), rows: [], textSeen: false, source: markdownSource};
+          }
+          if (block && !block.rows.some(item => item.kind === "notice" && item.label === row.label)) {
+            updateLiveActivityRow(block.rows, row);
+            if (block.element) renderLiveActivity(block.element, block.rows);
           }
           continue;
         }
@@ -1069,29 +1030,18 @@ async function readReply(body, output) {
             answerArrived = true;
           }
           if (event.text) {
-            const source = output.closest("article")?.querySelector(".assistant-response-source");
-            if (source) source.textContent += event.text;
-            answerSource += event.text;
-            if (spanningMermaid) {
-              const closingPattern = /^```[ \t]*\r?$/gm;
-              closingPattern.lastIndex = spanningMermaid.contentStart;
-              const closing = closingPattern.exec(answerSource);
-              if (closing) {
-                const closingEnd = closingPattern.lastIndex;
-                void renderMermaidBlocks(
-                  spanningMermaid.anchor,
-                  answerSource.slice(spanningMermaid.start, closingEnd),
-                );
-                answerSegmentStart = closingEnd;
-                spanningMermaid = null;
-                if (closingEnd < answerSource.length) {
-                  void renderMermaidBlocks(output, answerSource.slice(answerSegmentStart));
-                } else {
-                  output.replaceChildren();
-                }
-              }
+            const source = markdownOutput.closest("article")?.querySelector(".assistant-response-source");
+            if (block) {
+              block.source = (block.source || "") + event.text;
+              if (source) source.textContent += event.text;
+              renderAssistantMarkdown(markdownOutput, block.source);
+              void renderMermaidBlocks(markdownOutput, block.source);
+              block.textSeen = true;
             } else {
-              void renderMermaidBlocks(output, answerSource.slice(answerSegmentStart));
+              markdownSource += event.text;
+              if (source) source.textContent += event.text;
+              renderAssistantMarkdown(markdownOutput, markdownSource);
+              void renderMermaidBlocks(markdownOutput, markdownSource);
             }
           }
         }

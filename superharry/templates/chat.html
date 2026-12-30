@@ -1,11 +1,10 @@
 {% extends 'ui/base.html' %}
-{% load static tz i18n l10n %}
+{% load static tz i18n l10n chat_markdown %}
 {% block title %}{% if conversation %}{{ conversation.title }}{% else %}{% translate "New chat" %}{% endif %} · SuperHarry2{% endblock %}
 {% block body_class %}app-shell chat-page sh{% endblock %}
 {% block extra_head %}
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'superharry/vendor/filepond.min.css' %}">
-  <script src="{% static 'superharry/vendor/mermaid.min.js' %}" defer></script>
   <script src="{% static 'superharry/chat.js' %}" defer></script>
   <script src="{% static 'superharry/vendor/filepond.min.js' %}" defer></script>
   <script src="{% static 'superharry/file-preview.js' %}" type="module"></script>
@@ -50,18 +49,6 @@
           </span>
         {% endif %}
       </header>
-        {% if message.role == "assistant" %}
-          <div class="assistant-response" data-view="rendered">
-            <div class="assistant-response-controls" role="group" aria-label="{% translate 'Assistant response view' %}">
-              <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="rendered" aria-pressed="true">{% translate "Rendered" %}</button>
-              <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="raw" aria-pressed="false">{% translate "Raw Markdown" %}</button>
-              <button type="button" class="sh-button sh-button-secondary" data-copy-response>{% translate "Copy response" %}</button>
-              <span class="assistant-copy-status" role="status" aria-live="polite"></span>
-            </div>
-            <script type="application/json" data-assistant-response-source>["{{ message.content|escapejs }}"]</script>
-            <pre class="assistant-response-source" hidden>{{ message.content }}</pre>
-          </div>
-        {% endif %}
       {% if message.selected_skills or message.selected_skill %}
         <p class="message-skill-mentions"><span>Skills:</span>
           {% for skill_name in message.selected_skills %}
@@ -79,7 +66,13 @@
         {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
       {% endfor %}
       {% for segment in message.timeline %}
-      {% if segment.text %}<p{% if message.role == "assistant" %} class="assistant-response-rendered"{% endif %}>{{ segment.text }}</p>{% endif %}
+      {% if segment.text %}
+        {% if message.role == "assistant" %}
+          <div class="assistant-markdown" data-assistant-source="{{ segment.text|escape }}">{{ segment.text|assistant_markdown }}</div>
+        {% else %}
+          <p>{{ segment.text }}</p>
+        {% endif %}
+      {% endif %}
       {% if message.role == "assistant" and segment.groups %}
         <div class="assistant-activity sh-assistant-activity" aria-label="{% translate 'Assistant attempt activity' %}">
           {% for group in segment.groups %}
