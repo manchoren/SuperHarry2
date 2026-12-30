@@ -449,6 +449,152 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
+const codeLanguageLabels = {
+  bash: "Bash", sh: "Shell", shell: "Shell", c: "C", cpp: "C++", "c++": "C++",
+  csharp: "C#", cs: "C#", css: "CSS", go: "Go", html: "HTML", java: "Java",
+  javascript: "JavaScript", js: "JavaScript", json: "JSON", python: "Python", py: "Python",
+  rust: "Rust", rs: "Rust", sql: "SQL", ts: "TypeScript", typescript: "TypeScript",
+};
+
+function appendPlainText(container, text) {
+  if (text) container.append(document.createTextNode(text));
+}
+
+function highlightCode(codeElement, code, language) {
+  codeElement.textContent = "";
+  if (!codeLanguageLabels[language]) {
+    appendPlainText(codeElement, code);
+    return;
+  }
+  const pattern = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|\b(?:def|class|if|elif|else|for|while|return|import|from|const|let|var|function|async|await|new|try|catch|finally|switch|case|break|continue|in|of|public|private|static|int|string|bool|true|false|null|None)\b|\b\d+(?:\.\d+)?\b)/g;
+  let cursor = 0;
+  let match;
+  while ((match = pattern.exec(code))) {
+    appendPlainText(codeElement, code.slice(cursor, match.index));
+    const token = match[0];
+    const span = document.createElement("span");
+    if (/^("|'|`)/.test(token)) span.className = "code-token-string";
+    else if (/^#|^\/\//.test(token)) span.className = "code-token-comment";
+    else if (/^\/\*/.test(token)) span.className = "code-token-comment";
+    else if (/^\d/.test(token)) span.className = "code-token-number";
+    else span.className = "code-token-keyword";
+    appendPlainText(span, token);
+    codeElement.append(span);
+    cursor = match.index + token.length;
+  }
+  appendPlainText(codeElement, code.slice(cursor));
+}
+
+async function copyCode(code, button) {
+  try {
+    await navigator.clipboard.writeText(code);
+  } catch (_) {
+    const textarea = document.createElement("textarea");
+    textarea.value = code;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.append(textarea);
+    textarea.select();
+    document.execCommand("copy");
+    textarea.remove();
+  }
+  button.dataset.copied = "true";
+  button.textContent = gettext("Copied");
+  const status = button.closest(".code-block").querySelector(".code-block-status");
+  if (status) status.textContent = gettext("Code copied.");
+  window.setTimeout(() => {
+    button.dataset.copied = "false";
+    button.textContent = gettext("Copy code");
+  }, 1800);
+}
+
+function renderAssistantCodeBlocks(container) {
+  const source = container.dataset.assistantSource !== undefined
+    ? container.dataset.assistantSource
+    : container.textContent;
+  container.replaceChildren();
+  const lines = [];
+  let offset = 0;
+  for (const match of source.matchAll(/[^\n]*(?:\n|$)/g)) {
+    if (match[0] === "" && match.index === source.length) break;
+    const full = match[0];
+    const start = offset;
+    const end = start + full.length;
+    const text = full.endsWith("\n") ? full.slice(0, -1).replace(/\r$/, "") : full.replace(/\r$/, "");
+    lines.push({start, end, text});
+    offset = end;
+  }
+  let normalStart = 0;
+  let i = 0;
+  while (i < lines.length) {
+    const opening = lines[i].text.match(/^(`{3,}|~{3,})([^ \t].*)?$/);
+    if (!opening) {
+      i++;
+      continue;
+    }
+    const marker = opening[1];
+    const markerChar = marker[0];
+    let closingIndex = -1;
+    for (let j = i + 1; j < lines.length; j++) {
+      const closing = new RegExp("^" + (markerChar === "`" ? "`" : "~") + "{" + marker.length + ",}\\s*$");
+      const closingMatch = lines[j].text.match(closing);
+      if (closingMatch) {
+        closingIndex = j;
+        break;
+      }
+    }
+    appendPlainText(container, source.slice(normalStart, lines[i].start));
+    if (closingIndex < 0) {
+      appendPlainText(container, source.slice(lines[i].start));
+      break;
+    }
+    const codeStart = lines[i].end;
+    let code = source.slice(codeStart, lines[closingIndex].start);
+    if (code.endsWith("\n")) code = code.slice(0, -1).replace(/\r$/, "");
+    else code = code.replace(/\r$/, "");
+    const info = (opening[2] || "").trim().split(/\s+/)[0].toLowerCase();
+    const language = codeLanguageLabels[info] ? info : "";
+    const block = document.createElement("div");
+    block.className = "code-block";
+    const header = document.createElement("div");
+    header.className = "code-block-header";
+    const label = document.createElement("span");
+    label.className = "code-block-language";
+    label.textContent = language ? codeLanguageLabels[language] : (info || gettext("Code"));
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "code-block-copy";
+    copy.setAttribute("aria-label", gettext("Copy code"));
+    copy.textContent = gettext("Copy code");
+    copy.dataset.copied = "false";
+    copy.addEventListener("click", () => copyCode(code, copy));
+    const status = document.createElement("span");
+    status.className = "code-block-status visually-hidden";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    header.append(label, copy);
+    block.append(header, status);
+    const pre = document.createElement("pre");
+    const codeElement = document.createElement("code");
+    highlightCode(codeElement, code, language);
+    pre.append(codeElement);
+    block.append(pre);
+    container.append(block);
+    normalStart = lines[closingIndex].end;
+    i = closingIndex + 1;
+  }
+  if (normalStart < source.length) appendPlainText(container, source.slice(normalStart));
+  container.dataset.assistantSource = source;
+}
+
+function enhanceSavedAssistantCodeBlocks() {
+  document.querySelectorAll(".assistant-response").forEach((container) => {
+    if (!container.dataset.assistantSource) container.dataset.assistantSource = container.textContent;
+    renderAssistantCodeBlocks(container);
+  });
+}
+
 function appendMessage(role, text, state = null) {
   const article = document.createElement("article");
   article.className = `sh-message${role === "You" ? " sh-message-user" : ""}`;
@@ -457,7 +603,10 @@ function appendMessage(role, text, state = null) {
   header.className = "message-header";
   const label = document.createElement("strong");
   label.className = "sh-message-label";
-  const content = document.createElement("p");
+  const content = document.createElement(role === "Assistant" ? "div" : "p");
+  if (role === "Assistant") {
+    content.className = "assistant-response";
+  }
   label.textContent = role === "You" ? gettext("You") : role === "Assistant" ? gettext("Assistant") : role;
   content.textContent = text;
   header.append(label);
@@ -474,9 +623,10 @@ function ensureAssistantActivity(output) {
   const article = output.parentElement;
   if (!article) return null;
   if (output.hasChildNodes()) {
-    const paragraph = document.createElement("p");
-    while (output.firstChild) paragraph.append(output.firstChild);
-    article.insertBefore(paragraph, output);
+    const continuation = document.createElement(output.classList.contains("assistant-response") ? "div" : "p");
+    if (output.classList.contains("assistant-response")) continuation.className = "assistant-response";
+    while (output.firstChild) continuation.append(output.firstChild);
+    article.insertBefore(continuation, output);
   }
   const activity = document.createElement("div");
   activity.className = "assistant-activity sh-assistant-activity";
@@ -793,7 +943,11 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          if (event.text) output.append(document.createTextNode(event.text));
+          if (event.text) {
+            if (output.dataset.assistantSource === undefined) output.dataset.assistantSource = "";
+            output.dataset.assistantSource += event.text;
+            renderAssistantCodeBlocks(output);
+          }
         }
       }
     }
@@ -1728,6 +1882,7 @@ function setupSkillArtifacts(container) {
 }
 
 document.querySelectorAll(".skill-artifacts").forEach(setupSkillArtifacts);
+enhanceSavedAssistantCodeBlocks();
 
 (() => {
   const panel = document.querySelector("#conversation-files-panel");

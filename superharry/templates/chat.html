@@ -66,7 +66,9 @@
         {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
       {% endfor %}
       {% for segment in message.timeline %}
-      {% if segment.text %}<p>{{ segment.text }}</p>{% endif %}
+      {% if segment.text %}
+        {% if message.role == "assistant" %}<div class="assistant-response">{{ segment.text }}</div>{% else %}<p>{{ segment.text }}</p>{% endif %}
+      {% endif %}
       {% if message.role == "assistant" and segment.groups %}
         <div class="assistant-activity sh-assistant-activity" aria-label="{% translate 'Assistant attempt activity' %}">
           {% for group in segment.groups %}

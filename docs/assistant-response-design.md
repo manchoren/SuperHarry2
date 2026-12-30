@@ -62,6 +62,12 @@ Preserve the original source for any block that cannot be rendered, including di
 
 Apply the same presentation to streamed updates, history refreshes and reopened conversations. Keep original response text separate from the rendered view and from interleaved activity. Use shared accessible controls with keyboard focus, localized labels and reduced-motion support.
 
+### Code blocks
+
+Completed fenced code blocks are highlighted locally and labeled with a known language name when the opening fence identifies one. Unknown languages remain readable plain text. Incomplete fences stay as readable source until a closing fence arrives.
+
+Each completed block has a keyboard-operable Copy code action. Copying sends only the code content, preserves indentation and internal whitespace, and provides visible and assistive-technology confirmation. Wide code scrolls inside `<pre>`; the surrounding response and narrow layouts do not overflow.
+
 ## Testing Decisions
 
 Test observable behavior with deterministic answers through two existing interfaces. Avoid assertions about parser internals or generated markup structure.

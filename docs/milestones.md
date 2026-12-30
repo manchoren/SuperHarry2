@@ -61,6 +61,22 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## Current evidence
 
+### Issue #328 code blocks
+
+The live and saved chat code-block smoke verifies known and unknown fenced languages, incomplete-fence readability, exact code-only clipboard text, keyboard copy confirmation, both themes, narrow-layout containment and horizontal scrolling within code blocks.
+
+Exact command:
+
+```text
+python tests/issue328_code_blocks_smoke.py
+```
+
+Result:
+
+```text
+Issue 328 code-block smoke passed
+```
+
 ### Issue #318 OCR
 
 On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:
