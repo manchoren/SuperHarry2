@@ -34,7 +34,7 @@ Message.objects.create(
     conversation=conversation,
     role="assistant",
     content=(
-        "Known example:\n```python\nprint('hello <world>')\n  values = [1, 2]\n```\n"
+        "Known example:\n```   python\nprint('hello <world>')\n  values = [1, 2]\n```\n"
         "Unknown example:\n```madeuplanguage\n<literal> &  exactly  two\n```\n"
         "Incomplete example:\n```javascript\nconst partial = true;\n"
     ),
@@ -94,6 +94,65 @@ try:
             "element => getComputedStyle(element).overflowX"
         ) == "auto"
 
+        fence_results = page.evaluate("""() => {
+          const whitespace = document.createElement("div");
+          whitespace.className = "assistant-response";
+          whitespace.dataset.assistantSource = "```   python\\nexact code\\n```  ";
+          document.body.append(whitespace);
+          renderAssistantCodeBlocks(whitespace);
+
+          const shortClosing = document.createElement("div");
+          shortClosing.className = "assistant-response";
+          shortClosing.dataset.assistantSource = "````python\\nexact code\\n```\\ntail";
+          document.body.append(shortClosing);
+          renderAssistantCodeBlocks(shortClosing);
+
+          const exactClosing = document.createElement("div");
+          exactClosing.className = "assistant-response";
+          exactClosing.dataset.assistantSource = "````python\\nexact code\\n````  ";
+          document.body.append(exactClosing);
+          renderAssistantCodeBlocks(exactClosing);
+          return {
+            whitespaceBlocks: whitespace.querySelectorAll(".code-block").length,
+            whitespaceLanguage: whitespace.querySelector(".code-block-language")?.textContent,
+            whitespaceCode: whitespace.querySelector("code")?.textContent,
+            shortClosingBlocks: shortClosing.querySelectorAll(".code-block").length,
+            shortClosingText: shortClosing.textContent,
+            exactClosingBlocks: exactClosing.querySelectorAll(".code-block").length,
+            exactClosingCode: exactClosing.querySelector("code")?.textContent,
+          };
+        }""")
+        assert fence_results["whitespaceBlocks"] == 1
+        assert fence_results["whitespaceLanguage"] == "Python"
+        assert fence_results["whitespaceCode"] == "exact code"
+        assert fence_results["shortClosingBlocks"] == 0
+        assert "```\ntail" in fence_results["shortClosingText"]
+        assert fence_results["exactClosingBlocks"] == 1
+        assert fence_results["exactClosingCode"] == "exact code"
+
+        live_results = page.evaluate("""() => {
+          const article = document.createElement("article");
+          const output = document.createElement("div");
+          output.className = "assistant-response";
+          output.dataset.assistantSource = "Before";
+          output.textContent = "Before";
+          article.append(output);
+          ensureAssistantActivity(output);
+          output.dataset.assistantSource += "After";
+          renderAssistantCodeBlocks(output);
+          document.body.append(article);
+          return {
+            beforeCount: article.innerText.split("Before").length - 1,
+            afterCount: article.innerText.split("After").length - 1,
+            text: article.innerText,
+          };
+        }""")
+        assert live_results["beforeCount"] == 1
+        assert live_results["afterCount"] == 1
+        assert live_results["text"] == "Before\nAfter"
+
         print("Issue 328 code-block smoke passed")
 finally:
     server.shutdown()
+    django.db.connections.close_all()
+    temporary_directory.cleanup()

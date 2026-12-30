@@ -528,7 +528,7 @@ function renderAssistantCodeBlocks(container) {
   let normalStart = 0;
   let i = 0;
   while (i < lines.length) {
-    const opening = lines[i].text.match(/^(`{3,}|~{3,})([^ \t].*)?$/);
+    const opening = lines[i].text.match(/^(`{3,}|~{3,})[ \t]*(.*)$/);
     if (!opening) {
       i++;
       continue;
@@ -625,6 +625,12 @@ function ensureAssistantActivity(output) {
   if (output.hasChildNodes()) {
     const continuation = document.createElement(output.classList.contains("assistant-response") ? "div" : "p");
     if (output.classList.contains("assistant-response")) continuation.className = "assistant-response";
+    if (output.classList.contains("assistant-response")) {
+      continuation.dataset.assistantSource = output.dataset.assistantSource !== undefined
+        ? output.dataset.assistantSource
+        : output.textContent;
+      output.dataset.assistantSource = "";
+    }
     while (output.firstChild) continuation.append(output.firstChild);
     article.insertBefore(continuation, output);
   }
