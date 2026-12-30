@@ -3765,7 +3765,7 @@ class ChatTests(TestCase):
         self.assertNotIn("private.txt", notice)
         self.assertNotIn("hidden", notice)
 
-    def test_scheduled_image_is_sent_to_the_gateway_as_image_input(self):
+    def test_scheduled_text_route_strips_image_input(self):
         from superharry.models import ChatInput
 
         png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7nFQAAAABJRU5ErkJggg==")
@@ -3779,7 +3779,8 @@ class ChatTests(TestCase):
         with patch("superharry.scheduler.timezone.now", return_value=datetime(2099, 1, 1, 12, 1, tzinfo=timezone.utc)):
             call_command("run_schedules", stdout=StringIO())
         outbound = json.dumps(self.requests[-1][2])
-        self.assertIn("data:image/png;base64," + base64.b64encode(png).decode(), outbound)
+        self.assertNotIn("data:image/png;base64,", outbound)
+        self.assertEqual(self.requests[-1][2]["model"], "test/free-model")
 
     def test_schedule_reports_input_that_changed_ownership_without_exposing_contents(self):
         from superharry.models import ChatInput, Conversation, Schedule

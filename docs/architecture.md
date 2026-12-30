@@ -117,6 +117,8 @@ NumPy is scoped to the OCR worker process for PIL-to-array conversion and is not
 
 Chat exposes `read_image_text(source_id, region?)` and `inspect_image(source_id, question, region?)` for eligible saved Conversation sources. Regions are normalized objects with `x`, `y`, `width`, and `height` in `[0,1]`; `x + width <= 1` and `y + height <= 1`. Source IDs are database IDs, not paths or URLs. Inspection is dispatch-only on the requesting turn, rechecks owner, Conversation, remote opt-in and concrete route state, caches only matching source revision, payload, question, region, model route and processing policy, and treats returned observations as untrusted. Recursive tools and remote fallback are disabled.
 
+Chat requests include bounded OCR evidence and source IDs for eligible recent Conversation images. OCR is evidence about recognized text, not proof of visual details; text-only routes receive no image bytes unless native or approved remote vision dispatch is confirmed. Follow-ups reuse recent source IDs and expose the existing image tools for scoped OCR or regional visual inspection. Pending, empty, failed and truncated OCR states remain explicit. Route capability and inspection policy are rechecked for each submission and retry.
+
 ## Memory and skills
 
 The offline workspace consumes [public downloads](skill-operations-spec.md#public-downloads) as explicitly selected, read-only inputs. The isolated download skill uses the existing mediated HTTP channel and ordinary artifact delivery. The workspace receives neither a network socket nor browser credentials.

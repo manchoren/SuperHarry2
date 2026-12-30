@@ -988,6 +988,134 @@ class VisionPolicyApiTests(TestCase):
 
         self.assertEqual(captured["route_id"], "provider/text")
 
+    def test_text_route_receives_bounded_ocr_and_source_id_without_image_bytes(self):
+        self.client.force_login(self.regular)
+        from superharry.ocr import schedule_ocr_for_saved_input
+        from io import BytesIO
+        from PIL import Image
+        buffer = BytesIO()
+        Image.new("RGB", (24, 16), "white").save(buffer, "PNG")
+        png = buffer.getvalue()
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        captured = {}
+
+        def fake_stream_reply(messages, **kwargs):
+            captured["messages"] = messages
+            captured.update(kwargs)
+            yield "The screenshot says Revenue 2026."
+
+        def complete_ocr(source):
+            result = schedule_ocr_for_saved_input(source)
+            if result is not None:
+                result.status = "complete"
+                result.text = "Revenue 2026"
+                result.blocks = [{"text": "Revenue", "coordinates": [[1, 2, 3, 4]], "confidence": 0.91}]
+                result.save(update_fields=("status", "text", "blocks", "updated_at"))
+            return result
+
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), patch(
+            "superharry.ocr.schedule_ocr_for_saved_input",
+            side_effect=complete_ocr,
+        ), patch(
+            "superharry.chat.stream_reply",
+            fake_stream_reply,
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "What text is in the screenshot?",
+                "model": "provider/text",
+                "attachment": SimpleUploadedFile(
+                    "screenshot.png",
+                    png,
+                    content_type="image/png",
+                ),
+            })
+            list(response.streaming_content)
+
+        serialized = json.dumps(captured["messages"], ensure_ascii=False)
+        self.assertIn("Revenue 2026", serialized)
+        self.assertIn("source_id", serialized)
+        self.assertNotIn("data:image/", serialized)
+
+    def test_follow_up_reuses_recent_source_ocr_without_new_attachment(self):
+        self.client.force_login(self.regular)
+        from superharry.models import Conversation
+        from superharry.ocr import schedule_ocr_for_saved_input
+        from io import BytesIO
+        from PIL import Image
+        buffer = BytesIO()
+        Image.new("RGB", (24, 16), "white").save(buffer, "PNG")
+        png = buffer.getvalue()
+        catalog = {
+            "provider/text": {"id": "provider/text", "capabilities": {"supportsVision": False}},
+        }
+        captured = {}
+
+        def complete_ocr(source):
+            result = schedule_ocr_for_saved_input(source)
+            if result is not None:
+                result.status = "complete"
+                result.text = "Earlier chart caption"
+                result.blocks = []
+                result.save(update_fields=("status", "text", "blocks", "updated_at"))
+            return result
+
+        def first_stream_reply(messages, **kwargs):
+            yield "first answer"
+
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), patch(
+            "superharry.ocr.schedule_ocr_for_saved_input",
+            side_effect=complete_ocr,
+        ), patch(
+            "superharry.chat.stream_reply",
+            first_stream_reply,
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            first = self.client.post("/chat/send/", {
+                "message": "Read this chart",
+                "model": "provider/text",
+                "attachment": SimpleUploadedFile("chart.png", png, content_type="image/png"),
+            })
+            list(first.streaming_content)
+        conversation = Conversation.objects.filter(owner=self.regular).latest("pk")
+
+        def capture_follow_up(messages, **kwargs):
+            captured["messages"] = messages
+            yield "follow-up answer"
+
+        with patch("superharry.chat.available_route_catalog", return_value=catalog), patch(
+            "superharry.chat_turns.available_route_catalog", return_value=catalog
+        ), patch(
+            "superharry.chat.stream_reply",
+            capture_follow_up,
+        ), self.settings(
+            CHAT_MODEL="provider/text",
+            OMNIROUTE_URL="http://gateway.invalid",
+            OMNIROUTE_API_KEY="synthetic",
+        ):
+            follow_up = self.client.post(f"/chat/{conversation.pk}/send/", {
+                "message": "Now inspect the right side",
+                "model": "provider/text",
+            })
+            list(follow_up.streaming_content)
+
+        serialized = json.dumps(captured["messages"], ensure_ascii=False)
+        self.assertIn("Earlier chart caption", serialized)
+        self.assertIn("source_id", serialized)
+        self.assertNotIn("data:image/", serialized)
+
     def test_remote_dispatch_requires_per_request_approval_and_fail_closed_without_it(self):
         from superharry.models import VisionPolicy
 

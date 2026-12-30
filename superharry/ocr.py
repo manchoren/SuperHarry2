@@ -6,6 +6,7 @@ import json
 import hashlib
 import base64
 import math
+import time
 
 try:
     from PIL import Image, UnidentifiedImageError
@@ -39,6 +40,8 @@ INSPECT_OPERATION = "inspect-image"
 INSPECT_ENGINE_VERSION = "image-inspection-v1"
 INSPECT_MAX_QUESTION_CHARS = 1000
 INSPECT_MAX_TEXT_CHARS = 100 * 1024
+CHAT_OCR_TEXT_CHARS = 4096
+CHAT_OCR_BLOCK_LIMIT = 50
 
 
 def source_payload_digest(source):
@@ -362,6 +365,78 @@ def _authorized_image_source(owner, conversation, source_id):
     ):
         raise PermissionDenied("The image source is not available.")
     return source
+
+
+def bounded_ocr_context(owner, conversation, sources, *, wait_seconds=0.25):
+    evidence = []
+    deadline = time.monotonic() + max(0.0, min(float(wait_seconds), 1.0))
+    source_list = [
+        source for source in sources
+        if source.owner_id == getattr(owner, "pk", None)
+        and source.media_type in {"image/png", "image/jpeg"}
+    ]
+    for source in source_list:
+        source_conversation = resolved_source_conversation(source)
+        if source_conversation is None or source_conversation.pk != getattr(conversation, "pk", None):
+            continue
+        result = None
+        while True:
+            try:
+                result = inspect_ocr_result(owner, conversation, source)
+            except (PermissionDenied, OcrResultNotFound):
+                result = None
+            if result is not None and result.status not in {"pending", "running"}:
+                break
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        if result is None:
+            evidence.append({
+                "source_id": source.pk,
+                "status": "empty",
+                "text": "",
+                "blocks": [],
+                "truncated": False,
+            })
+            continue
+        if result.status in {"pending", "running"}:
+            evidence.append({
+                "source_id": source.pk,
+                "status": "pending",
+                "text": "",
+                "blocks": [],
+                "truncated": False,
+            })
+            continue
+        if result.status == "failed":
+            evidence.append({
+                "source_id": source.pk,
+                "status": "failed",
+                "text": "",
+                "blocks": [],
+                "truncated": False,
+            })
+            continue
+        text = str(result.text or "")
+        text_truncated = len(text) > CHAT_OCR_TEXT_CHARS
+        blocks = result.blocks if isinstance(result.blocks, list) else []
+        block_truncated = len(blocks) > CHAT_OCR_BLOCK_LIMIT
+        bounded_blocks = []
+        for block in blocks[:CHAT_OCR_BLOCK_LIMIT]:
+            if not isinstance(block, dict):
+                continue
+            bounded = dict(block)
+            bounded["text"] = str(block.get("text") or "")[:4096]
+            bounded["coordinates"] = block.get("coordinates", [])[:8] if isinstance(block.get("coordinates"), list) else []
+            bounded_blocks.append(bounded)
+        evidence.append({
+            "source_id": source.pk,
+            "status": "complete" if result.status == "complete" else "empty",
+            "text": text[:CHAT_OCR_TEXT_CHARS],
+            "blocks": bounded_blocks,
+            "truncated": text_truncated or block_truncated,
+        })
+    return evidence
 
 
 def read_image_text(owner, conversation, source_id, region=None):

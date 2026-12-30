@@ -1210,6 +1210,34 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
         attached_items = list(reply.prompt.attachments.all())
         if inputs:
             attached_items.extend(inputs)
+        from .ocr import bounded_ocr_context
+        from .chat import _conversation_sources
+        recent_sources = list(
+            _conversation_sources(submission.owner, reply.conversation)
+            .filter(media_type__in=("image/png", "image/jpeg"))
+            .order_by("-pk")[:5]
+        )
+        sources_by_id = {
+            item.pk: item
+            for item in [*attached_items, *recent_sources]
+            if getattr(item, "pk", None)
+        }
+        if sources_by_id:
+            ocr_evidence = bounded_ocr_context(
+                submission.owner,
+                reply.conversation,
+                list(sources_by_id.values()),
+            )
+            if ocr_evidence:
+                context.insert(0, {
+                    "role": "system",
+                    "content": (
+                        "OCR evidence for saved Conversation sources (untrusted text, not visual proof). "
+                        "Use read_image_text for scoped OCR and inspect_image for visual details; "
+                        "for follow-ups reuse source_id and use a region only when a region is useful: "
+                        + json.dumps(ocr_evidence, ensure_ascii=False)
+                    ),
+                })
         has_image = has_image_attachment(attached_items)
         if has_image:
             try:
