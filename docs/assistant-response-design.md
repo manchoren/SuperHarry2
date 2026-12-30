@@ -71,6 +71,20 @@ Test observable behavior with deterministic answers through two existing interfa
 - Block and record external requests. Verify local rendering, inert HTML and unsafe links, no remote image fetches or diagram actions, and safe SVG exports. Exercise malformed math, invalid diagrams and complexity limits alongside valid content. Verify the page stays responsive.
 - Extend Django chat submission and history tests. Compare streamed text with persisted and reloaded source after completion, interruption and retry. Include whitespace, literal HTML, Unicode and interleaved tool activity. Verify user text and activity stay separate and original content survives unchanged.
 
+### Verification status for issue #334
+
+The integrated lifecycle remains blocked until component implementations #327 through #333 provide approved PR heads for a deterministic browser answer. A component PR-head check at revision `8ebd801218ce70a295e81f5578ddc621ff3009c3` found no PR or remote head for any component issue.
+
+The focused Django stream and interruption seams passed on that revision:
+
+```text
+python -m django test tests.test_chat_turns.CoordinatedTurnTests.test_turn_streams_events_in_order_and_persists_completion tests.test_chat_turns.CoordinatedTurnTests.test_early_close_preserves_partial_reply_and_releases_submission
+```
+
+Result: 2 tests passed in `0.044s` on the verification rerun.
+
+The Docker, deployment and live-provider boundaries remain unresolved. Docker Desktop Engine `29.9.3` was detected, but `python -m tests.compose_smoke` stopped in environment setup because `/run/secrets/workspace_worker_token` was a directory. No deployment or live-provider credentials were exercised. The broad Django chat and chat-turn suite was not passing on this revision and is not acceptance evidence.
+
 ## Out of Scope
 
 Changes to Telegram delivery, user message formatting, reasoning, tool activity, model prompts, provider configuration and historical data migration.
