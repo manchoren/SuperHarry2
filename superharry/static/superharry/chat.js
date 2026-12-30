@@ -553,6 +553,7 @@ function ensureAssistantActivity(output) {
   if (!article) return null;
   if (output.hasChildNodes()) {
     const paragraph = document.createElement("p");
+    paragraph.className = "assistant-response-rendered";
     while (output.firstChild) paragraph.append(output.firstChild);
     article.insertBefore(paragraph, output);
   }

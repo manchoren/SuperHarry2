@@ -80,6 +80,39 @@ with TemporaryDirectory(prefix="superharry-response-view-") as directory:
             second.locator('[data-view-action="rendered"]').click()
             expect(second.locator(".assistant-response-source")).to_be_hidden()
             expect(first.locator(".assistant-response-source")).to_be_visible()
+
+            live_output = page.evaluate("""() => {
+                const output = appendMessage("Assistant", "Before ");
+                ensureAssistantActivity(output);
+                output.append(document.createTextNode("After "));
+                ensureAssistantActivity(output);
+                output.append(document.createTextNode("End"));
+                const source = output.closest("article")?.querySelector(".assistant-response-source");
+                if (source) source.textContent = "Before After End";
+                return output.closest("article").querySelector(".assistant-response").dataset.view;
+            }""")
+            assert live_output == "rendered"
+            live = page.locator("#messages article").last
+            live.locator('[data-view-action="raw"]').click()
+            expect(live.locator(".assistant-response-source")).to_be_visible()
+            expect(live.locator(".assistant-response-source")).to_have_text("Before After End")
+            expect(live.locator(".assistant-response-rendered")).to_have_count(3)
+            for index in range(live.locator(".assistant-response-rendered").count()):
+                expect(live.locator(".assistant-response-rendered").nth(index)).to_be_hidden()
+            expect(live.locator(".sh-assistant-activity")).to_have_count(2)
+            for index in range(live.locator(".sh-assistant-activity").count()):
+                expect(live.locator(".sh-assistant-activity").nth(index)).to_be_hidden()
+            live.locator('[data-view-action="rendered"]').click()
+            expect(live.locator(".assistant-response-source")).to_be_hidden()
+            expect(live.locator(".assistant-response-rendered").first).to_be_visible()
+
+            page.reload()
+            reloaded = page.locator("#messages article").filter(has=page.locator(".assistant-response"))
+            expect(reloaded).to_have_count(2)
+            for index in range(reloaded.count()):
+                response = reloaded.nth(index)
+                expect(response.locator('[data-view-action="rendered"]')).to_have_attribute("aria-pressed", "true")
+                expect(response.locator(".assistant-response-source")).to_be_hidden()
             browser.close()
         print("Assistant response view browser smoke passed")
     finally:

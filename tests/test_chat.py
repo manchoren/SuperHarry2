@@ -80,11 +80,19 @@ class ChatTests(TestCase):
         conversation = Conversation.objects.create(owner=self.user, title="Original Markdown")
         prompt = conversation.messages.create(role=Message.Role.USER, content="Show source")
         source = "  # Héllo  \n\nLiteral <tag>  \n\nTrailing\ttext\n"
-        conversation.messages.create(
+        retry_source = "Retry\n\n**Exact** <b>markdown</b>\n"
+        interrupted = conversation.messages.create(
             role=Message.Role.ASSISTANT,
             prompt=prompt,
             content=source,
             complete=False,
+            in_progress=False,
+        )
+        retried = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=retry_source,
+            complete=True,
             in_progress=False,
         )
 
@@ -98,6 +106,7 @@ class ChatTests(TestCase):
         self.assertIn("Héllo", html)
         self.assertIn("&lt;tag&gt;", html)
         self.assertIn("Trailing", html)
+        self.assertIn("Retry", html)
 
     def test_clock_skill_returns_live_time_in_configured_zone(self):
         from datetime import datetime
