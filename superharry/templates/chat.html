@@ -5,6 +5,7 @@
 {% block extra_head %}
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'superharry/vendor/filepond.min.css' %}">
+  <script src="{% static 'superharry/vendor/mermaid.min.js' %}" defer></script>
   <script src="{% static 'superharry/chat.js' %}" defer></script>
   <script src="{% static 'superharry/vendor/filepond.min.js' %}" defer></script>
   <script src="{% static 'superharry/file-preview.js' %}" type="module"></script>
@@ -66,7 +67,7 @@
         {% if occurrence.failure_reason %}<p>Scheduled task failed: {{ occurrence.failure_reason }}</p>{% endif %}
       {% endfor %}
       {% for segment in message.timeline %}
-      {% if segment.text %}<p>{{ segment.text }}</p>{% endif %}
+      {% if segment.text %}{% if message.role == "assistant" %}<div class="assistant-response" data-assistant-source>{{ segment.text }}</div>{% else %}<p>{{ segment.text }}</p>{% endif %}{% endif %}
       {% if message.role == "assistant" and segment.groups %}
         <div class="assistant-activity sh-assistant-activity" aria-label="{% translate 'Assistant attempt activity' %}">
           {% for group in segment.groups %}
