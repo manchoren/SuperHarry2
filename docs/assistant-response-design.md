@@ -49,6 +49,7 @@ Use shared theme tokens, compact headings, readable spacing, subtle table border
 Support every diagram type available in the bundled Mermaid version. While a fenced Mermaid block is streaming, show its source until the closing fence arrives. Render the completed block without waiting for the response to finish. Use the current theme and refresh diagrams when the theme changes.
 
 Each diagram supports fullscreen viewing, zoom in and out, pan, reset view, switching between diagram and source, copying the Mermaid source, and downloading the diagram as SVG or PNG.
+The viewer keeps every diagram state independent, exposes localized keyboard-operable controls, restores focus to the diagram opener after exit, supports pointer and keyboard panning and respects reduced-motion preferences. Source copying reports feedback and copies the exact Mermaid text.
 
 ### Offline rendering and safety
 

@@ -93,6 +93,18 @@ Environment status:
 - Deployment and live-provider boundaries remain unresolved.
 - The broad Django chat/turn suite does not pass on this host/revision and is not formatting acceptance evidence.
 
+### Issue #332 Mermaid diagram viewer
+
+Controlled Chromium coverage verifies independent diagram instances, fullscreen dialog controls, zoom, keyboard and pointer pan/reset, exact source copying with feedback, source/diagram toggling, Escape and close-button focus return, narrow layouts, and theme changes. The public browser seam is `window.MermaidDiagramViewer.setup(root)` and the viewer script is locally bundled with the chat page.
+
+Exact command:
+
+```text
+python tests/ui_mermaid_viewer_smoke.py
+```
+
+Result: passed in Chromium at 1440×900 and 375×812, covering the independent-viewer, zoom/pan/reset, source/copy, keyboard/Escape, focus-return, narrow and theme checks.
+
 ### Issue #318 OCR
 
 On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:
