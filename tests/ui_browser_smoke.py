@@ -189,6 +189,48 @@ def capture_component_screenshot(page, name):
         page.screenshot(path=str(Path(screenshot_dir) / (name + ".png")), full_page=True)
 
 
+def check_mermaid_viewer(page):
+    assert page.evaluate("typeof window.MermaidDiagramViewer === 'function'")
+    page.evaluate(
+        """
+        () => {
+          const holder = document.createElement("div");
+          holder.id = "mermaid-viewer-smoke";
+          holder.innerHTML = `
+            <div class="mermaid-diagram" data-mermaid-source="flowchart LR&#10;A[First] --> B[Second]">
+              <svg viewBox="0 0 160 80" role="img" aria-label="Synthetic first diagram"><rect width="160" height="80" fill="#315e79"/></svg>
+            </div>
+            <div class="mermaid-diagram" data-mermaid-source="sequenceDiagram&#10;Alice->>Bob: Hello">
+              <svg viewBox="0 0 160 80" role="img" aria-label="Synthetic second diagram"><circle cx="80" cy="40" r="30" fill="#315e79"/></svg>
+            </div>`;
+          document.querySelector("#messages").append(holder);
+          window.MermaidDiagramViewer.setup(holder);
+        }
+        """
+    )
+    diagrams = page.locator("#mermaid-viewer-smoke .mermaid-diagram")
+    assert diagrams.count() == 2
+    first = diagrams.nth(0)
+    opener = first.get_by_role("button", name="Expand diagram")
+    opener.click()
+    dialog = page.get_by_role("dialog", name="Diagram viewer")
+    assert dialog.is_visible()
+    dialog.get_by_role("button", name="Zoom in").click()
+    dialog.get_by_role("button", name="Zoom out").click()
+    dialog.get_by_role("button", name="Reset view").click()
+    dialog.get_by_role("button", name="Show source").click()
+    source = dialog.locator("textarea")
+    assert source.input_value() == "flowchart LR\nA[First] --> B[Second]"
+    dialog.get_by_role("button", name="Copy source").click()
+    assert dialog.get_by_text("Source copied").is_visible()
+    dialog.get_by_role("button", name="Close viewer").click()
+    assert not dialog.is_visible()
+    assert opener.evaluate("(element) => document.activeElement === element")
+    second = diagrams.nth(1)
+    assert second.get_attribute("data-viewer-ready") == "true"
+    assert "B[Second]" not in second.inner_text()
+
+
 def check_parallel_chat(page, root, conversation_id):
     from superharry.models import ChatSubmission
 
@@ -308,6 +350,7 @@ with sync_playwright() as p:
     page.locator("#id_password").fill("synthetic-password-32")
     page.get_by_role("button", name="Sign in").click()
     assert page.get_by_role("heading", name="New chat").is_visible()
+    check_mermaid_viewer(page)
     with context.new_page() as parallel_page:
         check_parallel_chat(parallel_page, "http://127.0.0.1:18765", conversation.pk)
     with context.new_page() as permission_page:
