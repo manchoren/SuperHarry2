@@ -449,6 +449,200 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
+function escapeMarkdownHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function safeMarkdownLink(url) {
+  const decoder = document.createElement("textarea");
+  let cleaned = String(url).trim();
+  for (let pass = 0; pass < 3; pass++) {
+    decoder.innerHTML = cleaned;
+    const decoded = decoder.value;
+    if (decoded === cleaned) break;
+    cleaned = decoded.trim();
+  }
+  if (!cleaned || cleaned.startsWith("//") || cleaned.includes("\\") ||
+      /[\u0000-\u001f\u007f-\u009f]/.test(cleaned)) return null;
+  const scheme = cleaned.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
+  if (scheme && !["http", "https", "mailto"].includes(scheme)) return null;
+  return escapeMarkdownHtml(cleaned);
+}
+
+function renderMarkdownInline(source) {
+  let escaped = escapeMarkdownHtml(source);
+  const code = [];
+  escaped = escaped.replace(/`([^`]+)`/g, (_, value) => {
+    code.push(`<code>${value}</code>`);
+    return `\u0000CODE${code.length - 1}\u0000`;
+  });
+  escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+    const safe = safeMarkdownLink(url);
+    if (!safe) return escapeMarkdownHtml(label);
+    return `<a href="${safe}" rel="noopener noreferrer">${escapeMarkdownHtml(label)}</a>`;
+  });
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  escaped = escaped.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  escaped = escaped.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  escaped = escaped.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
+  code.forEach((value, index) => {
+    escaped = escaped.replace(`\u0000CODE${index}\u0000`, value);
+  });
+  return escaped;
+}
+
+function renderAssistantMarkdown(output, source) {
+  const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+  const blocks = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim();
+      index++;
+      const code = [];
+      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
+      if (index < lines.length) index++;
+      const className = language ? ` class="language-${escapeMarkdownHtml(language)}"` : "";
+      blocks.push(`<pre><code${className}>${escapeMarkdownHtml(code.join("\n"))}</code></pre>`);
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const level = heading[1].length;
+      blocks.push(`<h${level}>${renderMarkdownInline(heading[2])}</h${level}>`);
+      index++;
+      continue;
+    }
+    if (/^ {0,3}((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)) {
+      blocks.push("<hr>");
+      index++;
+      continue;
+    }
+    if (line.startsWith(">")) {
+      const quote = [];
+      while (index < lines.length && lines[index].startsWith(">")) {
+        quote.push(lines[index].replace(/^>\s?/, ""));
+        index++;
+      }
+      blocks.push(`<blockquote>${renderAssistantMarkdownString(quote.join("\n"))}</blockquote>`);
+      continue;
+    }
+    const item = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+    if (item) {
+      const ordered = /^\d+[.)]/.test(item[2]);
+      const tag = ordered ? "ol" : "ul";
+      const items = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+        if (!match) break;
+        let text = match[3];
+        const task = text.match(/^\[([ xX])\]\s*(.*)$/);
+        if (task) {
+          items.push(`<li class="task-list-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}> ${renderMarkdownInline(task[2])}</li>`);
+        } else {
+          items.push(`<li>${renderMarkdownInline(text)}</li>`);
+        }
+        index++;
+      }
+      blocks.push(`<${tag}>${items.join("")}</${tag}>`);
+      continue;
+    }
+    if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[index + 1])) {
+      const headers = line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+        rows.push(lines[index].trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim()));
+        index++;
+      }
+      blocks.push(`<div class="markdown-table-scroll"><table><thead><tr>${headers.map(cell => `<th>${renderMarkdownInline(cell)}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${renderMarkdownInline(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      continue;
+    }
+    if (!line.trim()) {
+      index++;
+      continue;
+    }
+    const paragraph = [line];
+    index++;
+    while (index < lines.length && lines[index].trim() &&
+      !/^#{1,6}\s|^```|^>|^(\s*)([-*+]|\d+[.)])\s/.test(lines[index])) {
+      paragraph.push(lines[index++]);
+    }
+    blocks.push(`<p>${renderMarkdownInline(paragraph.join(" "))}</p>`);
+  }
+  output.innerHTML = blocks.join("");
+  output.dataset.assistantSource = String(source || "");
+  renderAssistantCodeBlocks(output);
+}
+
+const codeLanguageLabels = {
+  bash: "Bash", sh: "Shell", shell: "Shell", c: "C", cpp: "C++", "c++": "C++",
+  csharp: "C#", cs: "C#", css: "CSS", go: "Go", html: "HTML", java: "Java",
+  javascript: "JavaScript", js: "JavaScript", json: "JSON", python: "Python", py: "Python",
+  rust: "Rust", rs: "Rust", sql: "SQL", ts: "TypeScript", typescript: "TypeScript",
+};
+
+function renderAssistantCodeBlocks(container) {
+  if (!container) return;
+  container.querySelectorAll("pre > code").forEach((code) => {
+    const pre = code.closest("pre");
+    if (!pre || pre.dataset.codeEnhanced) return;
+    pre.dataset.codeEnhanced = "true";
+    const languageClass = Array.from(code.classList).find((name) => name.startsWith("language-"));
+    const language = languageClass ? languageClass.slice("language-".length).toLowerCase() : "";
+    const wrapper = document.createElement("div");
+    wrapper.className = "assistant-code-block";
+    const header = document.createElement("div");
+    header.className = "assistant-code-header";
+    const label = document.createElement("span");
+    label.className = "assistant-code-language";
+    label.textContent = codeLanguageLabels[language] || (language ? language : gettext("Code"));
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "sh-button sh-button-secondary assistant-code-copy";
+    copy.textContent = gettext("Copy code");
+    const status = document.createElement("span");
+    status.className = "assistant-code-copy-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    copy.addEventListener("click", async () => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(code.textContent);
+        } else {
+          const temporary = document.createElement("textarea");
+          temporary.value = code.textContent;
+          temporary.setAttribute("readonly", "");
+          temporary.style.position = "fixed";
+          temporary.style.opacity = "0";
+          document.body.append(temporary);
+          temporary.select();
+          const copied = document.execCommand("copy");
+          temporary.remove();
+          if (!copied) throw new Error("Copy failed");
+        }
+        status.textContent = gettext("Copied");
+      } catch {
+        status.textContent = gettext("Could not copy");
+      }
+    });
+    header.append(label, copy, status);
+    pre.before(wrapper);
+    wrapper.append(header, pre);
+  });
+}
+
+function renderAssistantMarkdownString(source) {
+  const host = document.createElement("div");
+  renderAssistantMarkdown(host, source);
+  return host.innerHTML;
+}
+
 function appendMessage(role, text, state = null) {
   const article = document.createElement("article");
   article.className = `sh-message${role === "You" ? " sh-message-user" : ""}`;
@@ -457,31 +651,97 @@ function appendMessage(role, text, state = null) {
   header.className = "message-header";
   const label = document.createElement("strong");
   label.className = "sh-message-label";
-  const content = document.createElement("p");
   label.textContent = role === "You" ? gettext("You") : role === "Assistant" ? gettext("Assistant") : role;
-  content.textContent = text;
   header.append(label);
   if (role === "You") {
     const avatar = document.querySelector(".sidebar-footer .user-avatar");
     if (avatar) header.append(avatar.cloneNode(true));
+    const content = document.createElement("p");
+    content.textContent = text;
+    article.append(header, content);
+  } else {
+    const response = document.createElement("div");
+    response.className = "assistant-response";
+    response.dataset.view = "rendered";
+    response.innerHTML = `
+      <div class="assistant-response-controls" role="group" aria-label="${gettext("Assistant response view")}">
+        <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="rendered" aria-pressed="true">${gettext("Rendered")}</button>
+        <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="raw" aria-pressed="false">${gettext("Raw Markdown")}</button>
+        <button type="button" class="sh-button sh-button-secondary" data-copy-response>${gettext("Copy response")}</button>
+        <span class="assistant-copy-status" role="status" aria-live="polite"></span>
+      </div>
+      <pre class="assistant-response-source" hidden></pre>
+    `;
+    const source = response.querySelector(".assistant-response-source");
+    source.textContent = text;
+    const content = document.createElement("div");
+    content.className = "assistant-markdown";
+    content.dataset.assistantSource = text;
+    renderAssistantMarkdown(content, text);
+    response.append(content);
+    article.append(header, response);
+    setupAssistantResponse(response);
   }
-  article.append(header, content);
   messages.append(article);
-  return content;
+  return article.querySelector(role === "You" ? "p" : ".assistant-markdown");
 }
 
-function ensureAssistantActivity(output) {
+function setupAssistantResponse(response) {
+  if (!response || response.dataset.controlsReady) return;
+  response.dataset.controlsReady = "true";
+  const source = response.querySelector(".assistant-response-source");
+  const renderedButtons = response.querySelectorAll("[data-view-action]");
+  response.addEventListener("click", async (event) => {
+    const viewButton = event.target.closest("[data-view-action]");
+    if (viewButton) {
+      response.dataset.view = viewButton.dataset.viewAction;
+      if (source) source.hidden = viewButton.dataset.viewAction !== "raw";
+      renderedButtons.forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.viewAction === viewButton.dataset.viewAction ? "true" : "false");
+      });
+      return;
+    }
+    const copyButton = event.target.closest("[data-copy-response]");
+    if (!copyButton || !source) return;
+    const status = response.querySelector(".assistant-copy-status");
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(source.textContent);
+      } else {
+        const temporary = document.createElement("textarea");
+        temporary.value = source.textContent;
+        temporary.setAttribute("readonly", "");
+        temporary.style.position = "fixed";
+        temporary.style.opacity = "0";
+        document.body.append(temporary);
+        temporary.select();
+        const copied = document.execCommand("copy");
+        temporary.remove();
+        if (!copied) throw new Error("Copy failed");
+      }
+      if (status) status.textContent = gettext("Copied");
+    } catch {
+      if (status) status.textContent = gettext("Could not copy");
+    }
+  });
+}
+
+document.querySelectorAll(".assistant-response").forEach(setupAssistantResponse);
+
+function ensureAssistantActivity(output, position = "before") {
   const article = output.parentElement;
   if (!article) return null;
-  if (output.hasChildNodes()) {
+  if (!output.classList?.contains("assistant-markdown") && output.hasChildNodes()) {
     const paragraph = document.createElement("p");
     while (output.firstChild) paragraph.append(output.firstChild);
-    article.insertBefore(paragraph, output);
+    if (position === "after") article.insertBefore(paragraph, output.nextSibling);
+    else article.insertBefore(paragraph, output);
   }
   const activity = document.createElement("div");
   activity.className = "assistant-activity sh-assistant-activity";
   activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
-  article.insertBefore(activity, output);
+  if (position === "after") article.insertBefore(activity, output.nextSibling);
+  else article.insertBefore(activity, output);
   return activity;
 }
 
@@ -702,6 +962,8 @@ function renderLiveActivity(activity, rows) {
 async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
+  let markdownSource = output?.dataset.assistantSource || "";
+  let markdownOutput = output;
   let answerArrived = false;
   const runningTools = new Map();
   let block = null;
@@ -725,14 +987,30 @@ async function readReply(body, output) {
           const row = event.activity;
           const isTool = row.kind === "tool";
           const previous = isTool && row.state !== "running" && runningTools.get(row.label);
-          if (!previous && (!block || output.hasChildNodes())) {
-            block = {element: ensureAssistantActivity(output), rows: []};
+          if (!previous) {
+            if (block?.textSeen || (!block && answerArrived)) {
+              const article = markdownOutput.parentElement;
+              if (article) {
+                const activity = ensureAssistantActivity(markdownOutput, "after");
+                const nextOutput = document.createElement("div");
+                nextOutput.className = "assistant-markdown";
+                nextOutput.dataset.assistantSource = "";
+                article.insertBefore(nextOutput, activity.nextSibling);
+                markdownOutput = nextOutput;
+                markdownSource = "";
+                block = {element: activity, rows: [], textSeen: false, source: ""};
+              }
+            } else if (!block) {
+              block = {element: ensureAssistantActivity(markdownOutput), rows: [], textSeen: false, source: markdownSource};
+            }
           }
           const target = previous || block;
           if (previous) runningTools.delete(row.label);
           if (isTool && row.state === "running") runningTools.set(row.label, target);
-          updateLiveActivityRow(target.rows, row);
-          if (target.element) renderLiveActivity(target.element, target.rows);
+          if (target) {
+            updateLiveActivityRow(target.rows, row);
+            if (target.element) renderLiveActivity(target.element, target.rows);
+          }
           continue;
         }
         if (event.run_status) {
@@ -783,9 +1061,25 @@ async function readReply(body, output) {
         }
         if (event.model_event) {
           if (event.model_event === "Auto model is unknown") continue;
-          if (!liveActivityRows.some(row => row.kind === "notice" && row.label === event.model_event)) {
-            liveActivityRows.push({kind: "notice", label: event.model_event, state: "complete"});
-            if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
+          const row = {kind: "notice", label: event.model_event, state: "complete"};
+          if (block?.textSeen || (!block && answerArrived)) {
+            const article = markdownOutput.parentElement;
+            if (article) {
+              const activity = ensureAssistantActivity(markdownOutput, "after");
+              const nextOutput = document.createElement("div");
+              nextOutput.className = "assistant-markdown";
+              nextOutput.dataset.assistantSource = "";
+              article.insertBefore(nextOutput, activity.nextSibling);
+              markdownOutput = nextOutput;
+              markdownSource = "";
+              block = {element: activity, rows: [], textSeen: false, source: ""};
+            }
+          } else if (!block) {
+            block = {element: ensureAssistantActivity(markdownOutput), rows: [], textSeen: false, source: markdownSource};
+          }
+          if (block && !block.rows.some(item => item.kind === "notice" && item.label === row.label)) {
+            updateLiveActivityRow(block.rows, row);
+            if (block.element) renderLiveActivity(block.element, block.rows);
           }
           continue;
         }
@@ -793,7 +1087,21 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          if (event.text) output.append(document.createTextNode(event.text));
+          if (event.text) {
+            const source = markdownOutput.closest("article")?.querySelector(".assistant-response-source");
+            if (block) {
+              block.source = (block.source || "") + event.text;
+              if (source) source.textContent += event.text;
+              renderAssistantMarkdown(markdownOutput, block.source);
+              void renderMermaidBlocks(markdownOutput, block.source);
+              block.textSeen = true;
+            } else {
+              markdownSource += event.text;
+              if (source) source.textContent += event.text;
+              renderAssistantMarkdown(markdownOutput, markdownSource);
+              void renderMermaidBlocks(markdownOutput, markdownSource);
+            }
+          }
         }
       }
     }

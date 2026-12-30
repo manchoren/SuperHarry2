@@ -49,6 +49,7 @@ Use shared theme tokens, compact headings, readable spacing, subtle table border
 Support every diagram type available in the bundled Mermaid version. While a fenced Mermaid block is streaming, show its source until the closing fence arrives. Render the completed block without waiting for the response to finish. Use the current theme and refresh diagrams when the theme changes.
 
 Each diagram supports fullscreen viewing, zoom in and out, pan, reset view, switching between diagram and source, copying the Mermaid source, and downloading the diagram as SVG or PNG.
+The viewer keeps every diagram state independent, exposes localized keyboard-operable controls, restores focus to the diagram opener after exit, supports pointer and keyboard panning and respects reduced-motion preferences. Source copying reports feedback and copies the exact Mermaid text.
 
 ### Offline rendering and safety
 
@@ -62,6 +63,10 @@ Preserve the original source for any block that cannot be rendered, including di
 
 Apply the same presentation to streamed updates, history refreshes and reopened conversations. Keep original response text separate from the rendered view and from interleaved activity. Use shared accessible controls with keyboard focus, localized labels and reduced-motion support.
 
+### Original response view
+
+Each assistant response starts in Rendered view and keeps an independent Rendered / Raw Markdown choice. Raw Markdown shows the answer source only, outside reasoning, tool activity and controls. Copy response copies that source, including partial text retained after interruption, and reports success or failure. Streaming appends text only to the answer source and never introduces reasoning or tool events into it.
+
 ## Testing Decisions
 
 Test observable behavior with deterministic answers through two existing interfaces. Avoid assertions about parser internals or generated markup structure.
@@ -70,6 +75,11 @@ Test observable behavior with deterministic answers through two existing interfa
 - Exercise formatting, keyboard navigation, fullscreen focus return, zoom, pan, reset, theme changes, reduced motion and narrow layouts. Check that downloaded SVG and PNG files open and depict the diagram. Cover representative diagram families and verify supported types against the bundled version.
 - Block and record external requests. Verify local rendering, inert HTML and unsafe links, no remote image fetches or diagram actions, and safe SVG exports. Exercise malformed math, invalid diagrams and complexity limits alongside valid content. Verify the page stays responsive.
 - Extend Django chat submission and history tests. Compare streamed text with persisted and reloaded source after completion, interruption and retry. Include whitespace, literal HTML, Unicode and interleaved tool activity. Verify user text and activity stay separate and original content survives unchanged.
+
+
+Result: 2 tests passed in `0.044s` on the verification rerun.
+
+The Docker, deployment and live-provider boundaries remain unresolved. Docker Desktop Engine `29.9.3` was detected, but `python -m tests.compose_smoke` stopped in environment setup because `/run/secrets/workspace_worker_token` was a directory. No deployment or live-provider credentials were exercised. The broad Django chat and chat-turn suite was not passing on this revision and is not acceptance evidence.
 
 ## Out of Scope
 

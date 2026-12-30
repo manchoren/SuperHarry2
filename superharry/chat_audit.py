@@ -221,15 +221,8 @@ def update_processing_metadata(submission, *, selected_skill=None, operation=Non
 
 
 def attach_diagnostic_to_attempt(audit):
-    if not audit or not audit.assistant_attempt_id or not audit.error_code:
-        return
-    attempt = audit.assistant_attempt
-    marker = f"Diagnostic ID: {audit.diagnostic_id}"
-    if marker in attempt.content:
-        return
-    suffix = f"\n\n{audit.explanation}\n{marker}"
-    attempt.content += suffix
-    attempt.save(update_fields=("content",))
+    """Diagnostic metadata is retained by the audit row, never appended to reply content."""
+    return
 
 
 def expired_before(now=None):

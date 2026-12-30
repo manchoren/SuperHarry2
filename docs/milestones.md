@@ -10,6 +10,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Chat streams and persists through OmniRoute, retains interrupted partial replies, and supports explicit retry without automatic resubmission.
 - For [assistant response formatting](assistant-response-design.md), verify that streamed, refreshed and reopened answers render consistently across model routes. Raw view and Copy response must preserve the original Markdown, including interrupted answers. User messages, reasoning, tool activity and Telegram delivery remain unchanged.
 - Check tables, highlighted code, KaTeX and Mermaid in both themes and on narrow screens. Verify code copying, diagram controls and SVG and PNG downloads. An incomplete Mermaid fence stays readable as source until closed.
+- Issue #333 keeps Mermaid SVG and PNG exports self-contained and inert; controlled Chromium evidence downloads and reopens both formats in light and dark themes and verifies no external requests.
 - Verify local rendering with external requests blocked. Unsafe content must remain inert in the transcript and exported diagrams. Malformed or oversized blocks must leave their source and the surrounding response usable.
 - Administrators can list, test, maintain, and select gateway routes. Inference and management credentials remain separate.
 - Daily limits, response caps, per-user overrides, and one active response per conversation apply. Local rejection is free and idempotent redelivery counts once.
@@ -60,6 +61,66 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Record live bot evidence for conversation context, reset, file delivery, and a tool approval through the web app. See the [Telegram conversations specification](telegram-conversations-design.md).
 
 ## Current evidence
+
+### Issue #329 original response view
+
+The Django history seam verifies independent Rendered / Raw Markdown controls and the exact Unicode, HTML and whitespace source available to Copy response. The Chromium smoke `python tests/ui_assistant_response_view_smoke.py` verifies two responses toggle independently, raw source remains exact, and clipboard confirmation reports success. Windows browser evidence normalizes returned clipboard line endings to CRLF, while the source passed to the clipboard retains its original whitespace.
+
+### Issue #334 integrated assistant response formatting
+
+The integrated lifecycle has open draft component PR heads, but approved and integrated heads must be combined into one deterministic browser-test revision before acceptance:
+
+- #327: PR [#337](https://github.com/manchoren/SuperHarry2/pull/337)
+- #328: PR [#340](https://github.com/manchoren/SuperHarry2/pull/340)
+- #329: PR [#335](https://github.com/manchoren/SuperHarry2/pull/335)
+- #330: PR [#342](https://github.com/manchoren/SuperHarry2/pull/342)
+- #331: PR [#336](https://github.com/manchoren/SuperHarry2/pull/336)
+- #332: PR [#339](https://github.com/manchoren/SuperHarry2/pull/339)
+- #333: PR [#341](https://github.com/manchoren/SuperHarry2/pull/341)
+
+No approved or integrated component head was present at the `8ebd801218ce70a295e81f5578ddc621ff3009c3` evidence revision. This classification is independent of whether a component PR is open, draft, approved, or merged; integrated browser acceptance requires the selected component heads to be present in the tested main revision.
+
+The focused Django stream and interruption seams passed at revision `8ebd801218ce70a295e81f5578ddc621ff3009c3`:
+
+```text
+python -m django test tests.test_chat_turns.CoordinatedTurnTests.test_turn_streams_events_in_order_and_persists_completion tests.test_chat_turns.CoordinatedTurnTests.test_early_close_preserves_partial_reply_and_releases_submission
+```
+
+Result: 2 tests passed in `0.044s`.
+
+Environment status:
+
+- Docker Desktop Engine `29.9.3`: compose smoke setup is blocked before acceptance because `/run/secrets/workspace_worker_token` resolves to a directory (`IsADirectoryError: [Errno 21]`).
+- Deployment and live-provider boundaries remain unresolved.
+- The broad Django chat/turn suite does not pass on this host/revision and is not formatting acceptance evidence.
+
+### Issue #332 Mermaid diagram viewer
+
+Controlled Chromium coverage verifies independent diagram instances, fullscreen dialog controls, zoom, keyboard and pointer pan/reset, exact source copying with feedback, source/diagram toggling, Escape and close-button focus return, narrow layouts, and theme changes. The public browser seam is `window.MermaidDiagramViewer.setup(root)` and the viewer script is locally bundled with the chat page.
+
+### Issue #328 code blocks
+
+The live and saved chat code-block smoke verifies known and unknown fenced languages, incomplete-fence readability, exact code-only clipboard text, keyboard copy confirmation, both themes, narrow-layout containment and horizontal scrolling within code blocks.
+
+Exact command:
+
+```text
+python tests/ui_mermaid_viewer_smoke.py
+python tests/issue328_code_blocks_smoke.py
+```
+
+Result: passed in Chromium at 1440×900 and 375×812, covering the independent-viewer, zoom/pan/reset, source/copy, keyboard/Escape, focus-return, narrow and theme checks.
+
+### Issue #330 mathematical formulas
+
+Controlled browser evidence on Docker-compatible local Django and Chromium:
+
+```text
+python -m tests.ui_issue330_math_smoke
+PASS: local KaTeX, reload, split streaming, invalid formulas, code literals, themes, narrow, no external requests
+```
+
+The smoke used a locally bundled KaTeX build and fonts, replayed completed and split formulas, verified malformed expressions, kept code literals out of rendering, exercised light/dark themes at 390 px, and blocked all non-local browser requests.
 
 ### Issue #318 OCR
 

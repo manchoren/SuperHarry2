@@ -74,6 +74,40 @@ def run_title_inline(worker, *args):
 
 
 class ChatTests(TestCase):
+    def test_partial_assistant_response_has_independent_rendered_raw_and_copy_controls(self):
+        from superharry.models import Conversation, Message
+
+        conversation = Conversation.objects.create(owner=self.user, title="Original Markdown")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Show source")
+        source = "  # Héllo  \n\nLiteral <tag>  \n\nTrailing\ttext\n"
+        retry_source = "Retry\n\n**Exact** <b>markdown</b>\n"
+        interrupted = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=source,
+            complete=False,
+            in_progress=False,
+        )
+        retried = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=retry_source,
+            complete=True,
+            in_progress=False,
+        )
+
+        page = self.client.get(f"/chat/{conversation.pk}/")
+        html = page.content.decode()
+
+        self.assertIn('class="assistant-response-controls"', html)
+        self.assertIn('data-view="rendered"', html)
+        self.assertIn('data-view-action="raw"', html)
+        self.assertIn('data-copy-response', html)
+        self.assertIn("Héllo", html)
+        self.assertIn("&lt;tag&gt;", html)
+        self.assertIn("Trailing", html)
+        self.assertIn("Retry", html)
+
     def test_clock_skill_returns_live_time_in_configured_zone(self):
         from datetime import datetime
         from superharry.chat import available_chat_skills
@@ -407,6 +441,70 @@ class ChatTests(TestCase):
         other.force_login(get_user_model().objects.create_user(username="details-other"))
         denied = other.get(f"/chat/{conversation.pk}/")
         self.assertEqual(denied.status_code, 404)
+
+    def test_saved_assistant_markdown_is_rendered_safely_without_changing_source(self):
+        from superharry.models import Conversation, Message
+
+        source = """# Release
+
+**Bold** and ~~old~~
+
+- [safe](https://example.com)
+- [relative](../docs/guide)
+- [fragment](#details)
+- [network-path](//example.net/page)
+- [blocked](javascript:alert(1))
+
+| Name | Value |
+| --- | --- |
+| A | 1 |
+
+<script>alert("raw")</script>
+
+```python
+print("ok")
+```"""
+        conversation = Conversation.objects.create(owner=self.user, title="Markdown")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Show formatting")
+        reply = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=source,
+            complete=True,
+        )
+
+        page = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(page, "<h1>Release</h1>", html=True)
+        self.assertContains(page, "<strong>Bold</strong>", html=True)
+        self.assertContains(page, "<del>old</del>", html=True)
+        self.assertContains(page, 'href="https://example.com"', html=False)
+        self.assertContains(page, 'href="../docs/guide"', html=False)
+        self.assertContains(page, 'href="#details"', html=False)
+        self.assertNotContains(page, 'href="//example.net/page"', html=False)
+        self.assertNotContains(page, 'href="javascript:')
+        self.assertContains(page, "<table>", html=False)
+        self.assertContains(page, "&lt;script&gt;", html=False)
+        self.assertContains(page, "<pre>", html=False)
+        reply.refresh_from_db()
+        self.assertEqual(reply.content, source)
+
+    def test_assistant_markdown_url_and_table_edge_cases(self):
+        from superharry.markdown import _safe_link, render_assistant_markdown
+
+        self.assertIsNone(_safe_link("java&#x73;cript:alert(1)"))
+        self.assertIsNone(_safe_link("java&amp;#x73;cript:alert(1)"))
+        self.assertIsNone(_safe_link("javascript&#58;alert(1)"))
+        self.assertIsNone(_safe_link("javascript:alert(1)"))
+        self.assertIsNone(_safe_link("java\\script:alert(1)"))
+        self.assertIsNone(_safe_link("https://example.com/\u007f"))
+        self.assertIsNone(_safe_link("http://["))
+        self.assertEqual(_safe_link("https://example.com/a"), "https://example.com/a")
+
+        rendered = render_assistant_markdown("| Only |\n| --- |\n| Value |")
+        self.assertIn("<table>", rendered)
+        self.assertIn("<th>Only</th>", rendered)
+        self.assertIn("<td>Value</td>", rendered)
 
     def test_conversation_delete_requires_owner_and_cascades(self):
         from superharry.models import Conversation, ConversationEvent, Message
@@ -1460,7 +1558,6 @@ class ChatTests(TestCase):
         self.assertEqual(events[-1]["diagnostic_id"], str(audit.diagnostic_id))
         self.assertFalse(audit.assistant_attempt.content.find("private-source.pdf") >= 0)
         self.assertNotIn("synthetic encrypted PDF fixture", audit.assistant_attempt.content)
-        self.assertIn(f"Diagnostic ID: {audit.diagnostic_id}", audit.assistant_attempt.content)
 
     def test_pdf_to_docx_reaches_converter_and_audits_success(self):
         from superharry.models import ChatInput, ChatProcessingAudit, Conversation, Message, SkillOutbox
