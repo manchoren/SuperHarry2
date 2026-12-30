@@ -462,9 +462,9 @@ function findClosingDelimiter(source, start, delimiter) {
   return -1;
 }
 
-function appendFormula(container, source, displayMode) {
+function appendFormula(container, source, displayMode, openingDelimiter, closingDelimiter) {
   if (!window.katex) {
-    container.append(document.createTextNode(displayMode ? `\\[${source}\\]` : `$${source}$`));
+    container.append(document.createTextNode(`${openingDelimiter}${source}${closingDelimiter}`));
     return;
   }
   try {
@@ -486,7 +486,7 @@ function appendFormula(container, source, displayMode) {
     error.setAttribute("role", "math");
     error.setAttribute("aria-label", gettext("Invalid formula"));
     error.setAttribute("title", gettext("Invalid formula"));
-    error.textContent = displayMode ? `\\[${source}\\]` : `$${source}$`;
+    error.textContent = `${openingDelimiter}${source}${closingDelimiter}`;
     container.append(error);
   }
 }
@@ -535,7 +535,13 @@ function renderAssistantResponse(container, source) {
       break;
     }
     const formula = source.slice(cursor + openingLength, closing);
-    appendFormula(container, formula, found.token === "$$" || found.token === "\\[");
+    appendFormula(
+      container,
+      formula,
+      found.token === "$$" || found.token === "\\[",
+      found.token,
+      closingToken,
+    );
     cursor = closing + closingToken.length;
   }
 }

@@ -384,6 +384,7 @@ with sync_playwright() as p:
     assert page.get_by_role("button", name="Retry reply").first.is_visible()
     assert page.locator("#messages .katex").count() >= 2
     assert page.locator("#messages .formula-error").count() == 1
+    assert page.locator("#messages .formula-error").inner_text() == r"$\notacommand$"
     for theme_name in ("light", "dark"):
         page.set_viewport_size({"width": 390, "height": 844})
         choose_theme(page, theme_name)

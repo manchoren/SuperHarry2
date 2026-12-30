@@ -137,12 +137,16 @@ try:
         live = page.locator("#issue330-live")
         assert live.inner_text() == "Split $E=mc"
         assert live.locator(".katex").count() == 0
-        page.evaluate("""
+        page.evaluate(r"""
             window.renderAssistantResponse(document.querySelector('#issue330-live'),
-                'Split $E=mc^2$ display $$x^2$$ invalid $' + String.fromCharCode(92) + 'notacommand$');
+                'Split $E=mc^2$ display $$x^2$$ invalid $\\notacommand$ inline \\(\\notacommand\\) display \\[\\notacommand\\] dollar-display $$\\notacommand$$');
         """)
         assert live.locator(".katex").count() >= 2
-        assert live.locator(".formula-error").count() >= 1
+        invalid_sources = live.locator(".formula-error").all_text_contents()
+        assert "$\\notacommand$" in invalid_sources
+        assert "\\(\\notacommand\\)" in invalid_sources
+        assert "\\[\\notacommand\\]" in invalid_sources
+        assert "$$\\notacommand$$" in invalid_sources
         assert external_requests == [], external_requests
         print("PASS: local KaTeX, reload, split streaming, invalid formulas, code literals, themes, narrow, no external requests")
         browser.close()
