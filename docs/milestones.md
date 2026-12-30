@@ -61,6 +61,17 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## Current evidence
 
+### Issue #330 mathematical formulas
+
+Controlled browser evidence on Docker-compatible local Django and Chromium:
+
+```text
+python -m tests.ui_issue330_math_smoke
+PASS: local KaTeX, reload, split streaming, invalid formulas, code literals, themes, narrow, no external requests
+```
+
+The smoke used a locally bundled KaTeX build and fonts, replayed completed and split formulas, verified malformed expressions, kept code literals out of rendering, exercised light/dark themes at 390 px, and blocked all non-local browser requests.
+
 ### Issue #318 OCR
 
 On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:

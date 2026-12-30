@@ -474,3 +474,32 @@ pre { overflow-x: auto; }
 .chat-approval pre { max-height: 10rem; overflow: auto; }
 .chat-approval [role="alert"]:empty { display: none; }
 .chat-browser-result { max-height: 50vh; overflow: auto; }
+
+.chat-page .assistant-response {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-page .assistant-response code {
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: .25rem;
+  padding: .08rem .25rem;
+}
+.chat-page .assistant-response .formula {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.chat-page .assistant-response .formula-display {
+  display: block;
+  margin-block: .65rem;
+  text-align: center;
+}
+.chat-page .assistant-response .formula-error {
+  display: inline;
+  color: var(--muted);
+  border-bottom: 1px dotted currentColor;
+  cursor: help;
+  overflow-wrap: anywhere;
+}

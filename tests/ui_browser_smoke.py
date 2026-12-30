@@ -61,8 +61,13 @@ class Gateway(BaseHTTPRequestHandler):
         self.wfile.write(
             b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool","function":{"name":"discover_skills","arguments":"{\\"secret\\":\\"omitted\\"}"}}]}}]}\n\n'
             b'data: {"effective_model":"test/alternate"}\n\n'
-            b'data: {"choices":[{"delta":{"content":"Browser streamed "}}]}\n\n'
-            b'data: {"choices":[{"delta":{"content":"response"}}]}\n\ndata: [DONE]\n\n'
+            b'data: {"choices":[{"delta":{"content":"Browser streamed inline $E=mc"}}]}\n\n'
+        )
+        self.wfile.flush()
+        time.sleep(1)
+        self.wfile.write(
+            b'data: {"choices":[{"delta":{"content":"^2$ and display $$\\frac{a}{b}$$. Invalid $\\notacommand$."}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":" Code `$E=mc^2$` stays literal."}}]}\n\ndata: [DONE]\n\n'
         )
         self.wfile.flush()
 
@@ -119,7 +124,7 @@ prompt = Message.objects.create(
 Message.objects.create(
     conversation=conversation,
     role="assistant",
-    content="Partial reply",
+    content="Saved $x^2+1=0$. Display $$\\sum_{i=1}^{n} i$$. Invalid $\\notacommand$.",
     complete=False,
     prompt=prompt,
     activity=[
@@ -290,6 +295,19 @@ with sync_playwright() as p:
     context = browser.new_context(
         viewport={"width": 1440, "height": 900}, color_scheme="light"
     )
+    external_requests = []
+    context.on(
+        "request",
+        lambda request: external_requests.append(request.url)
+        if not request.url.startswith("http://127.0.0.1:18765/")
+        else None,
+    )
+    context.route(
+        "**/*",
+        lambda route: route.continue_()
+        if route.request.url.startswith("http://127.0.0.1:18765/")
+        else route.abort("blockedbyclient"),
+    )
     page = context.new_page()
     page.goto("http://127.0.0.1:18765/login/")
     assert page.locator("h1").inner_text() == "Sign in"
@@ -307,7 +325,7 @@ with sync_playwright() as p:
     page.locator("#id_username").fill("ui-test")
     page.locator("#id_password").fill("synthetic-password-32")
     page.get_by_role("button", name="Sign in").click()
-    assert page.get_by_role("heading", name="New chat").is_visible()
+    page.get_by_role("heading", name="New chat").wait_for(timeout=10000)
     with context.new_page() as parallel_page:
         check_parallel_chat(parallel_page, "http://127.0.0.1:18765", conversation.pk)
     with context.new_page() as permission_page:
@@ -364,6 +382,14 @@ with sync_playwright() as p:
     page.goto("http://127.0.0.1:18765/chat/%s/" % conversation.pk)
     assert page.locator("#messages .sh-status-warning").filter(has_text="Incomplete reply").first.is_visible()
     assert page.get_by_role("button", name="Retry reply").first.is_visible()
+    assert page.locator("#messages .katex").count() >= 2
+    assert page.locator("#messages .formula-error").count() == 1
+    for theme_name in ("light", "dark"):
+        page.set_viewport_size({"width": 390, "height": 844})
+        choose_theme(page, theme_name)
+        assert page.locator("#messages .katex").count() >= 2
+        assert page.locator("#messages .formula-error").count() == 1
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert page.locator('[aria-label="Saved memory is off"]').count() == 1
     assert page.locator('[aria-label="Saved memory is off"]').get_attribute("title") == "Saved memory is off"
     assert page.get_by_label("Use saved memories in this conversation").count() == 0
@@ -615,6 +641,8 @@ with sync_playwright() as p:
     page.locator("#messages").get_by_text("Browser streamed", exact=False).wait_for(
         timeout=30000
     )
+    assert page.locator("#messages").get_by_text("Browser streamed inline $E=mc", exact=False).is_visible()
+    assert page.locator("#messages .katex").count() == 0
     page.get_by_text("Browser streamed response").wait_for(timeout=10000)
     assert not reasoning.evaluate("element => element.open")
     reasoning.locator("summary").click()
@@ -710,7 +738,10 @@ with sync_playwright() as p:
     page.locator("#messages").get_by_text("Browser streamed", exact=False).wait_for(
         timeout=30000
     )
-    page.get_by_text("Browser streamed response").wait_for(timeout=10000)
+    page.locator("#messages .katex").first.wait_for(timeout=10000)
+    assert page.locator("#messages .katex").count() >= 2
+    assert page.locator("#messages .formula-error").count() == 1
+    assert page.locator("#messages code").get_by_text("$E=mc^2$", exact=True).is_visible()
     page.wait_for_url("**/chat/*/")
     model_disclosure = page.locator("#composer details.model-controls")
     model_disclosure.locator("summary").focus()
@@ -966,6 +997,7 @@ with sync_playwright() as p:
     active_delete.click()
     page.wait_for_url("http://127.0.0.1:18765/")
     assert page.get_by_role("heading", name="New chat").is_visible()
+    assert external_requests == [], external_requests
     print(
         "PASS: login, navigation, desktop, mobile menu, light/dark/system persistence and system changes"
     )

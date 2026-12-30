@@ -449,6 +449,103 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
+function findClosingDelimiter(source, start, delimiter) {
+  let index = start;
+  while (index >= 0) {
+    index = source.indexOf(delimiter, index);
+    if (index < 0) return -1;
+    let backslashes = 0;
+    for (let cursor = index - 1; cursor >= 0 && source[cursor] === "\\"; cursor -= 1) backslashes += 1;
+    if (backslashes % 2 === 0) return index;
+    index += delimiter.length;
+  }
+  return -1;
+}
+
+function appendFormula(container, source, displayMode) {
+  if (!window.katex) {
+    container.append(document.createTextNode(displayMode ? `\\[${source}\\]` : `$${source}$`));
+    return;
+  }
+  try {
+    const html = window.katex.renderToString(source, {
+      displayMode,
+      throwOnError: true,
+      strict: "ignore",
+      trust: false,
+      maxExpand: 1000,
+      output: "htmlAndMathml",
+    });
+    const wrapper = document.createElement("span");
+    wrapper.className = displayMode ? "formula formula-display" : "formula";
+    wrapper.innerHTML = html;
+    container.append(wrapper);
+  } catch (_error) {
+    const error = document.createElement("span");
+    error.className = "formula-error";
+    error.setAttribute("role", "math");
+    error.setAttribute("aria-label", gettext("Invalid formula"));
+    error.setAttribute("title", gettext("Invalid formula"));
+    error.textContent = displayMode ? `\\[${source}\\]` : `$${source}$`;
+    container.append(error);
+  }
+}
+
+function renderAssistantResponse(container, source) {
+  container.replaceChildren();
+  let cursor = 0;
+  while (cursor < source.length) {
+    let found = null;
+    const candidates = [
+      {token: "```", index: source.indexOf("```", cursor)},
+      {token: "`", index: source.indexOf("`", cursor)},
+      {token: "$$", index: source.indexOf("$$", cursor)},
+      {token: "\\[", index: source.indexOf("\\[", cursor)},
+      {token: "\\(", index: source.indexOf("\\(", cursor)},
+      {token: "$", index: source.indexOf("$", cursor)},
+    ].filter(candidate => candidate.index >= 0);
+    for (const candidate of candidates) {
+      if (!found || candidate.index < found.index) found = candidate;
+    }
+    if (!found) {
+      container.append(document.createTextNode(source.slice(cursor)));
+      break;
+    }
+    if (found.index > cursor) container.append(document.createTextNode(source.slice(cursor, found.index)));
+    cursor = found.index;
+    if (found.token === "`" || found.token === "```") {
+      const closing = source.indexOf(found.token, cursor + found.token.length);
+      if (closing < 0) {
+        container.append(document.createTextNode(source.slice(cursor)));
+        break;
+      }
+      const code = document.createElement("code");
+      code.textContent = source.slice(cursor + found.token.length, closing).replace(/^\n|\n$/g, "");
+      container.append(code);
+      cursor = closing + found.token.length;
+      continue;
+    }
+    let closingToken = found.token;
+    if (found.token === "\\[") closingToken = "\\]";
+    if (found.token === "\\(") closingToken = "\\)";
+    const openingLength = found.token.length;
+    const closing = findClosingDelimiter(source, cursor + openingLength, closingToken);
+    if (closing < 0) {
+      container.append(document.createTextNode(source.slice(cursor)));
+      break;
+    }
+    const formula = source.slice(cursor + openingLength, closing);
+    appendFormula(container, formula, found.token === "$$" || found.token === "\\[");
+    cursor = closing + closingToken.length;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-assistant-response]").forEach(container => {
+    renderAssistantResponse(container, container.textContent);
+  });
+});
+
 function appendMessage(role, text, state = null) {
   const article = document.createElement("article");
   article.className = `sh-message${role === "You" ? " sh-message-user" : ""}`;
@@ -458,8 +555,10 @@ function appendMessage(role, text, state = null) {
   const label = document.createElement("strong");
   label.className = "sh-message-label";
   const content = document.createElement("p");
+  if (role === "Assistant") content.className = "assistant-response";
   label.textContent = role === "You" ? gettext("You") : role === "Assistant" ? gettext("Assistant") : role;
-  content.textContent = text;
+  if (role === "Assistant") renderAssistantResponse(content, text);
+  else content.textContent = text;
   header.append(label);
   if (role === "You") {
     const avatar = document.querySelector(".sidebar-footer .user-avatar");
@@ -703,6 +802,7 @@ async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   let answerArrived = false;
+  let assistantText = "";
   const runningTools = new Map();
   let block = null;
   try {
@@ -793,7 +893,10 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          if (event.text) output.append(document.createTextNode(event.text));
+          if (event.text) {
+            assistantText += event.text;
+            renderAssistantResponse(output, assistantText);
+          }
         }
       }
     }
