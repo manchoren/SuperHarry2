@@ -40,6 +40,8 @@ source = """# Release
 **Bold** and ~~old~~
 
 - [safe](https://example.com)
+- [relative](../docs/guide)
+- [external-relative](//example.net/page)
 - [blocked](javascript:alert(1))
 - [ ] Task
 
@@ -83,6 +85,8 @@ try:
         assert markdown.locator("pre code").count() == 1
         assert markdown.locator('a[href^="javascript:"]').count() == 0
         assert markdown.locator('a[href="https://example.com"]').count() == 1
+        assert markdown.locator('a[href="../docs/guide"]').count() == 1
+        assert markdown.locator('a[href="//example.net/page"]').count() == 0
         page.evaluate("(source) => { const output = document.querySelector('.assistant-markdown'); output.dataset.assistantSource = ''; renderAssistantMarkdown(output, source.slice(0, 17)); renderAssistantMarkdown(output, source.slice(0, 85)); renderAssistantMarkdown(output, source); }", source)
         assert markdown.locator("h1").count() == 1
         assert markdown.locator("table").count() == 1

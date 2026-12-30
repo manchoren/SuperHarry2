@@ -8,9 +8,14 @@ _SAFE_LINK_SCHEMES = {"http", "https", "mailto"}
 
 def _safe_link(url):
     cleaned = html.unescape(url.strip())
-    parts = urlsplit(cleaned)
-    if parts.scheme.lower() not in _SAFE_LINK_SCHEMES:
+    if not cleaned or any(ord(character) < 32 for character in cleaned):
         return None
+    if cleaned.startswith("//") or "\\" in cleaned:
+        return None
+    parts = urlsplit(cleaned)
+    if parts.scheme:
+        if parts.scheme.lower() not in _SAFE_LINK_SCHEMES:
+            return None
     return cleaned
 
 

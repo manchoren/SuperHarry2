@@ -416,6 +416,9 @@ class ChatTests(TestCase):
 **Bold** and ~~old~~
 
 - [safe](https://example.com)
+- [relative](../docs/guide)
+- [fragment](#details)
+- [network-path](//example.net/page)
 - [blocked](javascript:alert(1))
 
 | Name | Value |
@@ -442,6 +445,9 @@ print("ok")
         self.assertContains(page, "<strong>Bold</strong>", html=True)
         self.assertContains(page, "<del>old</del>", html=True)
         self.assertContains(page, 'href="https://example.com"', html=False)
+        self.assertContains(page, 'href="../docs/guide"', html=False)
+        self.assertContains(page, 'href="#details"', html=False)
+        self.assertNotContains(page, 'href="//example.net/page"', html=False)
         self.assertNotContains(page, 'href="javascript:')
         self.assertContains(page, "<table>", html=False)
         self.assertContains(page, "&lt;script&gt;", html=False)

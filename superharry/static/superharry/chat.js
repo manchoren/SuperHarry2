@@ -458,13 +458,14 @@ function escapeMarkdownHtml(value) {
 }
 
 function safeMarkdownLink(url) {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    if (/^https?:$/i.test(parsed.protocol) || /^mailto:$/i.test(parsed.protocol)) {
-      return escapeMarkdownHtml(parsed.href);
-    }
-  } catch (_) {}
-  return null;
+  const cleaned = String(url).trim();
+  if (!cleaned || cleaned.startsWith("//") || cleaned.includes("\\") ||
+      /[\u0000-\u001f]/.test(cleaned)) return null;
+  const scheme = cleaned.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
+  if (scheme && !["http", "https", "mailto"].includes(scheme)) return null;
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = cleaned;
+  return escapeMarkdownHtml(decoder.value);
 }
 
 function renderMarkdownInline(source) {
@@ -606,20 +607,20 @@ function appendMessage(role, text, state = null) {
   return article.querySelector(role === "You" ? "p" : ".assistant-markdown");
 }
 
-function ensureAssistantActivity(output) {
+function ensureAssistantActivity(output, position = "before") {
   const article = output.parentElement;
   if (!article) return null;
-  if (output.classList?.contains("assistant-markdown")) {
-    // The Markdown output stays in place while adjacent activity is inserted.
-  } else if (output.hasChildNodes()) {
+  if (!output.classList?.contains("assistant-markdown") && output.hasChildNodes()) {
     const paragraph = document.createElement("p");
     while (output.firstChild) paragraph.append(output.firstChild);
-    article.insertBefore(paragraph, output);
+    if (position === "after") article.insertBefore(paragraph, output.nextSibling);
+    else article.insertBefore(paragraph, output);
   }
   const activity = document.createElement("div");
   activity.className = "assistant-activity sh-assistant-activity";
   activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
-  article.insertBefore(activity, output);
+  if (position === "after") article.insertBefore(activity, output.nextSibling);
+  else article.insertBefore(activity, output);
   return activity;
 }
 
@@ -841,6 +842,7 @@ async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   let markdownSource = output?.dataset.assistantSource || "";
+  let markdownOutput = output;
   let answerArrived = false;
   const runningTools = new Map();
   let block = null;
@@ -864,14 +866,30 @@ async function readReply(body, output) {
           const row = event.activity;
           const isTool = row.kind === "tool";
           const previous = isTool && row.state !== "running" && runningTools.get(row.label);
-          if (!previous && (!block || output.hasChildNodes())) {
-            block = {element: ensureAssistantActivity(output), rows: []};
+          if (!previous) {
+            if (block?.textSeen || (!block && answerArrived)) {
+              const article = markdownOutput.parentElement;
+              if (article) {
+                const activity = ensureAssistantActivity(markdownOutput, "after");
+                const nextOutput = document.createElement("div");
+                nextOutput.className = "assistant-markdown";
+                nextOutput.dataset.assistantSource = "";
+                article.insertBefore(nextOutput, activity.nextSibling);
+                markdownOutput = nextOutput;
+                markdownSource = "";
+                block = {element: activity, rows: [], textSeen: false, source: ""};
+              }
+            } else if (!block) {
+              block = {element: ensureAssistantActivity(markdownOutput), rows: [], textSeen: false, source: markdownSource};
+            }
           }
           const target = previous || block;
           if (previous) runningTools.delete(row.label);
           if (isTool && row.state === "running") runningTools.set(row.label, target);
-          updateLiveActivityRow(target.rows, row);
-          if (target.element) renderLiveActivity(target.element, target.rows);
+          if (target) {
+            updateLiveActivityRow(target.rows, row);
+            if (target.element) renderLiveActivity(target.element, target.rows);
+          }
           continue;
         }
         if (event.run_status) {
@@ -922,9 +940,25 @@ async function readReply(body, output) {
         }
         if (event.model_event) {
           if (event.model_event === "Auto model is unknown") continue;
-          if (!liveActivityRows.some(row => row.kind === "notice" && row.label === event.model_event)) {
-            liveActivityRows.push({kind: "notice", label: event.model_event, state: "complete"});
-            if (liveActivity) renderLiveActivity(liveActivity, liveActivityRows);
+          const row = {kind: "notice", label: event.model_event, state: "complete"};
+          if (block?.textSeen || (!block && answerArrived)) {
+            const article = markdownOutput.parentElement;
+            if (article) {
+              const activity = ensureAssistantActivity(markdownOutput, "after");
+              const nextOutput = document.createElement("div");
+              nextOutput.className = "assistant-markdown";
+              nextOutput.dataset.assistantSource = "";
+              article.insertBefore(nextOutput, activity.nextSibling);
+              markdownOutput = nextOutput;
+              markdownSource = "";
+              block = {element: activity, rows: [], textSeen: false, source: ""};
+            }
+          } else if (!block) {
+            block = {element: ensureAssistantActivity(markdownOutput), rows: [], textSeen: false, source: markdownSource};
+          }
+          if (block && !block.rows.some(item => item.kind === "notice" && item.label === row.label)) {
+            updateLiveActivityRow(block.rows, row);
+            if (block.element) renderLiveActivity(block.element, block.rows);
           }
           continue;
         }
@@ -933,8 +967,14 @@ async function readReply(body, output) {
             answerArrived = true;
           }
           if (event.text) {
-            markdownSource += event.text;
-            renderAssistantMarkdown(output, markdownSource);
+            if (block) {
+              block.source = (block.source || "") + event.text;
+              renderAssistantMarkdown(markdownOutput, block.source);
+              block.textSeen = true;
+            } else {
+              markdownSource += event.text;
+              renderAssistantMarkdown(markdownOutput, markdownSource);
+            }
           }
         }
       }
