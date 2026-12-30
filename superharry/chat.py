@@ -292,6 +292,8 @@ REASONING_LEVELS = ("low", "medium", "high", "xhigh")
 
 
 def route_reasoning_options(route):
+    if isinstance(route, dict) and route.get("loop_options"):
+        return route["loop_options"]
     capabilities = route.get("capabilities", {}) if isinstance(route, dict) else {}
     if not isinstance(capabilities, dict) or not (capabilities.get("supportsThinking") is True or capabilities.get("thinking") is True):
         return []
@@ -1177,12 +1179,17 @@ def page(request, conversation_id=None):
             model_options.append({"id": conversation.preferred_model, "label": f"{conversation.preferred_model} (unavailable)", "disabled": True, "efforts": []})
     for option in model_options:
         option_route = conversation_route_id(option["id"])
+        option["loop_default"] = route_catalog.get(option_route, {}).get("loop_default")
         option["context_limit"] = context_token_limit(option["id"], option_route, route_catalog, limits)
         option["native_vision"] = (
             resolve_native_vision_route(option["id"], option_route, route_catalog) is not None
         )
     selected_option = next((item for item in model_options if item["id"] == model_selection), {})
     reasoning_options = selected_option.get("efforts", [])
+    loop_mode = bool(reasoning_options and reasoning_options[0].startswith("loop"))
+    selected_effort = conversation.reasoning_effort if conversation else "none"
+    if selected_effort not in reasoning_options:
+        selected_effort = selected_option.get("loop_default") or "none"
     route_id = conversation_route_id(model_selection)
     context = context_state(conversation, model_selection, route_id, route_catalog, limits)
     active_submission_for_conversation = None
@@ -1221,7 +1228,8 @@ def page(request, conversation_id=None):
         "model_selection": model_selection,
         "model_selection_label": selected_option.get("label", model_selection),
         "reasoning_options": reasoning_options,
-        "reasoning_effort": conversation.reasoning_effort if conversation and conversation.reasoning_effort in reasoning_options else "none",
+        "reasoning_effort": selected_effort,
+        "loop_mode": loop_mode,
         "context_limit": context["context_limit"],
         "context_estimate": context["context_estimate"],
         "context_used_percent": context["context_used_percent"],

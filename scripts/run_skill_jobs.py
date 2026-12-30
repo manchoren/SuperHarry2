@@ -1,5 +1,6 @@
 """Process the dedicated skill spool from a host with Docker access."""
 import argparse
+import hashlib
 import base64
 import json
 import os
@@ -18,7 +19,8 @@ from urllib.parse import quote, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.skill_sandbox import remove_container, run_skill
 from scripts.runtime_policy import check_component_versions
-from scripts.skill_network import NetworkMediator, mediate_action
+from scripts.skill_network import NetworkMediator, mediate_action, validate_action
+from superharry.sandbox_limits import LIVE_APPROVAL_SECONDS
 from scripts.worker_lock import lock_spool
 from superharry.csv_protocol import publish, read_limited
 from superharry.browser_tasks import (
@@ -189,6 +191,48 @@ def cleanup_network_requests(spool, identifier):
             path.unlink(missing_ok=True)
 
 
+def download_permission(spool, identifier, request, public_resources):
+    """Leave unapproved downloads queued without holding the worker or a container."""
+    if (request.get("runtime") != "public-download" or request.get("operation") != "run"
+            or request.get("_chat_full_access") is True):
+        return "ready", None
+    url = validate_browser_handoff_url(json.loads(request["input"])["url"])
+    if url in public_resources:
+        return "ready", None
+    action = validate_action({"method": "GET", "url": url, "body": ""})
+    raw = json.dumps(action, ensure_ascii=True, sort_keys=True).encode("ascii")
+    if len(raw) > 64 * 1024:
+        raise ValueError("Invalid download URL")
+    pending = next(spool.glob(f"{identifier}.*.network-request"), None)
+    if pending is None:
+        publish(spool / f"{identifier}.{uuid4()}.network-request", raw, replace=False)
+        return "pending", None
+    if read_limited(pending, 64 * 1024) != raw:
+        return "approval_invalid", None
+    deadline = pending.stat().st_mtime + LIVE_APPROVAL_SECONDS
+    decision = pending.with_suffix(".network-decision")
+    if not decision.exists():
+        return ("approval_timeout" if time.time() >= deadline else "pending"), None
+    if decision.stat().st_mtime >= deadline:
+        return "approval_timeout", None
+    choice = json.loads(read_limited(decision, 4096))
+    digest = hashlib.sha256(raw).hexdigest()
+    if choice == {"decision": "deny", "digest": digest}:
+        return "approval_denied", None
+    if choice != {"decision": "approve", "digest": digest}:
+        return "approval_invalid", None
+    return "ready", action
+
+
+DOWNLOAD_ERRORS = {
+    "approval_timeout": "Download approval expired after four hours. No request was sent.",
+    "approval_denied": "Download approval was denied. No request was sent.",
+    "approval_invalid": "The approval does not match this download. No request was sent.",
+    "download_network_failed": "The download failed during network retrieval.",
+    "download_invalid": "Check the direct HTTPS URL, filename, file format and 100 MiB limit.",
+}
+
+
 def cleanup_browser_session_files(spool, identifier):
     for suffix in ("browser-view", "browser-command", "browser-screenshot-complete"):
         (spool / f"{identifier}.{suffix}").unlink(missing_ok=True)
@@ -302,6 +346,7 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                 if not preserve_browser_answer:
                     publish(outcome, json.dumps(result).encode("ascii"), replace=True)
             elif action == "updated":
+                cleanup_network_requests(spool, identifier)
                 payload = request["payload"]
                 payload["_lifecycle_generation"] = generation
                 outcome.unlink(missing_ok=True)
@@ -318,6 +363,15 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
         if outcome.exists():
             incoming.unlink(missing_ok=True)
             continue
+        try:
+            preview = json.loads(read_limited(incoming, MAX_JOB_BYTES))
+            permission, approved_action = download_permission(spool, identifier, preview, public_resources)
+        except FileNotFoundError:
+            continue
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            permission, approved_action = "download_invalid", None
+        if permission == "pending":
+            continue
         if runtime_check is not None:
             runtime_check()
         try:
@@ -333,6 +387,16 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
         browser_token = None
         try:
             request = json.loads(read_limited(running, MAX_JOB_BYTES))
+            browser_session = False
+            if permission != "ready" or request != preview:
+                if permission == "ready":
+                    permission = "approval_invalid"
+                result = {"status": "failed", "stage": "execution", "reason": permission,
+                          "message": DOWNLOAD_ERRORS[permission], "generation": request.get("_lifecycle_generation", 0)}
+                publish(outcome, json.dumps(result).encode("ascii"), replace=True)
+                cleanup_network_requests(spool, identifier)
+                running.unlink(missing_ok=True)
+                continue
             browser_runtime = isinstance(request, dict) and request.get("runtime") == "playwright-browser"
             converter_runtime = isinstance(request, dict) and request.get("runtime") == "office-converter"
             browser_session = browser_runtime and request.get("browser_session") is True
@@ -457,13 +521,24 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                            and request.get("operation") == "run"
                            and request.get("runtime") in (None, "public-download"))
 
+            network_failed = False
+
             def send_network(action):
+                nonlocal network_failed
                 # This marker survives interruption and must precede any external request.
                 publish(spool / f"{identifier}.skill-external", b"requested", replace=False)
                 if cancelled.is_set():
                     raise PermissionError("Execution is no longer active")
-                return mediate_action(action, spool, identifier, active_mediator,
-                                      cancelled=cancelled, full_access=full_access)
+                try:
+                    if approved_action is not None:
+                        if validate_action(action) != approved_action:
+                            raise PermissionError("Download action changed")
+                        return active_mediator.dispatch_approved(action, cancelled=cancelled)
+                    return mediate_action(action, spool, identifier, active_mediator,
+                                          cancelled=cancelled, full_access=full_access)
+                except (OSError, ValueError, TypeError):
+                    network_failed = True
+                    raise
 
             def send_browser(action):
                 nonlocal browser_bytes, owner_control, active_owner_sequence, handoff_returned, handoff_cleaned
@@ -847,6 +922,9 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                         artifact_handler=save_artifacts if request.get("operation") == "run" or browser_session else None,
                         **image_options,
                     )
+                    if request.get("runtime") == "public-download" and result.get("reason") == "skill_reported_error":
+                        reason = "download_network_failed" if network_failed else "download_invalid"
+                        result.update(reason=reason, message=DOWNLOAD_ERRORS[reason])
             finally:
                 stop_watcher.set()
                 watcher.join()

@@ -2315,6 +2315,30 @@ class ChatTests(TestCase):
             self.assertTrue(failure["retryable"])
             self.assertIn("Downloaded dog.jpg", self.requests[3][2]["messages"][-1]["content"])
 
+    def test_live_download_timeout_explains_expiry_without_retry(self):
+        args = json.dumps({"name": "download", "input": json.dumps({
+            "url": "https://example.org/dog.jpg", "filename": "dog.jpg",
+        })})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "download", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Approval expired."}}]}\n\ndata: [DONE]\n\n'))
+        outcome = {"status": "failed", "reason": "approval_timeout", "message": "Approval expired after four hours."}
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory), patch(
+            "superharry.skill_lifecycle.execution_outcome", return_value=outcome
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Download the photo", "selected_skill": "download", "live_skills": "1",
+            })
+            self.assertIn("Approval expired.", b"".join(response.streaming_content).decode())
+            body = self.requests[1][2]
+            self.assertFalse(body.get("tools"))
+            failure = json.loads(body["messages"][-1]["content"])
+            self.assertFalse(failure["retryable"])
+            self.assertEqual(failure["reason"], "approval_timeout")
+            self.assertEqual(failure["message"], outcome["message"])
+
     def test_live_browser_denial_allows_only_an_explanation(self):
         args = json.dumps({"name": "playwright", "input": "puppy photo"})
         event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "browser", "function": {
@@ -4023,6 +4047,7 @@ class ChatTests(TestCase):
         requests = self.requests
         gateway_responses = self.gateway_responses
         gateway_headers = self.gateway_headers
+        self.extra_routes = extra_routes = []
 
         class Gateway(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -4030,6 +4055,7 @@ class ChatTests(TestCase):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps({"data": [
+                    *extra_routes,
                     {"id": "test/alternate", "capabilities": {
                         "supportsThinking": True, "thinking": True, "effort_tiers": ["low", "medium"],
                     }},
@@ -4803,6 +4829,33 @@ class ChatTests(TestCase):
         self.assertEqual(self.requests[-1][0], "/v1/chat/completions")
         self.assertEqual(self.requests[-1][1], "Bearer test-gateway-key")
         self.assertEqual(self.requests[-1][2]["model"], "test/free-model")
+
+    def test_loop_presets_are_one_choice_and_persist_per_conversation(self):
+        from superharry.models import Conversation
+
+        route = "superharry-dory/dory2-4b-English-only"
+        self.extra_routes.extend({"id": route + suffix} for suffix in ("", "-loops-1", "-loops-3"))
+        self.assertNotContains(self.client.get("/"), "loop1,loop2")
+        self.extra_routes.append({"id": route + "-loops-4"})
+        response = self.client.post("/chat/send/", {
+            "message": "What is 2+2?", "model": route, "reasoning_effort": "loop4",
+        })
+        list(response.streaming_content)
+        conversation = Conversation.objects.get(owner=self.user)
+        self.assertEqual(conversation.reasoning_effort, "loop4")
+        self.assertEqual(self.requests[-1][2]["model"], route + "-loops-4")
+        self.assertNotIn("reasoning_effort", self.requests[-1][2])
+        page = self.client.get(f"/chat/{conversation.pk}/")
+        self.assertContains(page, 'id="reasoning-label">4</output>')
+        self.assertNotContains(page, route + "-loops-4")
+        url = f"/chat/{conversation.pk}/reasoning/"
+        self.assertEqual(self.client.post(url, {"reasoning_effort": "loop5"}).status_code, 400)
+        self.assertEqual(self.client.post(url, {"reasoning_effort": "loop1"}).status_code, 204)
+        conversation.refresh_from_db()
+        self.assertEqual(conversation.reasoning_effort, "loop1")
+        self.assertEqual(self.client.post("/chat/send/", {
+            "message": "Invalid", "model": "test/alternate", "reasoning_effort": "loop1",
+        }).status_code, 400)
 
     def test_verified_reasoning_effort_is_persisted_and_sent_to_the_selected_route(self):
         from superharry.models import Conversation

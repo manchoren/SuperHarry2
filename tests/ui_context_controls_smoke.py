@@ -37,6 +37,8 @@ def main():
         class Gateway(BaseHTTPRequestHandler):
             def do_GET(self):
                 payload = {"data": [
+                    *({"id": "superharry-dory/dory2-4b-English-only" + suffix, "context_length": 16384}
+                      for suffix in ("", "-loops-1", "-loops-3", "-loops-4")),
                     {"id": "test/free-model", "context_length": 4096, "capabilities": {
                         "supportsThinking": False, "thinking": False,
                     }},
@@ -108,6 +110,18 @@ def main():
                 assert compact.is_visible()
                 assert compact.is_disabled()
 
+                for width in (390, 1440):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    assert page.locator(".inspection-disabled").is_visible()
+                    assert page.locator("#composer").evaluate("el => el.scrollWidth <= el.clientWidth")
+                    info = page.locator(".inspection-info summary")
+                    info.press("Enter")
+                    assert page.locator("#remote-pixel-help").is_visible()
+                    info.press("Enter")
+                    compact.focus()
+                    assert capacity.is_visible()
+                    assert capacity.bounding_box()["x"] >= 0
+
                 posted_urls = []
                 page.on("request", lambda request: posted_urls.append(request.url) if request.method == "POST" else None)
                 compact.click(force=True)
@@ -118,7 +132,19 @@ def main():
                 ) == "0%"
 
                 page.locator("details.model-controls summary").click()
+                dory = page.locator('input[name="model"][value^="superharry-dory/"]')
+                assert dory.count() == 1
+                dory.check()
+                page.locator("details.model-controls summary").click()
+                slider = page.locator("#reasoning-effort")
+                assert slider.is_visible() and slider.input_value() == "2"
+                assert page.locator("#effort-title").inner_text() == "Loops"
+                slider.press("End")
+                assert page.locator("#reasoning-label").inner_text() == "4"
+                slider.press("Home")
+                assert page.locator("#reasoning-label").inner_text() == "1"
                 page.locator('input[name="model"][value="free"]').check()
+                assert slider.locator("..").get_attribute("hidden") is not None
                 assert "4096" in capacity.inner_text()
                 assert compact.is_disabled()
 

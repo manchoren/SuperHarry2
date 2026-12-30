@@ -19,4 +19,9 @@
   <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></symbol>
   <symbol id="icon-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="icon-telegram" viewBox="0 0 24 24"><path d="m3 10 17-7-4 17-5-5-3 3v-5l9-7-11 6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z"/></symbol>
+  <symbol id="icon-verified" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8.5 12l2.5 2.5 5-5"/></symbol>
+  <symbol id="icon-cube" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7Z M3 7l9 5 9-5 M12 12v10"/></symbol>
+  <symbol id="icon-info" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v5 M12 7.5v.2"/></symbol>
+  <symbol id="icon-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
 </svg>

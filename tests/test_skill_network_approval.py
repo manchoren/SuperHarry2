@@ -15,6 +15,40 @@ from superharry.models import SkillRun
 
 
 class SkillNetworkApprovalTests(TestCase):
+    def test_download_waits_off_worker_and_rejects_expired_or_denied_decisions(self):
+        import os
+        from unittest.mock import patch
+        from scripts.run_skill_jobs import process_queue
+        from superharry.skill_jobs import enqueue
+
+        with TemporaryDirectory() as root, patch("scripts.run_skill_jobs.run_skill") as launch:
+            folder = Path(root)
+            jobs = [uuid4() for _ in range(3)]
+            for job in jobs:
+                enqueue(folder, job, {"operation": "run", "runtime": "public-download",
+                                      "input": json.dumps({"url": "https://example.org/a.jpg", "filename": "a.jpg"})})
+            process_queue(folder)
+            self.assertEqual(len(list(folder.glob("*.network-request"))), 3)
+            for index, job in enumerate(jobs):
+                pending, = folder.glob(f"{job}.*.network-request")
+                started = time.time() - (3600 if index == 0 else 14401)
+                os.utime(pending, (started, started))
+                if index == 1:
+                    pending.with_suffix(".network-decision").write_text(json.dumps({
+                        "decision": "approve", "digest": hashlib.sha256(pending.read_bytes()).hexdigest(),
+                    }))
+            process_queue(folder)
+            pending, = folder.glob("*.network-request")
+            self.assertTrue(pending.name.startswith(str(jobs[0])))
+            pending.with_suffix(".network-decision").write_text(json.dumps({
+                "decision": "deny", "digest": hashlib.sha256(pending.read_bytes()).hexdigest(),
+            }))
+            process_queue(folder)
+            launch.assert_not_called()
+            self.assertEqual([json.loads((folder / f"{job}.skill-result").read_text())["reason"] for job in jobs],
+                             ["approval_denied", "approval_timeout", "approval_timeout"])
+            self.assertFalse(list(folder.glob("*.network-*")))
+
     def test_identical_later_request_needs_a_new_approval(self):
         from scripts.skill_network import NetworkMediator, mediate_action
 

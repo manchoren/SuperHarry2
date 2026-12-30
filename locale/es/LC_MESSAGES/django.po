@@ -1667,3 +1667,22 @@ msgstr "Interactivo"
 
 msgid "Interactive asks for approval. Full access lets skills browse, download, send data and change external services without asking in this chat. It applies to new requests until you switch back. Browser sign-in and form submissions still require review."
 msgstr "El modo interactivo pide aprobación. Con acceso total, las skills pueden navegar, descargar archivos, enviar datos y modificar servicios externos sin preguntar en este chat. Se aplica a las nuevas solicitudes hasta que cambies de modo. El inicio de sesión y el envío de formularios en el navegador requieren revisión."
+
+msgid "Attach"
+msgstr "Adjuntar"
+
+msgid "Remote image inspection unavailable"
+msgstr "Inspección remota de imágenes no disponible"
+
+msgid "Approve remote full-image inspection"
+msgstr "Autorizar la inspección remota de la imagen completa"
+
+msgid "Unavailable: staff opt-in and a concrete approved route are required."
+msgstr "El personal debe habilitar la función y aprobar una ruta específica."
+
+#, python-format
+msgid ""
+"Sends the complete attached image once to the approved concrete route "
+"%(route)s."
+msgstr ""
+"Envía la imagen adjunta completa una sola vez a la ruta aprobada %(route)s."

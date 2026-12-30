@@ -156,11 +156,26 @@ async function bootstrap(input) {
   const cookie = login.cookies.find((value) => value.startsWith("auth_token="))?.split(";")[0];
   if (!cookie) throw new Error("OmniRoute did not issue a bootstrap session.");
 
-  if (input.llamaOnly || input.llamaCppModel || input.llamaVisionModel) {
+  if (input.doryTrial || input.llamaOnly || input.llamaCppModel || input.llamaVisionModel) {
     if (!input.inference || !input.management || input.inference === input.management) {
       throw new Error("Provision the gateway credentials before adding the llama.cpp model.");
     }
     const credentials = {cookie, inference: input.inference, management: input.management};
+    if (input.doryTrial) {
+      const name = "dory2-4b-English-only";
+      const names = [name, ...[1, 3, 4].map(count => `${name}-loops-${count}`)];
+      const endpoint = "http://host.docker.internal:18087/v1";
+      const probe = await fetch(endpoint + "/models", {signal: AbortSignal.timeout(10000)});
+      const ids = probe.ok ? (await probe.json()).data.map(item => item.id) : [];
+      if (!names.every(id => ids.includes(id))) {
+        throw new Error("Dory trial server unavailable.");
+      }
+      const routes = await registerLocalModels({
+        name: "SuperHarry2 Dory trial", prefix: "superharry-dory", baseUrl: endpoint,
+      }, names.map(name => ({name, available: true, contextWindow: 16384, timeoutMs: 600000})), credentials);
+      if (!names.every(id => routes[id])) throw new Error("Dory trial route missing from the gateway catalog.");
+      return {localRoute: routes[name]};
+    }
     const routes = input.llamaCppModel ? await registerLocalModels({
       name: "SuperHarry2 llama.cpp", prefix: "superharry-llama",
       baseUrl: "http://host.docker.internal:18084/v1",

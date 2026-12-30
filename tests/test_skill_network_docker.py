@@ -71,6 +71,8 @@ class SkillNetworkDockerTests(TransactionTestCase):
             }).status_code, 302)
             thread.join(180)
             self.assertFalse(thread.is_alive())
+            process_queue(folder, runtime_check=validate_runtime, mediator=Fixture(set(), download=True),
+                          image=os.getenv("DOWNLOAD_TEST_IMAGE", "superharry-skill-network-test:local"))
             self.assertEqual(received, [("GET", url, b"")])
             self.assertContains(self.client.get(detail), "data.json")
             content = bytes(run.artifacts.get().payload)

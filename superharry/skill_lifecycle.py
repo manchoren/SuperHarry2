@@ -152,12 +152,16 @@ def run_is_current(run, directory=None):
         directory = spool()
     if directory is None or run.lifecycle == "deleted":
         return False
+    path = directory / f"{run.job_id}.skill-running"
+    if (run.repository_skill and run.skill_name == "download" and not path.exists()
+            and any(directory.glob(f"{run.job_id}.*.network-request"))):
+        path = directory / f"{run.job_id}.skill-input"
     if run.lifecycle_generation == 0:
-        return (directory / f"{run.job_id}.skill-running").is_file()
+        return path.is_file()
     try:
         request = json.loads(
             read_limited(
-                directory / f"{run.job_id}.skill-running",
+                path,
                 8 * 1024 * 1024,
             )
         )

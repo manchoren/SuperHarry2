@@ -45,12 +45,36 @@ def available_routes():
     return sorted(available_route_catalog())
 
 
+# The default preset uses the public route. Other presets are internal to the router.
+LOOP_PRESETS = {"superharry-dory/dory2-4b-English-only": (2, (1, 2, 3, 4))}
+
+
+def loop_routes(route_id):
+    if route_id not in LOOP_PRESETS:
+        return {}
+    default, counts = LOOP_PRESETS[route_id]
+    return {
+        f"loop{n}": route_id if n == default else f"{route_id}-loops-{n}"
+        for n in counts
+    }
+
+
 def available_route_catalog():
     payload = gateway_json("/v1/models", settings.OMNIROUTE_API_KEY)
-    return {
-        item["id"]: item for item in gateway_rows(payload, "data")
+    catalog = {
+        item["id"]: {k: v for k, v in item.items() if k not in {"loop_options", "loop_default"}}
+        for item in gateway_rows(payload, "data")
         if isinstance(item.get("id"), str) and item["id"]
     }
+    for route_id in LOOP_PRESETS:
+        presets = loop_routes(route_id)
+        if route_id in catalog and all(name in catalog for name in presets.values()):
+            catalog[route_id]["loop_options"] = list(presets)
+            catalog[route_id]["loop_default"] = f"loop{LOOP_PRESETS[route_id][0]}"
+        for name in presets.values():
+            if name != route_id:
+                catalog.pop(name, None)
+    return catalog
 
 
 def gateway_rows(payload, field):
@@ -111,7 +135,12 @@ def stream_reply(messages, *, route_id, max_tokens=None, reasoning_effort="none"
         payload["tools"] = tools
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens
-    if reasoning_effort != "none":
+    if reasoning_effort.startswith("loop"):
+        preset = loop_routes(route_id).get(reasoning_effort)
+        if not preset:
+            raise GatewayFailure("Unsupported loop count for this model.")
+        payload["model"] = preset
+    elif reasoning_effort != "none":
         payload["reasoning_effort"] = reasoning_effort
     if isinstance(vision_request_id, str) and vision_request_id:
         payload["user"] = vision_request_id

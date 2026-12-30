@@ -756,6 +756,9 @@ def _concise_tool_outcome(tool_result):
         if status == "timeout" or payload.get("timed_out"):
             return "Timed out"
         if status == "failed":
+            if reason in ("approval_timeout", "approval_denied", "approval_invalid",
+                          "download_network_failed", "download_invalid"):
+                reason = payload.get("message") or reason
             return _sanitize_sensitive_text(f"Failed: {reason}")[:200] if isinstance(reason, str) and reason else "Failed"
         if status in {"queued", "pending"}:
             return "Queued"
@@ -970,6 +973,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             from .skill_lifecycle import delivery_state
             started = time.monotonic()
             deadline = started + settings.SKILL_LIVE_WAIT_SECONDS
+            approval_wait_started = None
             while time.monotonic() < deadline:
                 if not cancellation_check():
                     cancelled = True
@@ -981,6 +985,18 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 outcome = execution_outcome(job)
                 if outcome is not None:
                     break
+                if job.repository_skill and (browser_task or name == "download"):
+                    from .sandbox_limits import LIVE_APPROVAL_SECONDS
+                    from .skill_jobs import pending_network_requests, spool
+                    waiting = (delivery_state(job) == "awaiting_consent" if browser_task
+                               else bool(pending_network_requests(spool(), job.job_id)))
+                    now = time.monotonic()
+                    if waiting and approval_wait_started is None:
+                        approval_wait_started = now
+                        deadline += LIVE_APPROVAL_SECONDS
+                    elif not waiting and approval_wait_started is not None:
+                        deadline -= max(0, LIVE_APPROVAL_SECONDS - (now - approval_wait_started))
+                        approval_wait_started = None
                 if (time.monotonic() - started >= 15 and not worker_available()
                         and delivery_state(job) != "awaiting_consent"):
                     outcome = {"status": "failed", "reason": "worker_offline",
@@ -1003,7 +1019,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
             reason = outcome.get("reason") or outcome.get("error_code") or outcome["status"]
             final_answer_only = (
                 outcome["status"] == "cancelled" or "denied" in str(reason)
-                or reason in {"worker_offline", "wait_expired", "delivery_uncertain", "browser_consent_expired"}
+                or reason in {"approval_timeout", "approval_invalid", "worker_offline", "wait_expired", "delivery_uncertain", "browser_consent_expired"}
                 or bool(outcome.get("external_action_uncertain"))
                 or not job.repository_skill or bool(job.execution_payload.get("action_request"))
                 or skill_invocation_count >= 3

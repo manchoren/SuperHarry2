@@ -165,23 +165,34 @@ compactContext?.addEventListener("click", async () => {
   }
 });
 
+function showEffort(effort) {
+  const loops = effort.startsWith("loop");
+  const title = document.querySelector("#effort-title");
+  if (title) title.textContent = loops ? "Loops" : gettext("Reasoning");
+  const text = loops ? effort.slice(4) : effort === "none" ? gettext("Off") : effort[0].toUpperCase() + effort.slice(1);
+  if (reasoningLabel) reasoningLabel.textContent = text;
+  reasoningControl.setAttribute("aria-valuetext", text);
+}
+
 function applyReasoningOptions(option, requested = "none") {
   if (!reasoningControl) return "none";
   const efforts = (option?.dataset.efforts || "").split(",").filter(Boolean);
   const choices = ["none", ...efforts];
+  const loops = efforts[0]?.startsWith("loop");
+  reasoningControl.min = loops ? "1" : "0";
   reasoningControl.dataset.choices = choices.join(",");
   reasoningControl.max = String(efforts.length);
   reasoningControl.closest("label")?.toggleAttribute("hidden", efforts.length === 0);
-  const effort = choices.includes(requested) ? requested : "none";
+  const effort = efforts.includes(requested) ? requested : loops ? option.dataset.loopDefault : "none";
   reasoningControl.value = String(Math.max(0, choices.indexOf(effort)));
-  if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? gettext("Off") : effort[0].toUpperCase() + effort.slice(1);
+  showEffort(effort);
   return effort;
 }
 
 reasoningControl?.addEventListener("input", () => {
   const choices = reasoningControl.dataset.choices.split(",");
   const effort = choices[Number(reasoningControl.value)] || "none";
-  if (reasoningLabel) reasoningLabel.textContent = effort === "none" ? gettext("Off") : effort[0].toUpperCase() + effort.slice(1);
+  showEffort(effort);
 });
 
 function updateRemoteFullImageEligibility(selectedModel) {
@@ -229,7 +240,6 @@ conversationModel?.addEventListener("change", async (changeEvent) => {
   if (!window.confirm(gettext("Changing the model can affect conversation coherence. Change it?"))) {
     selectedModel.checked = false; previousOption.checked = true;
     if (selectedModelLabel) selectedModelLabel.textContent = previousOption?.textContent.trim() || gettext("Model");
-    applyReasoningOptions(previousOption);
     return;
   }
   const previousEffort = reasoningControl?.dataset.choices.split(",")[Number(reasoningControl.value)] || "none";

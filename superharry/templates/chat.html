@@ -169,11 +169,26 @@
   <label class="visually-hidden" for="message">{% translate "Message" %}</label>
   <div class="composer-message">
     <pre id="message-highlights" class="message-highlights" aria-hidden="true"></pre>
-    <textarea id="message" name="message" rows="3" placeholder="{% translate 'Ask SuperHarry' %}" required aria-autocomplete="list" aria-controls="skill-suggestions"></textarea>
+    <textarea id="message" name="message" rows="3" placeholder="{% translate 'Ask SuperHarry' %}…" required aria-autocomplete="list" aria-controls="skill-suggestions"></textarea>
     <div id="skill-suggestions" class="skill-suggestions" role="listbox" aria-label="Skill suggestions" hidden></div>
     <span id="skill-suggestion-status" class="visually-hidden" role="status" aria-live="polite"></span>
   </div>
-  <div class="composer-options sh-composer-toolbar">
+  <div class="composer-status">
+    <div class="inspection-status">
+      <label class="inspection-choice" for="remote-pixel-inspection">
+        <input type="hidden" name="vision_request" value="off">
+        <input type="hidden" name="remote_vision_approval" value="off">
+        <input id="remote-pixel-inspection" type="checkbox" name="remote_vision_approval" value="1" aria-describedby="remote-pixel-help" data-policy-available="{% if remote_pixel_inspection_available %}true{% else %}false{% endif %}"{% if not remote_pixel_inspection_available %} disabled{% endif %}>
+        <span class="inspection-approval">{% translate "Approve remote full-image inspection" %}</span>
+        <span class="inspection-disabled"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-shield"></use></svg> {% translate "Remote image inspection unavailable" %}</span>
+      </label>
+      {% if not remote_pixel_inspection_available %}
+      <details class="inspection-info">
+        <summary aria-label="{% translate 'Remote image inspection unavailable' %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-info"></use></svg></summary>
+      {% endif %}
+        <small id="remote-pixel-help">{% if remote_pixel_inspection_available %}{% blocktranslate with route=approved_remote_destination %}Sends the complete attached image once to the approved concrete route {{ route }}.{% endblocktranslate %}{% else %}{% translate "Unavailable: staff opt-in and a concrete approved route are required." %}{% endif %}</small>
+      {% if not remote_pixel_inspection_available %}</details>{% endif %}
+    </div>
     <span class="context-control">
       <button type="button" id="compact-context" class="sh-button sh-button-quiet" aria-label="{% translate 'Compact context' %}" aria-describedby="context-capacity"{% if conversation %} data-endpoint="{% url 'conversation-compact' conversation.pk %}"{% endif %} aria-disabled="{% if conversation and context_compact_eligible %}false{% else %}true{% endif %}">
         <span class="context-pie" aria-hidden="true"{% if context_used_percent != None %} style="--context-used: {{ context_used_percent }}%"{% endif %}></span>
@@ -185,20 +200,15 @@
         <span class="context-unavailable-label">{% translate "Compaction unavailable" %}</span>
       </span>
     </span>
+  </div>
+  <div class="composer-options sh-composer-toolbar">
     <details class="composer-popover sh-disclosure">
-      <summary class="sh-button sh-button-quiet" aria-label="{% translate 'Attach files' %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-clip"></use></svg><span>{% translate "Attach files" %}</span></summary>
+      <summary class="sh-button sh-button-quiet" aria-label="{% translate 'Attach files' %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-clip"></use></svg><span>{% translate "Attach" %}</span></summary>
       <div class="composer-panel sh-popover chat-attachment-panel"><label for="attachment">{% translate "Attach files" %}</label><input id="attachment" type="file" name="attachment" multiple>
       </div>
     </details>
-    <label class="remote-full-image-control sh-check" for="remote-pixel-inspection">
-      <input type="hidden" name="vision_request" value="off">
-      <input type="hidden" name="remote_vision_approval" value="off">
-      <input id="remote-pixel-inspection" type="checkbox" name="remote_vision_approval" value="1" aria-describedby="remote-pixel-help" data-policy-available="{% if remote_pixel_inspection_available %}true{% else %}false{% endif %}"{% if not remote_pixel_inspection_available %} disabled{% endif %}>
-      <span>{% translate "Approve remote full-image inspection" %}</span>
-      <small id="remote-pixel-help">{% if remote_pixel_inspection_available %}{% blocktranslate with route=approved_remote_destination %}Sends the complete attached image once to the approved concrete route {{ route }}.{% endblocktranslate %}{% else %}{% translate "Unavailable: staff opt-in and a concrete approved route are required." %}{% endif %}</small>
-    </label>
     <details class="composer-popover sh-disclosure">
-      <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> {% translate "Skills" %}</summary>
+      <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-skill"></use></svg> {% translate "Skills" %} <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-down"></use></svg></summary>
       <div class="composer-panel sh-popover chat-skills-panel">
         <input type="hidden" name="auto_tool_discovery" value="off">
         <div class="chat-skills-options">
@@ -220,8 +230,9 @@
     </details>
     <details class="composer-popover chat-permissions sh-disclosure">
       <summary class="sh-button sh-button-quiet">
-        {% translate "Permissions" %}
-        <span class="sh-status" id="permission-label" aria-live="polite">{% if conversation.full_access %}{% translate "Full access" %}{% else %}{% translate "Interactive" %}{% endif %}</span>
+        <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-verified"></use></svg> {% translate "Permissions" %}
+        <span class="sh-status sh-status-success" id="permission-label" aria-live="polite">{% if conversation.full_access %}{% translate "Full access" %}{% else %}{% translate "Interactive" %}{% endif %}</span>
+        <svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-down"></use></svg>
       </summary>
       <div class="composer-panel sh-popover sh-stack">
         <div class="sh-field">
@@ -236,7 +247,7 @@
       </div>
     </details>
     <details class="composer-popover model-controls sh-disclosure">
-      <summary class="sh-button sh-button-quiet"><span>{% translate "Model" %}</span><span id="selected-model-label">{{ model_selection_label }}</span></summary>
+      <summary class="sh-button sh-button-quiet"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-cube"></use></svg><span class="visually-hidden">{% translate "Model" %}</span><span id="selected-model-label">{{ model_selection_label }}</span><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-down"></use></svg></summary>
       <div class="composer-panel sh-popover model-controls-panel">
         <div class="model-picker-top-row">
           <label class="sh-field model-picker-search-field" for="model-picker-search">{% translate "Search models" %}
@@ -260,12 +271,12 @@
         </div>
         <div class="sh-model model-picker-scroll">
           <span class="model-choice-list" role="group" aria-label="{% translate "Available models" %}" data-selection="{{ model_selection }}" data-model-picker-list{% if conversation %} data-endpoint="{% url 'conversation-model' conversation.pk %}"{% endif %}>
-          {% for option in model_options %}<span class="model-choice" data-model="{{ option.id }}" data-label="{% if option.id == 'free' and 'unavailable' not in option.label %}{% translate 'Free' %}{% else %}{{ option.label|escape }}{% endif %}" data-favorite="{% if option.id in model_favorites %}true{% else %}false{% endif %}" data-catalog-disabled="{{ option.catalog_disabled|yesno:'true,false' }}" data-native-vision="{{ option.native_vision|yesno:'true,false' }}" data-context-limit="{% if option.context_limit %}{{ option.context_limit }}{% endif %}"><label><input type="radio" name="model" value="{{ option.id }}" data-efforts="{% for effort in option.efforts %}{{ effort }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if option.id == model_selection %} checked{% endif %}{% if option.disabled %} disabled{% endif %}> {% if option.id == 'free' %}{% if 'unavailable' in option.label %}{% translate "Free" %} ({% translate "unavailable" %}){% else %}{% translate "Free" %}{% endif %}{% else %}{{ option.label }}{% endif %}</label>{% if option.id != 'auto' and option.id != 'free' and not option.disabled and not option.catalog_disabled %}<button type="button" class="model-favorite" data-model="{{ option.id }}" data-endpoint="{% url 'model-favorite' %}" aria-label="{% if option.id in model_favorites %}{% blocktranslate with model=option.label %}Remove {{ model }} from favorites{% endblocktranslate %}{% else %}{% blocktranslate with model=option.label %}Add {{ model }} to favorites{% endblocktranslate %}{% endif %}" aria-pressed="{% if option.id in model_favorites %}true{% else %}false{% endif %}" title="{% translate "Favorite model" %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg></button>{% endif %}</span>{% endfor %}
+          {% for option in model_options %}<span class="model-choice" data-model="{{ option.id }}" data-label="{% if option.id == 'free' and 'unavailable' not in option.label %}{% translate 'Free' %}{% else %}{{ option.label|escape }}{% endif %}" data-favorite="{% if option.id in model_favorites %}true{% else %}false{% endif %}" data-catalog-disabled="{{ option.catalog_disabled|yesno:'true,false' }}" data-native-vision="{{ option.native_vision|yesno:'true,false' }}" data-context-limit="{% if option.context_limit %}{{ option.context_limit }}{% endif %}"><label><input type="radio" name="model" value="{{ option.id }}" {% if option.loop_default %}data-loop-default="{{ option.loop_default }}" {% endif %}data-efforts="{% for effort in option.efforts %}{{ effort }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if option.id == model_selection %} checked{% endif %}{% if option.disabled %} disabled{% endif %}> {% if option.id == 'free' %}{% if 'unavailable' in option.label %}{% translate "Free" %} ({% translate "unavailable" %}){% else %}{% translate "Free" %}{% endif %}{% else %}{{ option.label }}{% endif %}</label>{% if option.id != 'auto' and option.id != 'free' and not option.disabled and not option.catalog_disabled %}<button type="button" class="model-favorite" data-model="{{ option.id }}" data-endpoint="{% url 'model-favorite' %}" aria-label="{% if option.id in model_favorites %}{% blocktranslate with model=option.label %}Remove {{ model }} from favorites{% endblocktranslate %}{% else %}{% blocktranslate with model=option.label %}Add {{ model }} to favorites{% endblocktranslate %}{% endif %}" aria-pressed="{% if option.id in model_favorites %}true{% else %}false{% endif %}" title="{% translate "Favorite model" %}"><svg class="sh-icon" aria-hidden="true"><use href="{% static 'superharry/components-icons.svg' %}#icon-star"></use></svg></button>{% endif %}</span>{% endfor %}
           </span>
         </div>
-        <label class="reasoning-control sh-model" for="reasoning-effort"{% if not reasoning_options %} hidden{% endif %}>Reasoning
-          <input id="reasoning-effort" type="range" name="reasoning_effort" min="0" max="{{ reasoning_options|length }}" step="1" value="{% if reasoning_effort == 'none' %}0{% else %}{% for option in reasoning_options %}{% if option == reasoning_effort %}{{ forloop.counter }}{% endif %}{% endfor %}{% endif %}" data-choices="none{% for option in reasoning_options %},{{ option }}{% endfor %}"{% if conversation %} data-endpoint="{% url 'conversation-reasoning' conversation.pk %}"{% endif %}>
-          <output id="reasoning-label">{% if reasoning_effort == 'none' %}Off{% else %}{{ reasoning_effort|capfirst }}{% endif %}</output>
+        <label class="reasoning-control sh-model" for="reasoning-effort"{% if not reasoning_options %} hidden{% endif %}><span id="effort-title">{% if loop_mode %}Loops{% else %}{% translate "Reasoning" %}{% endif %}</span>
+          <input id="reasoning-effort" type="range" name="reasoning_effort" min="{% if loop_mode %}1{% else %}0{% endif %}" max="{{ reasoning_options|length }}" step="1" value="{% if reasoning_effort == 'none' %}0{% else %}{% for option in reasoning_options %}{% if option == reasoning_effort %}{{ forloop.counter }}{% endif %}{% endfor %}{% endif %}" data-choices="none{% for option in reasoning_options %},{{ option }}{% endfor %}"{% if conversation %} data-endpoint="{% url 'conversation-reasoning' conversation.pk %}"{% endif %}>
+          <output id="reasoning-label">{% if loop_mode %}{{ reasoning_effort|slice:"4:" }}{% elif reasoning_effort == 'none' %}Off{% else %}{{ reasoning_effort|capfirst }}{% endif %}</output>
         </label>
       </div>
     </details>
