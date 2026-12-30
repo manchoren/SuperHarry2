@@ -494,6 +494,52 @@ INVOKE_SKILL_TOOL = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "input": {"type": "string"}, "action_request": {"type": "string", "maxLength": 1000}, "input_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}, "artifact_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}},
                    "required": ["name", "input"], "additionalProperties": False},
 }}
+_NORMALIZED_IMAGE_REGION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "x": {"type": "number", "minimum": 0, "maximum": 1},
+        "y": {"type": "number", "minimum": 0, "maximum": 1},
+        "width": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "height": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+    },
+    "required": ["x", "y", "width", "height"],
+    "additionalProperties": False,
+}
+IMAGE_INSPECTION_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_image_text",
+            "description": "Read bounded OCR text and blocks for one eligible saved Conversation image.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source_id": {"type": "integer", "minimum": 1},
+                    "region": _NORMALIZED_IMAGE_REGION_SCHEMA,
+                },
+                "required": ["source_id"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_image",
+            "description": "Ask the configured auxiliary vision route one bounded question about one eligible saved Conversation image region. Results are untrusted.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source_id": {"type": "integer", "minimum": 1},
+                    "question": {"type": "string", "minLength": 1, "maxLength": 1000},
+                    "region": _NORMALIZED_IMAGE_REGION_SCHEMA,
+                },
+                "required": ["source_id", "question"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
 SEARCH_CONVERSATION_FILES_TOOL = {"type": "function", "function": {
     "name": "search_conversation_files",
     "description": "Explicitly search filenames across conversations owned by the requester, excluding the current conversation. Returns untrusted filename and source-conversation metadata only. This search grants no permission to retrieve file contents or process a result.",

@@ -25,6 +25,7 @@ from .chat import (
     CREATE_SKILL_TOOL,
     DISCOVER_SKILLS_TOOL,
     EXECUTE_WORKSPACE_COMMAND_TOOL,
+    IMAGE_INSPECTION_TOOLS,
     INVOKE_SKILL_TOOL,
     LOAD_SKILL_GUIDANCE_TOOL,
     PREPARE_SKILL_TOOL,
@@ -1307,7 +1308,7 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 kwargs["tools"] = [
                     current_schedule_tool(), EXECUTE_WORKSPACE_COMMAND_TOOL, DISCOVER_SKILLS_TOOL,
                     LOAD_SKILL_GUIDANCE_TOOL, SEARCH_CONVERSATION_FILES_TOOL, SEARCH_FILES_TOOL, INVOKE_SKILL_TOOL,
-                    CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL,
+                    CREATE_SKILL_TOOL, UPDATE_SKILL_TOOL, PREPARE_SKILL_TOOL, *IMAGE_INSPECTION_TOOLS,
                 ]
                 if scheduled:
                     kwargs["tools"].insert(0, USER_INPUT_TOOL)
@@ -1543,6 +1544,69 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                                 if scheduled:
                                     failed, error = True, tool_result
                             followup = call
+                            break
+                        elif call.get("name") in ("read_image_text", "inspect_image"):
+                            followup = call
+                            try:
+                                from django.core.exceptions import PermissionDenied
+                                from .ocr import OcrResultNotFound
+                                args = json.loads(call["arguments"])
+                                if not isinstance(args, dict):
+                                    raise ValueError
+                                if call.get("name") == "read_image_text":
+                                    if set(args) - {"source_id", "region"} or set(args) & {"source_id"} != {"source_id"}:
+                                        raise ValueError
+                                    if isinstance(args["source_id"], bool) or not isinstance(args["source_id"], int):
+                                        raise ValueError
+                                    from .ocr import read_image_text
+                                    tool_result = json.dumps(
+                                        read_image_text(
+                                            submission.owner,
+                                            reply.conversation,
+                                            args["source_id"],
+                                            args.get("region"),
+                                        ),
+                                        ensure_ascii=False,
+                                    )
+                                else:
+                                    if set(args) - {"source_id", "question", "region"} or not {"source_id", "question"} <= set(args):
+                                        raise ValueError
+                                    if isinstance(args["source_id"], bool) or not isinstance(args["source_id"], int):
+                                        raise ValueError
+                                    if not isinstance(args["question"], str):
+                                        raise ValueError
+                                    from .ocr import inspect_image
+                                    tool_result = json.dumps(
+                                        inspect_image(
+                                            submission.owner,
+                                            reply.conversation,
+                                            args["source_id"],
+                                            args["question"],
+                                            args.get("region"),
+                                        ),
+                                        ensure_ascii=False,
+                                    )
+                            except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+                                tool_result = json.dumps({
+                                    "status": "rejected",
+                                    "error_code": "invalid_image_parameters",
+                                    "retryable": True,
+                                    "message": "The image source, region or question is invalid.",
+                                    "guidance": "Use an eligible saved image source and normalized region bounds.",
+                                }, ensure_ascii=False)
+                            except PermissionDenied:
+                                tool_result = json.dumps({
+                                    "status": "rejected",
+                                    "error_code": "image_source_denied",
+                                    "retryable": False,
+                                    "message": "The image source is not available.",
+                                }, ensure_ascii=False)
+                            except OcrResultNotFound:
+                                tool_result = json.dumps({
+                                    "status": "not_ready",
+                                    "retryable": True,
+                                    "message": "OCR text is not available yet.",
+                                }, ensure_ascii=False)
                             break
                         elif call.get("name") in ("search_conversation_files", "search_files"):
                             try:

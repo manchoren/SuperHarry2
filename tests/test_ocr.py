@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 
 
@@ -10,6 +11,82 @@ class OcrPublicSeamTests(TestCase):
         buffer = BytesIO()
         Image.new("RGB", size, "white").save(buffer, "PNG")
         return buffer.getvalue()
+
+    def test_image_tools_are_public_chat_functions_with_bounded_parameters(self):
+        from superharry.chat import IMAGE_INSPECTION_TOOLS
+
+        names = {tool["function"]["name"] for tool in IMAGE_INSPECTION_TOOLS}
+        self.assertEqual(names, {"read_image_text", "inspect_image"})
+        read = next(tool for tool in IMAGE_INSPECTION_TOOLS if tool["function"]["name"] == "read_image_text")
+        inspect = next(tool for tool in IMAGE_INSPECTION_TOOLS if tool["function"]["name"] == "inspect_image")
+        self.assertEqual(read["function"]["parameters"]["required"], ["source_id"])
+        self.assertEqual(inspect["function"]["parameters"]["required"], ["source_id", "question"])
+        self.assertEqual(
+            set(inspect["function"]["parameters"]["properties"]["region"]["properties"]),
+            {"x", "y", "width", "height"},
+        )
+
+    def test_read_image_text_rechecks_owner_and_rejects_invalid_region(self):
+        from django.contrib.auth import get_user_model
+        from superharry.models import ChatInput, Conversation
+        from superharry.ocr import read_image_text
+
+        owner = get_user_model().objects.create_user(username="image-reader")
+        other = get_user_model().objects.create_user(username="image-reader-other")
+        conversation = Conversation.objects.create(owner=owner, title="Reader")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scan.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        from superharry.ocr import schedule_ocr_for_saved_input
+
+        result = schedule_ocr_for_saved_input(source)
+        result.status = "complete"
+        result.text = "Hello from OCR"
+        result.blocks = [{"text": "Hello", "coordinates": [[0, 0, 8, 8]], "confidence": 0.91}]
+        result.save(update_fields=("status", "text", "blocks", "updated_at"))
+
+        observed = read_image_text(owner, conversation, source.pk)
+        self.assertEqual(observed["status"], "complete")
+        self.assertEqual(observed["text"], "Hello from OCR")
+        self.assertEqual(observed["source_id"], source.pk)
+        self.assertIsNone(observed["region"])
+
+        with self.assertRaises(PermissionDenied):
+            read_image_text(other, conversation, source.pk)
+        with self.assertRaises(ValueError):
+            read_image_text(owner, conversation, source.pk, {"x": 0.0, "y": 0.0, "width": 1.1, "height": 1.0})
+
+    def test_inspect_image_cache_is_keyed_by_question_region_and_policy(self):
+        from unittest.mock import patch
+        from django.contrib.auth import get_user_model
+        from superharry.models import ChatInput, Conversation
+        from superharry.ocr import inspect_image
+
+        owner = get_user_model().objects.create_user(username="image-inspector")
+        conversation = Conversation.objects.create(owner=owner, title="Inspector")
+        source = ChatInput.objects.create(
+            owner=owner,
+            conversation=conversation,
+            name="scene.png",
+            media_type="image/png",
+            payload=self.image_png(),
+        )
+        region = {"x": 0.0, "y": 0.0, "width": 0.5, "height": 0.5}
+
+        with patch("superharry.ocr.dispatch_image_inspection", return_value={"route": "superharry-vision/qwen3.5:4b", "text": "A red box"}) as dispatch:
+            first = inspect_image(owner, conversation, source.pk, "What is here?", region)
+            cached = inspect_image(owner, conversation, source.pk, "What is here?", region)
+            distinct = inspect_image(owner, conversation, source.pk, "What color is here?", region)
+
+        self.assertEqual(first["text"], "A red box")
+        self.assertTrue(cached["cached"])
+        self.assertFalse(first["cached"])
+        self.assertFalse(distinct["cached"])
+        self.assertEqual(dispatch.call_count, 2)
 
     def test_cache_manifest_rejects_changed_weight_file_digest(self):
         import json
