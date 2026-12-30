@@ -91,6 +91,43 @@ class BrowserSearchTests(SimpleTestCase):
                 limiter_factory=lambda **kwargs: ImmediateLimiter(),
             )
 
+    def test_commons_direct(self):
+        from scripts.run_skill_jobs import process_queue
+        from superharry.chat_turns import commons_image_search_url
+        from unittest.mock import Mock
+
+        url = commons_image_search_url("5 dog breeds")
+        image = "https://upload.wikimedia.org/wikipedia/commons/a/dog.jpg"
+        body = json.dumps({"query": {"pages": [{"index": 1, "imageinfo": [
+            {"mime": "image/jpeg", "url": image, "thumburl": "https://example.org/a.jpg"}
+        ]}]}}).encode()
+        spool = Path(self.temporary.name)
+        for status, data, reason in [(200, body, None), (429, b"private", "commons_rate_limited"),
+                                     (200, b"private", "commons_invalid_response"),
+                                     (200, b'{"batchcomplete":true}', "no_search_results")]:
+            identifier = uuid4()
+            token = "synthetic-search-capability-0123456789abcdef"
+            request = {"runtime": "playwright-browser", "target_url": url, "_browser_owner_id": 31,
+                       "_browser_consent_token": token, "browser_session": True, "browser_handoff": False}
+            publish(spool / f"{identifier}.skill-input", json.dumps(request).encode(), replace=False)
+            publish(consent_path(spool, identifier), json.dumps({
+                "job_id": str(identifier), "owner_id": 31, "token": token, "expires_at": time.time() + 120,
+            }).encode(), replace=False)
+            mediator = Mock()
+            mediator.retrieve_browser.return_value = {"status": status, "body": data, "headers": {}}
+            with patch("scripts.run_skill_jobs.run_skill") as worker:
+                process_queue(spool, mediator=mediator)
+            worker.assert_not_called()
+            self.assertEqual(mediator.retrieve_browser.call_args.args[0], {"method": "GET", "url": url})
+            result = json.loads((spool / f"{identifier}.skill-result").read_bytes())
+            self.assertNotIn("private", str(result))
+            if reason:
+                self.assertEqual(result["reason"], reason)
+            else:
+                self.assertIn(image, result["output"])
+                self.assertNotIn("example.org", result["output"])
+                self.assertEqual(result["citations"], [url])
+
     def test_host_search_fails_closed_without_ledger_or_browser_launch(self):
         from scripts.run_skill_jobs import process_queue
 

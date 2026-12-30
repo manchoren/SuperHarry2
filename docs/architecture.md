@@ -89,6 +89,8 @@ The composer shows approximate context use as a small pie chart. The compaction 
 
 ## Conversations and attachments
 
+The [planned web chat formatter](assistant-response-design.md) treats the original assistant response as the source for streaming, saved history, raw view and copying. Formatting is a presentation concern shared by all model routes. The browser renders untrusted content using local assets without changing stored messages or Telegram delivery.
+
 When Django first saves a new conversation, place it at the top of the conversation list and mark it as current in the tab that created it, without reloading the page. Use the title Django saved. The first accepted message triggers the update as soon as it is saved, while the assistant response can still be pending. A later response failure leaves the conversation visible. The first successful direct upload from the approved Files panel follows the same rule. Opening New Chat leaves the list unchanged until a conversation is saved. Other tabs show the new conversation on navigation or reload.
 
 After the first user message receives a successful response or enters a waiting state, queue one background job for a short title through the same model route. This applies to web and Telegram conversations, including conversations created before their first message. Auto uses the same configured route and the gateway may select a different underlying model. Send only a title instruction and the first user message, without tools, file contents, saved memories, or assistant output. Request Spanish for the account's Spanish interface and English for English.

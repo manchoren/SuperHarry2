@@ -280,7 +280,9 @@ def run_playwright_session(request):
         if (isinstance(structured, dict) and set(structured) == {"status", "stage"}
                 and structured.get("status") == "failed"
                 and structured.get("stage") in {
-                    "input", "setup", "owner_control", "owner_input", "owner_redirect_manual",
+                    "input", "setup", "browser_launch", "browser_context", "navigation",
+                    "navigation_http_error", "navigation_mediation", "navigation_timeout",
+                    "owner_control", "owner_input", "owner_redirect_manual",
                     "owner_redirect_chain",
                     "owner_frame_capture", "return_control", "authenticated_continuation", "handoff_cleanup",
                     "result_extraction", "result_publish",

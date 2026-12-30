@@ -16,6 +16,10 @@ _Avoid_: Reply, assistant run
 One execution of a **Chat submission**. An explicit retry can create another attempt for the submission.
 _Avoid_: Submission, conversation
 
+**Assistant response**:
+The answer an **Assistant attempt** presents in a **Conversation**. Its rendered view and raw Markdown represent the same answer, separate from reasoning and tool activity.
+_Avoid_: Assistant attempt, chat submission
+
 **Saved memory**:
 Owner-managed information that can be included in a model request when the **Conversation** has memory enabled.
 _Avoid_: Conversation history, conversation summary

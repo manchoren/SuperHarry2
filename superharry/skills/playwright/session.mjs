@@ -320,7 +320,6 @@ async function installContextCookie(context, sourceUrl, raw) {
 }
 
 async function main() {
-  failureStage = "setup";
   const input = await readInputLine();
   const browserSearch = input?.browser_search === true;
   const followPublicLinks = input?.follow_public_links === true;
@@ -352,10 +351,12 @@ async function main() {
   const socketPath = process.env.SKILL_NETWORK_SOCKET;
   if (!socketPath) throw new Error("Network mediation is unavailable");
 
+  failureStage = "browser_launch";
   const browser = await chromium.launch({ chromiumSandbox: false, headless: true, args: ["--disable-dev-shm-usage"] });
   let context;
   const typedValues = [];
   try {
+    failureStage = "browser_context";
     context = await browser.newContext({
       serviceWorkers: "block", acceptDownloads: false, javaScriptEnabled: false,
       viewport: { width: 1280, height: 800 },
@@ -512,12 +513,16 @@ async function main() {
         if (isMainNavigation && mediated.status >= 200 && mediated.status < 300) {
           if (commonsSearch && url === input.target_url) commonsBody = mediated.body.toString("utf8");
           openedMainPages.add(url);
+        } else if (isMainNavigation) {
+          failureStage = "navigation_http_error";
         }
       } catch {
+        if (isMainNavigation) failureStage = "navigation_mediation";
         await route.abort("blockedbyclient").catch(() => {});
       }
     });
 
+    failureStage = "navigation";
     let page;
     let lastSuccessfulPage;
     const openedPages = new Set();
@@ -543,7 +548,9 @@ async function main() {
           if (!nextUrl) break;
           await page.goto(nextUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
         }
-      } catch { /* A blocked or failed destination is omitted from sources. */ }
+      } catch (error) {
+        if (error.name === "TimeoutError") failureStage = "navigation_timeout";
+      }
       if (validHttpUrl(page.url()) && publicCitation(page.url())
           && openedMainPages.has(page.url())) lastSuccessfulPage = page;
     }

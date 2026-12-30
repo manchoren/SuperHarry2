@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import base64
 import json
+from http.client import HTTPException
 import os
 import re
 import subprocess
@@ -27,7 +28,7 @@ from superharry.browser_tasks import (
     consent_is_current, consent_path, validate_browser_handoff_url, validate_browser_url,
     validate_owner_get_action,
 )
-from superharry.browser_search import NoUsableSearchResults, search_mwmbl_urls
+from superharry.browser_search import NoUsableSearchResults, commons_candidates, is_commons_image_search, search_mwmbl_urls
 from superharry.search_providers import SearchProviderError, SearchProviderUnavailable
 
 
@@ -56,6 +57,35 @@ def append_image_candidates(message, images):
         if len(result.encode("utf-8")) <= 16 * 1024:
             return result
     return message
+
+
+def run_commons_search(url, send_browser):
+    def failed(reason):
+        return {"status": "failed", "stage": "search", "reason": reason}
+
+    try:
+        response = send_browser({"method": "GET", "url": url})
+    except PermissionError:
+        raise
+    except TimeoutError:
+        return failed("commons_timeout")
+    except (OSError, ValueError, HTTPException):
+        return failed("commons_network_failed")
+    if response["status"] == 429:
+        return failed("commons_rate_limited")
+    if response["status"] != 200:
+        return failed("commons_http_error")
+    try:
+        images = commons_candidates(response["body"])
+    except (ValueError, RecursionError):
+        return failed("commons_invalid_response")
+    if not images:
+        return failed("no_search_results")
+    return {"status": "complete", "citations": [url], "output": append_image_candidates(
+        "Wikimedia Commons image search. Use download to retrieve a candidate before claiming delivery.", images,
+    )}
+
+
 SEARCH_ANSWER_BRIDGE_TIMEOUT_SECONDS = 110
 
 
@@ -896,7 +926,14 @@ def _process_queue_once(spool, runtime_check=None, *, image=None, browser_image=
                     result = {"status": "failed", "stage": "search", "reason": reason,
                               "message": str(error)[:1000]}
             try:
-                if not browser_search_failed and request.get("_lifecycle_generation") and request.get("dependencies") and not wheels:
+                if (browser_session and not browser_search and not browser_handoff
+                        and is_commons_image_search(request["target_url"])):
+                    result = run_commons_search(request["target_url"], send_browser)
+                    if cancelled.is_set() or control.exists() or not consent_is_current(
+                            spool, identifier, browser_owner_id, browser_token):
+                        raise PermissionError("Browser task approval expired")
+                    preparation = None
+                elif not browser_search_failed and request.get("_lifecycle_generation") and request.get("dependencies") and not wheels:
                     preparation = {**request, "operation": "prepare", "input": ""}
                     result = run_skill(preparation, job_id=identifier, timeout=180, cancelled=cancelled,
                                        package_handler=fetch_package, **image_options)

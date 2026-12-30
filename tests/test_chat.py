@@ -2407,6 +2407,40 @@ class ChatTests(TestCase):
             self.assertTrue(failure["retryable"])
             self.assertIn("Downloaded dog.jpg", self.requests[3][2]["messages"][-1]["content"])
 
+    def test_failed_image_search_guides_single_subject_retry(self):
+        self.queue_browser_query("images: 5 dog breeds")
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Retry."}}]}\n\ndata: [DONE]\n\n'))
+        outcome = {"status": "failed", "stage": "search", "reason": "no_search_results"}
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory), patch(
+            "superharry.skill_lifecycle.execution_outcome", return_value=outcome,
+        ):
+            response = self.client.post("/chat/send/", {
+                "message": "Find dog pictures", "permission_mode": "full", "live_skills": "1",
+            })
+            b"".join(response.streaming_content)
+            failure = json.loads(self.requests[1][2]["messages"][-1]["content"])
+            self.assertTrue(failure["retryable"])
+            self.assertIn("images: Labrador retriever", failure["guidance"])
+
+    def test_download_rejects_skill_name(self):
+        from superharry.models import SkillRun
+
+        args = json.dumps({"name": "download", "input": "playwright"})
+        event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "download", "function": {
+            "name": "invoke_skill", "arguments": args,
+        }}]}}]}
+        self.gateway_responses.append((200, b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"))
+        self.gateway_responses.append((200, b'data: {"choices":[{"delta":{"content":"Retry."}}]}\n\ndata: [DONE]\n\n'))
+        with TemporaryDirectory() as directory, self.settings(SKILL_SPOOL=directory, SKILL_LIVE_WAIT_SECONDS=1):
+            response = self.client.post("/chat/send/", {
+                "message": "Download the photo", "selected_skill": "download", "live_skills": "1",
+            })
+            b"".join(response.streaming_content)
+            self.assertFalse(SkillRun.objects.exists())
+            failure = json.loads(self.requests[1][2]["messages"][-1]["content"])
+            self.assertEqual(failure["error_code"], "invalid_download_input")
+            self.assertTrue(failure["retryable"])
+
     def test_live_download_timeout_explains_expiry_without_retry(self):
         args = json.dumps({"name": "download", "input": json.dumps({
             "url": "https://example.org/dog.jpg", "filename": "dog.jpg",

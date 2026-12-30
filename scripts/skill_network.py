@@ -69,6 +69,7 @@ class NetworkMediator:
     def __init__(self, public_resources, *, allow_private=False, download=False):
         self.public_resources = frozenset(public_resources)
         self.allow_private = allow_private
+        self.download = download
         self.read_limit = DOWNLOAD_LIMIT if download else MIB
 
     def dispatch(self, action):
@@ -390,6 +391,8 @@ class NetworkMediator:
             target = destination.path or "/"
             if destination.query:
                 target += "?" + destination.query
+            if self.download and method == "GET" and not headers:
+                headers = {"User-Agent": "SuperHarry2/1.0 (+https://github.com/manchoren/SuperHarry2)"}
             connection.request(method, target, body=body if body else None, headers=headers or {})
             response = connection.getresponse()
             if not 200 <= response.status < 300:

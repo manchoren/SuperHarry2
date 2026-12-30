@@ -15,7 +15,7 @@ allowed-tools:
 
 # Public web research
 
-For image searches use plain input such as `images: Newfoundland dog`. This searches Wikimedia Commons. Use download with a relevant returned candidate. Verify the file and check attribution requirements before reuse.
+For image searches use plain input such as `images: Newfoundland dog`. This searches Wikimedia Commons directly through the network mediator. Search for one subject at a time. If a search fails, retry with a more specific subject, such as one breed. Never pass a skill name to download. Use download with a relevant returned candidate. Verify the file and check attribution requirements before reuse.
 
 Use one public URL or 2-6 search keywords. Never wrap Playwright input in another tool call. Keep instructions, output formats and file requirements out of the query. If no pages are found, try fewer keywords, a translation or a relevant known public page. Never invent image URLs.
 

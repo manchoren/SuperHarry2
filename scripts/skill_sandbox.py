@@ -255,7 +255,9 @@ def _execute(command, payload, timeout, network_handler=None, browser_handler=No
         if not isinstance(result, dict) or result.get("status") not in ("complete", "failed", "timeout"):
             return {"status": "failed"}
         browser_failure_stages = {
-            "input", "setup", "owner_control", "owner_input", "owner_redirect_manual",
+            "input", "setup", "browser_launch", "browser_context", "navigation",
+            "navigation_http_error", "navigation_mediation", "navigation_timeout",
+            "owner_control", "owner_input", "owner_redirect_manual",
             "owner_redirect_chain",
             "owner_frame_capture", "return_control", "handoff_cleanup",
             "result_extraction", "result_publish",

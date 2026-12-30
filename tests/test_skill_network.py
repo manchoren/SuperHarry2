@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class Destination(BaseHTTPRequestHandler):
     def do_GET(self):
+        self.server.user_agent = self.headers.get("User-Agent")
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"public information")
@@ -26,6 +27,21 @@ class Destination(BaseHTTPRequestHandler):
 
 
 class MediatedNetworkTests(unittest.TestCase):
+    def test_download_identifies_application_to_image_hosts(self):
+        from scripts.skill_network import NetworkMediator
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Destination)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/dog.jpg"
+        mediator = NetworkMediator({url}, allow_private=True, download=True)
+        mediator.retrieve_public(url)
+        self.assertIn("SuperHarry2", server.user_agent)
+        server.user_agent = None
+        mediator.dispatch_approved({"method": "GET", "url": url, "body": ""})
+        self.assertIn("SuperHarry2", server.user_agent)
+
     def test_zero_port_is_rejected_instead_of_sending_to_a_default_port(self):
         from scripts.skill_network import NetworkMediator
 
