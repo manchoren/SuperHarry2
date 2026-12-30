@@ -501,6 +501,32 @@ function splitAssistantText(text) {
   return parts;
 }
 
+const MAX_MERMAID_SOURCE_LENGTH = 50000;
+const MAX_MERMAID_SOURCE_LINES = 2000;
+const MAX_MERMAID_SOURCE_NODES = 1000;
+const MAX_MERMAID_RENDER_MS = 15000;
+const MAX_MERMAID_SVG_LENGTH = 2 * 1024 * 1024;
+const MAX_MERMAID_SVG_ELEMENTS = 10000;
+const MAX_MERMAID_PNG_DIMENSION = 4096;
+const MAX_MERMAID_PNG_PIXELS = 16 * 1024 * 1024;
+
+function validateMermaidSource(source) {
+  if (typeof source !== "string" || source.length > MAX_MERMAID_SOURCE_LENGTH) return false;
+  if (source.split("\n").length > MAX_MERMAID_SOURCE_LINES) return false;
+  const nodeMarkers = (source.match(/(?:\[|\(|\{|-->|---|==>|-\.-?>)/g) || []).length;
+  return nodeMarkers <= MAX_MERMAID_SOURCE_NODES;
+}
+
+function sanitizeMermaidStyle(styleText) {
+  return String(styleText || "")
+    .replace(/@import[^;]*;?/gi, "")
+    .replace(/expression\s*\([^)]*\)/gi, "")
+    .replace(/(?:-moz-binding|behavior)\s*:[^;]*(?:;|$)/gi, "")
+    .replace(/url\s*\(\s*(['"]?)(?!#)[^)]+\1\s*\)/gi, "")
+    .replace(/url\s*\(\s*(['"]?)javascript:[^)]+\1\s*\)/gi, "")
+    .replace(/url\s*\(\s*(['"]?)data:[^)]+\1\s*\)/gi, "");
+}
+
 function appendAssistantText(container, text) {
   const paragraphs = text.split(/\n{2,}/);
   paragraphs.forEach((paragraph, index) => {
@@ -522,23 +548,23 @@ function sanitizeMermaidSvg(svgText) {
     for (const attribute of Array.from(node.attributes)) {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim();
-      if (name.startsWith("on") || /(?:javascript|data|https?):/i.test(value) && name === "href") {
-        node.removeAttribute(attribute.name);
-      }
-      if ((name === "href" || name === "xlink:href") && !value.startsWith("#")) {
+      const externalUrl = /(?:^|[\s("' ])(?:javascript|vbscript|data|https?|ftp|file):|^\/\//i.test(value);
+      const resourceAttribute = ["href", "xlink:href", "src", "poster", "action", "formaction", "background", "data"].includes(name);
+      const presentationAttribute = ["fill", "stroke", "filter", "clip-path", "mask", "marker", "marker-start", "marker-mid", "marker-end", "cursor", "color-profile"].includes(name);
+      if (name.startsWith("on") || name === "xml:base" || externalUrl || resourceAttribute && !value.startsWith("#")) {
         node.removeAttribute(attribute.name);
       }
       if (name === "style") {
-        node.setAttribute(attribute.name, value
-          .replace(/@import[^;]*;?/gi, "")
-          .replace(/url\((['"]?)(?!#)[^)]+\)/gi, "url(#none)")
-          .replace(/expression\([^)]*\)/gi, ""));
+        const safeStyle = sanitizeMermaidStyle(value);
+        if (safeStyle) node.setAttribute(attribute.name, safeStyle);
+        else node.removeAttribute(attribute.name);
+      }
+      if (presentationAttribute && /url\s*\(/i.test(value) && !/^url\s*\(\s*(['"]?)#[^)]*\1\s*\)$/i.test(value)) {
+        node.removeAttribute(attribute.name);
       }
     }
     if (node.localName === "style") {
-      node.textContent = node.textContent
-        .replace(/@import[^;]*;?/gi, "")
-        .replace(/url\((['"]?)(?!#)[^)]+\)/gi, "url(#none)");
+      node.textContent = sanitizeMermaidStyle(node.textContent);
     }
   });
   const svg = parsed.documentElement;
@@ -550,19 +576,30 @@ function sanitizeMermaidSvg(svgText) {
       }
     }
   });
-  return new XMLSerializer().serializeToString(svg);
+  if (svg.localName !== "svg") throw new Error("The diagram SVG root is invalid.");
+  const elementCount = parsed.querySelectorAll("*").length;
+  if (elementCount > MAX_MERMAID_SVG_ELEMENTS) throw new Error("The diagram is too complex.");
+  const serialized = new XMLSerializer().serializeToString(svg);
+  if (new Blob([serialized], {type: "image/svg+xml"}).size > MAX_MERMAID_SVG_LENGTH) {
+    throw new Error("The diagram export is too large.");
+  }
+  return serialized;
 }
 
 function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  let url = null;
+  try {
+    url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  } finally {
+    if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 function safeFilename(index) {
@@ -571,21 +608,32 @@ function safeFilename(index) {
 
 async function downloadMermaidPng(diagram, status) {
   const svgText = diagram.dataset.safeSvg;
-  if (!svgText) return;
+  if (!svgText) {
+    status.textContent = gettext("The PNG could not be exported.");
+    return;
+  }
   status.textContent = "";
+  let url = null;
   try {
     const svgBlob = new Blob([svgText], {type: "image/svg+xml;charset=utf-8"});
-    const url = URL.createObjectURL(svgBlob);
+    url = URL.createObjectURL(svgBlob);
     const image = new Image();
     const loaded = new Promise((resolve, reject) => {
       image.onload = resolve;
       image.onerror = () => reject(new Error("The PNG could not be created."));
     });
     image.src = url;
-    await loaded;
-    let width = image.naturalWidth || 1600;
-    let height = image.naturalHeight || 900;
-    const scale = Math.min(2, 4096 / Math.max(width, height));
+    await Promise.race([
+      loaded,
+      new Promise((resolve, reject) => window.setTimeout(() => reject(new Error("The PNG could not be created.")), 10000)),
+    ]);
+    let width = image.naturalWidth || 0;
+    let height = image.naturalHeight || 0;
+    if (!width || !height) throw new Error("The PNG could not be created.");
+    if (Math.max(width, height) > MAX_MERMAID_PNG_DIMENSION || width * height > MAX_MERMAID_PNG_PIXELS) {
+      throw new Error("The PNG would be too large.");
+    }
+    const scale = Math.min(2, MAX_MERMAID_PNG_DIMENSION / Math.max(width, height), Math.sqrt(MAX_MERMAID_PNG_PIXELS / (width * height)));
     width = Math.max(1, Math.round(width * scale));
     height = Math.max(1, Math.round(height * scale));
     const canvas = document.createElement("canvas");
@@ -594,13 +642,17 @@ async function downloadMermaidPng(diagram, status) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("The PNG could not be created.");
     context.drawImage(image, 0, 0, width, height);
-    URL.revokeObjectURL(url);
-    const png = await new Promise((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("The PNG could not be created.")), "image/png");
-    });
+    const png = await Promise.race([
+      new Promise((resolve, reject) => {
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("The PNG could not be created.")), "image/png");
+      }),
+      new Promise((resolve, reject) => window.setTimeout(() => reject(new Error("The PNG could not be created.")), 10000)),
+    ]);
     downloadBlob(png, `${safeFilename(diagram.dataset.diagramIndex)}.png`);
   } catch (error) {
     status.textContent = gettext("The PNG could not be exported.");
+  } finally {
+    if (url) URL.revokeObjectURL(url);
   }
 }
 
@@ -628,7 +680,12 @@ function createMermaidToolbar(diagram, index) {
       status.textContent = gettext("The SVG could not be exported.");
       return;
     }
-    downloadBlob(new Blob([diagram.dataset.safeSvg], {type: "image/svg+xml;charset=utf-8"}), `${safeFilename(index)}.svg`);
+    try {
+      downloadBlob(new Blob([diagram.dataset.safeSvg], {type: "image/svg+xml;charset=utf-8"}), `${safeFilename(index)}.svg`);
+      status.textContent = "";
+    } catch (error) {
+      status.textContent = gettext("The SVG could not be exported.");
+    }
   });
   pngButton.addEventListener("click", () => downloadMermaidPng(diagram, status));
   toolbar.append(svgButton, pngButton, status);
@@ -637,11 +694,30 @@ function createMermaidToolbar(diagram, index) {
 
 async function renderMermaidDiagram(diagram, source, index) {
   const target = diagram.querySelector(".mermaid-render");
-  if (!window.mermaid || !target) return;
+  const renderVersion = (Number(diagram.dataset.renderVersion || 0) + 1);
+  diagram.dataset.renderVersion = String(renderVersion);
+  if (!window.mermaid || !target) {
+    diagram.removeAttribute("data-safe-svg");
+    const pre = document.createElement("pre");
+    pre.className = "mermaid-source-error";
+    pre.textContent = source;
+    target?.replaceChildren(pre);
+    const notice = diagram.querySelector(".mermaid-export-status");
+    if (notice) notice.textContent = gettext("The diagram could not be exported.");
+    return;
+  }
   target.setAttribute("aria-busy", "true");
   const id = `mermaid-export-${index}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
-    const result = await window.mermaid.render(id, source);
+    if (!validateMermaidSource(source)) throw new Error("The diagram is too complex.");
+    const result = await Promise.race([
+      window.mermaid.render(id, source),
+      new Promise((resolve, reject) => window.setTimeout(
+        () => reject(new Error("The diagram took too long to render.")),
+        MAX_MERMAID_RENDER_MS,
+      )),
+    ]);
+    if (Number(diagram.dataset.renderVersion) !== renderVersion) return;
     const safeSvg = sanitizeMermaidSvg(result.svg);
     target.replaceChildren();
     const svgContainer = document.createElement("div");
@@ -654,6 +730,7 @@ async function renderMermaidDiagram(diagram, source, index) {
     }
     diagram.dataset.safeSvg = safeSvg;
   } catch (error) {
+    if (Number(diagram.dataset.renderVersion) !== renderVersion) return;
     diagram.removeAttribute("data-safe-svg");
     target.replaceChildren();
     const pre = document.createElement("pre");
@@ -661,9 +738,15 @@ async function renderMermaidDiagram(diagram, source, index) {
     pre.textContent = source;
     target.append(pre);
     const notice = diagram.querySelector(".mermaid-export-status");
-    if (notice) notice.textContent = gettext("The diagram could not be exported.");
+    if (notice) {
+      notice.textContent = error?.message === "The diagram is too complex."
+        ? gettext("The diagram is too complex to export.")
+        : gettext("The diagram could not be exported.");
+    }
   } finally {
-    target.removeAttribute("aria-busy");
+    if (Number(diagram.dataset.renderVersion) === renderVersion) {
+      target.removeAttribute("aria-busy");
+    }
   }
 }
 

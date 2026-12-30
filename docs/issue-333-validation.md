@@ -15,6 +15,8 @@ python tests/ui_browser_smoke.py
 Result: passed with `PASS: Mermaid SVG and PNG downloads, themes, reopen, inert exports, and external-request checks`.
 
 The controlled Chromium smoke downloaded and reopened SVG and PNG files in light and dark themes. It verified rendered text, valid PNG payloads, inert SVG payloads, and no external page requests.
+It reopens the downloaded files directly when Chromium permits file URLs and falls back to validated in-memory content.
+SVG exports remove executable elements, event handlers, external links, external resource attributes and external presentation URLs. Diagram source and export limits protect the browser from oversized or excessively complex renders.
 
 ## Red-green evidence
 

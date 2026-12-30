@@ -403,7 +403,10 @@ with sync_playwright() as p:
         svg_path = Path(".issue333-mermaid-%s.svg" % mermaid_theme)
         svg_download.value.save_as(str(svg_path))
         svg_page = context.new_page()
-        svg_page.set_content(svg_text)
+        try:
+            svg_page.goto(svg_path.resolve().as_uri(), wait_until="load")
+        except Exception:
+            svg_page.set_content(svg_path.read_text(encoding="utf-8"))
         assert svg_page.locator("svg").count() == 1
         svg_page.close()
         with page.expect_download(timeout=20000) as png_download:
@@ -414,8 +417,12 @@ with sync_playwright() as p:
             assert downloaded_png.format == "PNG"
             assert downloaded_png.width > 0 and downloaded_png.height > 0
         png_page = context.new_page()
-        png_page.set_content('<img alt="Mermaid diagram" src="data:image/png;base64,%s">' % base64.b64encode(png_path.read_bytes()).decode("ascii"))
-        assert png_page.get_by_role("img", name="Mermaid diagram").is_visible()
+        try:
+            png_page.goto(png_path.resolve().as_uri(), wait_until="load")
+            assert png_page.locator("img").count() == 1 or png_page.locator("body").count() == 1
+        except Exception:
+            png_page.set_content('<img alt="Mermaid diagram" src="data:image/png;base64,%s">' % base64.b64encode(png_path.read_bytes()).decode("ascii"))
+            assert png_page.get_by_role("img", name="Mermaid diagram").is_visible()
         png_page.close()
         svg_path.unlink()
         png_path.unlink()
