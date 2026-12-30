@@ -285,6 +285,13 @@ pre { overflow-x: auto; }
 .chat-scheduled-tasks:empty { display: none; }
 .chat-scheduled-tasks .sh-card { max-width: 65ch; }
 .chat-page #messages { min-width: 0; }
+.assistant-response { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-response .mermaid-block { max-width: 100%; margin: .75rem 0; overflow: auto; white-space: normal; }
+.assistant-response .mermaid-diagram { min-width: 12rem; min-height: 4rem; }
+.assistant-response .mermaid-diagram svg { display: block; max-width: 100%; height: auto; }
+.assistant-response .mermaid-source { margin: .75rem 0; padding: .65rem .75rem; overflow: auto; border: 1px solid var(--sh-line); border-radius: .45rem; background: var(--sh-panel); white-space: pre-wrap; }
+.assistant-response .mermaid-source-incomplete { color: var(--sh-muted); }
+.assistant-response .mermaid-render-error { display: block; margin: -.45rem 0 .75rem; color: var(--sh-muted); font-size: .78rem; }
 .chat-page #messages > article { border: 0; padding: .15rem .65rem; background: transparent; }
 .chat-page #messages > .sh-message-user { border: 0; padding: .65rem .8rem; border-radius: var(--sh-radius); background: var(--sh-panel); }
 .chat-page #messages > .sh-message-user[data-state="sending"] { opacity: .72; }

@@ -153,6 +153,35 @@ compactContext?.addEventListener("click", async () => {
         document.querySelector("#composer")?.after(section);
         return section;
       })();
+
+      function rerenderMermaidForTheme() {
+        document.querySelectorAll("[data-assistant-source]").forEach((container) => {
+          const source = container.dataset.assistantSourceValue;
+          if (source != null) void renderMermaidBlocks(container, source);
+        });
+      }
+
+      const mermaidThemeObserver = new MutationObserver((mutations) => {
+        if (mutations.some((mutation) => mutation.attributeName === "data-theme" || mutation.attributeName === "class")) {
+          rerenderMermaidForTheme();
+        }
+      });
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => {
+          document.querySelectorAll("[data-assistant-source]").forEach((container) => {
+            void renderMermaidBlocks(container);
+          });
+          mermaidThemeObserver.observe(document.documentElement, {attributes: true});
+          mermaidThemeObserver.observe(document.body, {attributes: true});
+        }, {once: true});
+      } else {
+        document.querySelectorAll("[data-assistant-source]").forEach((container) => {
+          void renderMermaidBlocks(container);
+        });
+        mermaidThemeObserver.observe(document.documentElement, {attributes: true});
+        mermaidThemeObserver.observe(document.body, {attributes: true});
+      }
       const notice = document.createElement("p");
       notice.textContent = gettext("Conversation context compacted manually.");
       history.append(notice);
@@ -449,6 +478,144 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
+const MAX_MERMAID_SOURCE_LENGTH = 50000;
+const MAX_MERMAID_SOURCE_LINES = 500;
+const MAX_MERMAID_COMPLEXITY = 300;
+
+function mermaidTheme() {
+  const root = document.documentElement;
+  const theme = root.dataset.theme || root.dataset.shTheme || document.body?.dataset.theme || document.body?.dataset.shTheme || "";
+  if (theme.includes("dark") || document.body?.classList.contains("theme-dark")) return "dark";
+  return "default";
+}
+
+function mermaidSourceIsSafe(source) {
+  if (!source || source.length > MAX_MERMAID_SOURCE_LENGTH) return false;
+  if (source.split(/\r?\n/).length > MAX_MERMAID_SOURCE_LINES) return false;
+  if (/https?:|\/\/|data:|javascript:/i.test(source)) return false;
+  if (/^\s*click\b|^\s*link\b|<script|<iframe|<object|<embed|<foreignobject/i.test(source)) return false;
+  const statements = source.split(/[\n;{}]/).filter(Boolean).length;
+  if (statements > MAX_MERMAID_COMPLEXITY) return false;
+  return true;
+}
+
+function sanitizeMermaidSvg(svg) {
+  const documentFragment = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const root = documentFragment.documentElement;
+  if (!root || root.nodeName.toLowerCase() === "parsererror" || root.nodeName.toLowerCase() !== "svg") return "";
+  root.querySelectorAll("script,foreignObject,iframe,object,embed,a,image").forEach((element) => element.remove());
+  root.querySelectorAll("*").forEach((element) => {
+    Array.from(element.attributes).forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim();
+      if (name.startsWith("on") || ((name === "href" || name.endsWith(":href")) && /^(?:https?:|javascript:|data:|\/\/)/i.test(value))) {
+        element.removeAttribute(attribute.name);
+      }
+      if (name === "style" && /(?:https?:|javascript:|data:|\/\/|url\()/.test(value)) {
+        element.removeAttribute(attribute.name);
+      }
+    });
+  });
+  return new XMLSerializer().serializeToString(root);
+}
+
+async function renderMermaidBlock(block, source) {
+  block.replaceChildren();
+  const wrapper = document.createElement("div");
+  wrapper.className = "mermaid-diagram";
+  wrapper.dataset.mermaidSource = source;
+  block.append(wrapper);
+
+  if (!mermaidSourceIsSafe(source)) {
+    const pre = document.createElement("pre");
+    pre.className = "mermaid-source";
+    pre.textContent = `\`\`\`mermaid\n${source}\n\`\`\``;
+    const error = document.createElement("small");
+    error.className = "mermaid-render-error";
+    error.setAttribute("role", "alert");
+    error.textContent = gettext("Diagram was not rendered.");
+    block.replaceChildren(pre, error);
+    return;
+  }
+
+  if (!window.mermaid?.render) {
+    const pre = document.createElement("pre");
+    pre.className = "mermaid-source";
+    pre.textContent = `\`\`\`mermaid\n${source}\n\`\`\``;
+    block.replaceChildren(pre);
+    return;
+  }
+
+  try {
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      suppressErrorRendering: true,
+      theme: mermaidTheme(),
+      flowchart: {htmlLabels: false},
+    });
+    const id = `mermaid-${Date.now()}-${Math.random().toString(36).replace(/[^a-z0-9]/g, "")}`;
+    const result = await window.mermaid.render(id, source);
+    const svg = sanitizeMermaidSvg(result.svg);
+    if (!svg) throw new Error("Unsafe Mermaid SVG");
+    wrapper.innerHTML = svg;
+  } catch (_error) {
+    const pre = document.createElement("pre");
+    pre.className = "mermaid-source";
+    pre.textContent = `\`\`\`mermaid\n${source}\n\`\`\``;
+    const error = document.createElement("small");
+    error.className = "mermaid-render-error";
+    error.setAttribute("role", "alert");
+    error.textContent = gettext("Diagram could not be rendered.");
+    block.replaceChildren(pre, error);
+  }
+}
+
+function appendAssistantText(container, text) {
+  if (!text) return;
+  container.append(document.createTextNode(text));
+}
+
+async function renderMermaidBlocks(container, sourceOverride = null) {
+  if (!container) return;
+  const source = sourceOverride ?? container.dataset.assistantSourceValue ?? container.textContent;
+  container.dataset.assistantSourceValue = source;
+
+  if (!source.includes("```")) {
+    container.replaceChildren(document.createTextNode(source));
+    return;
+  }
+
+  container.replaceChildren();
+  let cursor = 0;
+  const openingPattern = /^```[ \t]*mermaid[ \t]*\r?$/gm;
+  let opening;
+  while ((opening = openingPattern.exec(source))) {
+    appendAssistantText(container, source.slice(cursor, opening.index));
+    const contentStart = openingPattern.lastIndex;
+    const closingPattern = /^```[ \t]*\r?$/gm;
+    closingPattern.lastIndex = contentStart;
+    const closing = closingPattern.exec(source);
+    if (!closing) {
+      const pre = document.createElement("pre");
+      pre.className = "mermaid-source mermaid-source-incomplete";
+      pre.dataset.mermaidIncomplete = "true";
+      pre.textContent = source.slice(opening.index);
+      container.append(pre);
+      cursor = source.length;
+      break;
+    }
+
+    const diagram = document.createElement("div");
+    diagram.className = "mermaid-block";
+    diagram.dataset.mermaidSource = source.slice(contentStart, closing.index).replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+    container.append(diagram);
+    void renderMermaidBlock(diagram, diagram.dataset.mermaidSource);
+    cursor = closingPattern.lastIndex;
+  }
+  if (cursor < source.length) appendAssistantText(container, source.slice(cursor));
+}
+
 function appendMessage(role, text, state = null) {
   const article = document.createElement("article");
   article.className = `sh-message${role === "You" ? " sh-message-user" : ""}`;
@@ -493,6 +660,7 @@ function appendMessage(role, text, state = null) {
     article.append(content);
   }
   messages.append(article);
+  if (role === "Assistant") void renderMermaidBlocks(content, text);
   return content;
 }
 
@@ -551,17 +719,18 @@ document.querySelectorAll(".assistant-response").forEach(setupAssistantResponse)
 function ensureAssistantActivity(output) {
   const article = output.parentElement;
   if (!article) return null;
+  let completed = null;
   if (output.hasChildNodes()) {
-    const paragraph = document.createElement("p");
-    paragraph.className = "assistant-response-rendered";
-    while (output.firstChild) paragraph.append(output.firstChild);
-    article.insertBefore(paragraph, output);
+    completed = document.createElement("p");
+    completed.className = "assistant-response-rendered";
+    while (output.firstChild) completed.append(output.firstChild);
+    article.insertBefore(completed, output);
   }
   const activity = document.createElement("div");
   activity.className = "assistant-activity sh-assistant-activity";
   activity.setAttribute("aria-label", gettext("Assistant attempt activity"));
   article.insertBefore(activity, output);
-  return activity;
+  return {element: activity, completed};
 }
 
 function updateLiveActivityRow(rows, row) {
@@ -782,6 +951,9 @@ async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   let answerArrived = false;
+  let answerSource = "";
+  let answerSegmentStart = 0;
+  let spanningMermaid = null;
   const runningTools = new Map();
   let block = null;
   try {
@@ -805,7 +977,31 @@ async function readReply(body, output) {
           const isTool = row.kind === "tool";
           const previous = isTool && row.state !== "running" && runningTools.get(row.label);
           if (!previous && (!block || output.hasChildNodes())) {
-            block = {element: ensureAssistantActivity(output), rows: []};
+            const ensured = ensureAssistantActivity(output);
+            if (ensured) block = {element: ensured.element, rows: []};
+            if (ensured?.completed) {
+              const openingPattern = /^```[ \t]*mermaid[ \t]*\r?$/gm;
+              let opening = null;
+              let match;
+              while ((match = openingPattern.exec(answerSource))) {
+                const closingPattern = /^```[ \t]*\r?$/gm;
+                closingPattern.lastIndex = openingPattern.lastIndex;
+                const closing = closingPattern.exec(answerSource);
+                if (!closing) {
+                  opening = match;
+                  break;
+                }
+              }
+              if (opening) {
+                spanningMermaid = {
+                  anchor: ensured.completed,
+                  start: answerSegmentStart,
+                  openingIndex: opening.index,
+                  contentStart: openingPattern.lastIndex,
+                };
+              }
+            }
+            answerSegmentStart = answerSource.length;
           }
           const target = previous || block;
           if (previous) runningTools.delete(row.label);
@@ -873,9 +1069,30 @@ async function readReply(body, output) {
             answerArrived = true;
           }
           if (event.text) {
-            output.append(document.createTextNode(event.text));
             const source = output.closest("article")?.querySelector(".assistant-response-source");
             if (source) source.textContent += event.text;
+            answerSource += event.text;
+            if (spanningMermaid) {
+              const closingPattern = /^```[ \t]*\r?$/gm;
+              closingPattern.lastIndex = spanningMermaid.contentStart;
+              const closing = closingPattern.exec(answerSource);
+              if (closing) {
+                const closingEnd = closingPattern.lastIndex;
+                void renderMermaidBlocks(
+                  spanningMermaid.anchor,
+                  answerSource.slice(spanningMermaid.start, closingEnd),
+                );
+                answerSegmentStart = closingEnd;
+                spanningMermaid = null;
+                if (closingEnd < answerSource.length) {
+                  void renderMermaidBlocks(output, answerSource.slice(answerSegmentStart));
+                } else {
+                  output.replaceChildren();
+                }
+              }
+            } else {
+              void renderMermaidBlocks(output, answerSource.slice(answerSegmentStart));
+            }
           }
         }
       }
