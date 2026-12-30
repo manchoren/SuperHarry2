@@ -69,7 +69,7 @@ from .models import (
     ScheduleOccurrence,
     SkillArtifact,
 )
-from .chat_audit import ERROR_MAPPINGS, attach_diagnostic_to_attempt, update_processing_metadata
+from .chat_audit import ERROR_MAPPINGS, update_processing_metadata
 from .skill_lifecycle import preparation_status
 from .skill_discovery import discover, suggest
 from .soul import guidance
@@ -2805,8 +2805,6 @@ def execute_coordinated_message(submission, route_id, max_response_characters, s
                 audit.state = ChatProcessingAudit.State.TERMINAL
                 audit.exception_class = exception_class if exception_class in {"GatewayFailure", "OSError", "TimeoutError", "ValueError"} else ""
                 audit.save(update_fields=("stage", "outcome", "error_code", "explanation", "exception_class", "terminal_at", "state", "updated_at"))
-            if audit.state == ChatProcessingAudit.State.TERMINAL:
-                attach_diagnostic_to_attempt(audit)
 
     yield from terminal_events
     status = "needs_user_input" if waiting_for_user else "awaiting_preparation" if waiting_for_preparation else "awaiting_skill" if waiting_for_skill else "complete" if complete else "failed" if failed else "interrupted"

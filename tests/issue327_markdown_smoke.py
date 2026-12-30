@@ -2,6 +2,7 @@ import os
 import threading
 from wsgiref.simple_server import make_server
 from wsgiref.simple_server import WSGIRequestHandler
+import json
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "superharry.settings")
 os.environ.setdefault("DJANGO_SECRET_KEY", "issue-327-markdown-smoke")
@@ -43,11 +44,17 @@ source = """# Release
 - [relative](../docs/guide)
 - [external-relative](//example.net/page)
 - [blocked](javascript:alert(1))
+- [entity-blocked](java&#x73;cript:alert(2))
+- [backslash-blocked](javascript&#58;alert(3)\\extra)
 - [ ] Task
 
 | Name | Value |
 | --- | --- |
 | A | 1 |
+
+| Only |
+| --- |
+| Value |
 
 <script>alert("raw")</script>
 
@@ -56,7 +63,24 @@ print("ok")
 ```"""
 conversation.messages.create(role=Message.Role.ASSISTANT, prompt=prompt, content=source, complete=True)
 
-server = make_server("127.0.0.1", 0, StaticFilesHandler(django.core.handlers.wsgi.WSGIHandler()), handler_class=QuietHandler)
+django_app = StaticFilesHandler(django.core.handlers.wsgi.WSGIHandler())
+
+
+def smoke_app(environ, start_response):
+    if environ.get("PATH_INFO") == "/issue327-sse":
+        start_response("200 OK", [("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache")])
+        events = [
+            {"text": "# Live "},
+            {"text": "**chunk**\n\n| Only |\n| --- |\n| V"},
+            {"text": "alue |\n"},
+            {"done": True},
+        ]
+        chunks = [json.dumps(events[0]) + "\n", json.dumps(events[1]) + "\n", json.dumps(events[2]) + "\n", json.dumps(events[3]) + "\n"]
+        return [chunk.encode("utf-8") for chunk in chunks]
+    return django_app(environ, start_response)
+
+
+server = make_server("127.0.0.1", 0, smoke_app, handler_class=QuietHandler)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 
@@ -81,16 +105,38 @@ try:
         assert markdown.locator("strong").count() == 1
         assert markdown.locator("del").count() == 1
         assert markdown.locator("script").count() == 0
-        assert markdown.locator("table").count() == 1
+        assert markdown.locator("table").count() == 2
         assert markdown.locator("pre code").count() == 1
         assert markdown.locator('a[href^="javascript:"]').count() == 0
+        assert markdown.locator('a[href*="java"][href*="script"]').count() == 0
         assert markdown.locator('a[href="https://example.com"]').count() == 1
         assert markdown.locator('a[href="../docs/guide"]').count() == 1
         assert markdown.locator('a[href="//example.net/page"]').count() == 0
         page.evaluate("(source) => { const output = document.querySelector('.assistant-markdown'); output.dataset.assistantSource = ''; renderAssistantMarkdown(output, source.slice(0, 17)); renderAssistantMarkdown(output, source.slice(0, 85)); renderAssistantMarkdown(output, source); }", source)
         assert markdown.locator("h1").count() == 1
-        assert markdown.locator("table").count() == 1
+        assert markdown.locator("table").count() == 2
         assert markdown.evaluate("(element) => element.dataset.assistantSource") == source
+        live_status = page.evaluate("""async () => {
+          const response = await fetch('/issue327-sse');
+          const output = document.createElement('div');
+          output.className = 'assistant-markdown';
+          document.querySelector('.sh-message-assistant')?.append(output);
+          const status = await readReply(response.body, output);
+          return {
+            status,
+            source: output.dataset.assistantSource,
+            headings: output.querySelectorAll('h1').length,
+            strong: output.querySelectorAll('strong').length,
+            tables: output.querySelectorAll('table').length,
+          };
+        }""")
+        assert live_status == {
+            "status": "complete",
+            "source": "# Live **chunk**\n\n| Only |\n| --- |\n| Value |\n",
+            "headings": 1,
+            "strong": 1,
+            "tables": 1,
+        }
         page.emulate_media(color_scheme="dark")
         assert markdown.evaluate("(element) => getComputedStyle(document.documentElement).colorScheme") == "dark"
         page.set_viewport_size({"width": 320, "height": 700})

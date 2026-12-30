@@ -455,6 +455,23 @@ print("ok")
         reply.refresh_from_db()
         self.assertEqual(reply.content, source)
 
+    def test_assistant_markdown_url_and_table_edge_cases(self):
+        from superharry.markdown import _safe_link, render_assistant_markdown
+
+        self.assertIsNone(_safe_link("java&#x73;cript:alert(1)"))
+        self.assertIsNone(_safe_link("java&amp;#x73;cript:alert(1)"))
+        self.assertIsNone(_safe_link("javascript&#58;alert(1)"))
+        self.assertIsNone(_safe_link("javascript:alert(1)"))
+        self.assertIsNone(_safe_link("java\\script:alert(1)"))
+        self.assertIsNone(_safe_link("https://example.com/\u007f"))
+        self.assertIsNone(_safe_link("http://["))
+        self.assertEqual(_safe_link("https://example.com/a"), "https://example.com/a")
+
+        rendered = render_assistant_markdown("| Only |\n| --- |\n| Value |")
+        self.assertIn("<table>", rendered)
+        self.assertIn("<th>Only</th>", rendered)
+        self.assertIn("<td>Value</td>", rendered)
+
     def test_conversation_delete_requires_owner_and_cascades(self):
         from superharry.models import Conversation, ConversationEvent, Message
         conversation = Conversation.objects.create(owner=self.user, title="Delete me")
@@ -1507,7 +1524,6 @@ print("ok")
         self.assertEqual(events[-1]["diagnostic_id"], str(audit.diagnostic_id))
         self.assertFalse(audit.assistant_attempt.content.find("private-source.pdf") >= 0)
         self.assertNotIn("synthetic encrypted PDF fixture", audit.assistant_attempt.content)
-        self.assertIn(f"Diagnostic ID: {audit.diagnostic_id}", audit.assistant_attempt.content)
 
     def test_pdf_to_docx_reaches_converter_and_audits_success(self):
         from superharry.models import ChatInput, ChatProcessingAudit, Conversation, Message, SkillOutbox

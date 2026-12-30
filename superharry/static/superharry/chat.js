@@ -458,14 +458,19 @@ function escapeMarkdownHtml(value) {
 }
 
 function safeMarkdownLink(url) {
-  const cleaned = String(url).trim();
+  const decoder = document.createElement("textarea");
+  let cleaned = String(url).trim();
+  for (let pass = 0; pass < 3; pass++) {
+    decoder.innerHTML = cleaned;
+    const decoded = decoder.value;
+    if (decoded === cleaned) break;
+    cleaned = decoded.trim();
+  }
   if (!cleaned || cleaned.startsWith("//") || cleaned.includes("\\") ||
-      /[\u0000-\u001f]/.test(cleaned)) return null;
+      /[\u0000-\u001f\u007f-\u009f]/.test(cleaned)) return null;
   const scheme = cleaned.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
   if (scheme && !["http", "https", "mailto"].includes(scheme)) return null;
-  const decoder = document.createElement("textarea");
-  decoder.innerHTML = cleaned;
-  return escapeMarkdownHtml(decoder.value);
+  return escapeMarkdownHtml(cleaned);
 }
 
 function renderMarkdownInline(source) {
@@ -547,7 +552,7 @@ function renderAssistantMarkdown(output, source) {
       blocks.push(`<${tag}>${items.join("")}</${tag}>`);
       continue;
     }
-    if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[index + 1])) {
+    if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[index + 1])) {
       const headers = line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
       index += 2;
       const rows = [];

@@ -6,13 +6,26 @@ from urllib.parse import urlsplit
 _SAFE_LINK_SCHEMES = {"http", "https", "mailto"}
 
 
+def _decode_html_entities(value):
+    cleaned = value
+    for _ in range(3):
+        decoded = html.unescape(cleaned)
+        if decoded == cleaned:
+            break
+        cleaned = decoded
+    return cleaned
+
+
 def _safe_link(url):
-    cleaned = html.unescape(url.strip())
-    if not cleaned or any(ord(character) < 32 for character in cleaned):
+    cleaned = _decode_html_entities(url.strip())
+    if not cleaned or any(ord(character) < 32 or 127 <= ord(character) <= 159 for character in cleaned):
         return None
     if cleaned.startswith("//") or "\\" in cleaned:
         return None
-    parts = urlsplit(cleaned)
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return None
     if parts.scheme:
         if parts.scheme.lower() not in _SAFE_LINK_SCHEMES:
             return None
@@ -102,7 +115,7 @@ def render_assistant_markdown(source):
                 index += 1
             output.append(f"<{tag}>" + "".join(items) + f"</{tag}>")
             continue
-        if "|" in line and index + 1 < len(lines) and re.match(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$", lines[index + 1]):
+        if "|" in line and index + 1 < len(lines) and re.match(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$", lines[index + 1]):
             headers = [cell.strip() for cell in line.strip().strip("|").split("|")]
             index += 2
             rows = []
