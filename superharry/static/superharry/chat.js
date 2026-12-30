@@ -457,18 +457,96 @@ function appendMessage(role, text, state = null) {
   header.className = "message-header";
   const label = document.createElement("strong");
   label.className = "sh-message-label";
-  const content = document.createElement("p");
   label.textContent = role === "You" ? gettext("You") : role === "Assistant" ? gettext("Assistant") : role;
-  content.textContent = text;
   header.append(label);
   if (role === "You") {
     const avatar = document.querySelector(".sidebar-footer .user-avatar");
     if (avatar) header.append(avatar.cloneNode(true));
   }
-  article.append(header, content);
+  article.append(header);
+  let content;
+  if (role === "Assistant") {
+    const response = document.createElement("div");
+    response.className = "assistant-response";
+    response.dataset.view = "rendered";
+    response.innerHTML = `
+      <div class="assistant-response-controls" role="group" aria-label="${gettext("Assistant response view")}">
+        <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="rendered" aria-pressed="true">${gettext("Rendered")}</button>
+        <button type="button" class="sh-button sh-button-secondary assistant-view-button" data-view-action="raw" aria-pressed="false">${gettext("Raw Markdown")}</button>
+        <button type="button" class="sh-button sh-button-secondary" data-copy-response>${gettext("Copy response")}</button>
+        <span class="assistant-copy-status" role="status" aria-live="polite"></span>
+      </div>
+    `;
+    const source = document.createElement("pre");
+    source.className = "assistant-response-source";
+    source.hidden = true;
+    source.textContent = text;
+    response.append(source);
+    content = document.createElement("p");
+    content.className = "assistant-response-rendered";
+    content.textContent = text;
+    article.append(response, content);
+    setupAssistantResponse(response);
+  } else {
+    content = document.createElement("p");
+    content.textContent = text;
+    article.append(content);
+  }
   messages.append(article);
   return content;
 }
+
+function setupAssistantResponse(response) {
+  if (!response || response.dataset.controlsReady) return;
+  response.dataset.controlsReady = "true";
+  const article = response.closest("article");
+  const source = response.querySelector(".assistant-response-source");
+  const sourceJson = response.querySelector("[data-assistant-response-source]");
+  if (source && sourceJson) {
+    try {
+      const values = JSON.parse(sourceJson.textContent);
+      if (Array.isArray(values) && typeof values[0] === "string") source.textContent = values[0];
+    } catch {}
+  }
+  const renderedButtons = response.querySelectorAll("[data-view-action]");
+  response.addEventListener("click", async (event) => {
+    const viewButton = event.target.closest("[data-view-action]");
+    if (viewButton) {
+      const view = viewButton.dataset.viewAction;
+      response.dataset.view = view;
+      if (article) article.dataset.view = view;
+      source.hidden = view !== "raw";
+      for (const button of renderedButtons) {
+        button.setAttribute("aria-pressed", button.dataset.viewAction === view ? "true" : "false");
+      }
+      return;
+    }
+    const copyButton = event.target.closest("[data-copy-response]");
+    if (!copyButton) return;
+    const status = response.querySelector(".assistant-copy-status");
+    const text = source.textContent;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const temporary = document.createElement("textarea");
+        temporary.value = text;
+        temporary.setAttribute("readonly", "");
+        temporary.style.position = "fixed";
+        temporary.style.opacity = "0";
+        document.body.append(temporary);
+        temporary.select();
+        if (!document.execCommand("copy")) throw new Error("Copy failed");
+        temporary.remove();
+      }
+      status.textContent = gettext("Copied");
+    } catch {
+      status.textContent = gettext("Could not copy");
+    }
+  });
+}
+
+document.querySelectorAll(".assistant-response").forEach(setupAssistantResponse);
 
 function ensureAssistantActivity(output) {
   const article = output.parentElement;
@@ -793,7 +871,11 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          if (event.text) output.append(document.createTextNode(event.text));
+          if (event.text) {
+            output.append(document.createTextNode(event.text));
+            const source = output.closest("article")?.querySelector(".assistant-response-source");
+            if (source) source.textContent += event.text;
+          }
         }
       }
     }
