@@ -408,6 +408,47 @@ class ChatTests(TestCase):
         denied = other.get(f"/chat/{conversation.pk}/")
         self.assertEqual(denied.status_code, 404)
 
+    def test_saved_assistant_markdown_is_rendered_safely_without_changing_source(self):
+        from superharry.models import Conversation, Message
+
+        source = """# Release
+
+**Bold** and ~~old~~
+
+- [safe](https://example.com)
+- [blocked](javascript:alert(1))
+
+| Name | Value |
+| --- | --- |
+| A | 1 |
+
+<script>alert("raw")</script>
+
+```python
+print("ok")
+```"""
+        conversation = Conversation.objects.create(owner=self.user, title="Markdown")
+        prompt = conversation.messages.create(role=Message.Role.USER, content="Show formatting")
+        reply = conversation.messages.create(
+            role=Message.Role.ASSISTANT,
+            prompt=prompt,
+            content=source,
+            complete=True,
+        )
+
+        page = self.client.get(f"/chat/{conversation.pk}/")
+
+        self.assertContains(page, "<h1>Release</h1>", html=True)
+        self.assertContains(page, "<strong>Bold</strong>", html=True)
+        self.assertContains(page, "<del>old</del>", html=True)
+        self.assertContains(page, 'href="https://example.com"', html=False)
+        self.assertNotContains(page, 'href="javascript:')
+        self.assertContains(page, "<table>", html=False)
+        self.assertContains(page, "&lt;script&gt;", html=False)
+        self.assertContains(page, "<pre>", html=False)
+        reply.refresh_from_db()
+        self.assertEqual(reply.content, source)
+
     def test_conversation_delete_requires_owner_and_cascades(self):
         from superharry.models import Conversation, ConversationEvent, Message
         conversation = Conversation.objects.create(owner=self.user, title="Delete me")

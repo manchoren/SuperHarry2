@@ -4,6 +4,7 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 ## 1. Chat and administration
 
+- Assistant responses in web chat render safe Markdown progressively and after reload. Coverage keeps the exact assistant source unchanged, allows only inert HTML and safe links, supports both themes and narrow table scrolling, and leaves user messages, reasoning, activity, prompts and Telegram unchanged.
 - For the [Windows Qwen profile](architecture.md#model-gateway), verify a single resident model when switching Qwen 3.5 to Qwen 4 and back through Django, a 65,536-token window in the server and gateway catalog, and a provider timeout of at least 600 seconds. Check explicit selection and Auto limits independently. Exercise near-capacity recall without truncation directly and a streamed follow-up beyond 8K through Django. Record cache reuse independently of latency.
 
 - The installer-created recovery superuser can manage regular and delegated administrator accounts. Regular users cannot access privileged settings or another owner's data.
@@ -60,6 +61,30 @@ This document owns current acceptance scope and retained validation evidence. Us
 - Record live bot evidence for conversation context, reset, file delivery, and a tool approval through the web app. See the [Telegram conversations specification](telegram-conversations-design.md).
 
 ## Current evidence
+
+### Issue #327 Assistant Markdown
+
+Controlled Django and Chromium evidence passed for the implementation:
+
+```text
+$env:DJANGO_SETTINGS_MODULE='superharry.settings'
+$env:DJANGO_SECRET_KEY='synthetic-test-key'
+$env:DJANGO_DATABASE_PATH=':memory:'
+python -m django test tests.test_chat.ChatTests.test_saved_assistant_markdown_is_rendered_safely_without_changing_source tests.test_chat.ChatTests.test_chat_history_renders_persistent_sanitized_tool_details_for_owner
+Ran 2 tests in 1.326s
+OK
+
+$env:UI_BROWSER_PATH='C:\Users\Matias\AppData\Local\ms-playwright\chromium-1255\chrome-win64\chrome.exe'
+python -m tests.issue327_markdown_smoke
+EXIT=0
+
+docker compose build django
+Image issue-327-django Built
+
+docker run --rm -e DJANGO_SETTINGS_MODULE=superharry.settings -e DJANGO_SECRET_KEY=issue-327-docker-test -e DJANGO_DATABASE_PATH=:memory: issue-327-django python -m django test tests.test_chat.ChatTests.test_saved_assistant_markdown_is_rendered_safely_without_changing_source
+Ran 1 test in 0.589s
+OK
+```
 
 ### Issue #318 OCR
 

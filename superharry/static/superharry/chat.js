@@ -449,6 +449,136 @@ if (input && highlights && skillSuggestions) {
   updateHighlights();
 }
 
+function escapeMarkdownHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function safeMarkdownLink(url) {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (/^https?:$/i.test(parsed.protocol) || /^mailto:$/i.test(parsed.protocol)) {
+      return escapeMarkdownHtml(parsed.href);
+    }
+  } catch (_) {}
+  return null;
+}
+
+function renderMarkdownInline(source) {
+  let escaped = escapeMarkdownHtml(source);
+  const code = [];
+  escaped = escaped.replace(/`([^`]+)`/g, (_, value) => {
+    code.push(`<code>${value}</code>`);
+    return `\u0000CODE${code.length - 1}\u0000`;
+  });
+  escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+    const safe = safeMarkdownLink(url);
+    if (!safe) return escapeMarkdownHtml(label);
+    return `<a href="${safe}" rel="noopener noreferrer">${escapeMarkdownHtml(label)}</a>`;
+  });
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  escaped = escaped.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  escaped = escaped.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  escaped = escaped.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
+  code.forEach((value, index) => {
+    escaped = escaped.replace(`\u0000CODE${index}\u0000`, value);
+  });
+  return escaped;
+}
+
+function renderAssistantMarkdown(output, source) {
+  const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+  const blocks = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim();
+      index++;
+      const code = [];
+      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
+      if (index < lines.length) index++;
+      const className = language ? ` class="language-${escapeMarkdownHtml(language)}"` : "";
+      blocks.push(`<pre><code${className}>${escapeMarkdownHtml(code.join("\n"))}</code></pre>`);
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const level = heading[1].length;
+      blocks.push(`<h${level}>${renderMarkdownInline(heading[2])}</h${level}>`);
+      index++;
+      continue;
+    }
+    if (/^ {0,3}((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)) {
+      blocks.push("<hr>");
+      index++;
+      continue;
+    }
+    if (line.startsWith(">")) {
+      const quote = [];
+      while (index < lines.length && lines[index].startsWith(">")) {
+        quote.push(lines[index].replace(/^>\s?/, ""));
+        index++;
+      }
+      blocks.push(`<blockquote>${renderAssistantMarkdownString(quote.join("\n"))}</blockquote>`);
+      continue;
+    }
+    const item = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+    if (item) {
+      const ordered = /^\d+[.)]/.test(item[2]);
+      const tag = ordered ? "ol" : "ul";
+      const items = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+        if (!match) break;
+        let text = match[3];
+        const task = text.match(/^\[([ xX])\]\s*(.*)$/);
+        if (task) {
+          items.push(`<li class="task-list-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}> ${renderMarkdownInline(task[2])}</li>`);
+        } else {
+          items.push(`<li>${renderMarkdownInline(text)}</li>`);
+        }
+        index++;
+      }
+      blocks.push(`<${tag}>${items.join("")}</${tag}>`);
+      continue;
+    }
+    if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[index + 1])) {
+      const headers = line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+        rows.push(lines[index].trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim()));
+        index++;
+      }
+      blocks.push(`<div class="markdown-table-scroll"><table><thead><tr>${headers.map(cell => `<th>${renderMarkdownInline(cell)}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${renderMarkdownInline(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      continue;
+    }
+    if (!line.trim()) {
+      index++;
+      continue;
+    }
+    const paragraph = [line];
+    index++;
+    while (index < lines.length && lines[index].trim() &&
+      !/^#{1,6}\s|^```|^>|^(\s*)([-*+]|\d+[.)])\s/.test(lines[index])) {
+      paragraph.push(lines[index++]);
+    }
+    blocks.push(`<p>${renderMarkdownInline(paragraph.join(" "))}</p>`);
+  }
+  output.innerHTML = blocks.join("");
+  output.dataset.assistantSource = String(source || "");
+}
+
+function renderAssistantMarkdownString(source) {
+  const host = document.createElement("div");
+  renderAssistantMarkdown(host, source);
+  return host.innerHTML;
+}
+
 function appendMessage(role, text, state = null) {
   const article = document.createElement("article");
   article.className = `sh-message${role === "You" ? " sh-message-user" : ""}`;
@@ -457,23 +587,31 @@ function appendMessage(role, text, state = null) {
   header.className = "message-header";
   const label = document.createElement("strong");
   label.className = "sh-message-label";
-  const content = document.createElement("p");
   label.textContent = role === "You" ? gettext("You") : role === "Assistant" ? gettext("Assistant") : role;
-  content.textContent = text;
   header.append(label);
   if (role === "You") {
     const avatar = document.querySelector(".sidebar-footer .user-avatar");
     if (avatar) header.append(avatar.cloneNode(true));
+    const content = document.createElement("p");
+    content.textContent = text;
+    article.append(header, content);
+  } else {
+    const content = document.createElement("div");
+    content.className = "assistant-markdown";
+    content.dataset.assistantSource = text;
+    renderAssistantMarkdown(content, text);
+    article.append(header, content);
   }
-  article.append(header, content);
   messages.append(article);
-  return content;
+  return article.querySelector(role === "You" ? "p" : ".assistant-markdown");
 }
 
 function ensureAssistantActivity(output) {
   const article = output.parentElement;
   if (!article) return null;
-  if (output.hasChildNodes()) {
+  if (output.classList?.contains("assistant-markdown")) {
+    // The Markdown output stays in place while adjacent activity is inserted.
+  } else if (output.hasChildNodes()) {
     const paragraph = document.createElement("p");
     while (output.firstChild) paragraph.append(output.firstChild);
     article.insertBefore(paragraph, output);
@@ -702,6 +840,7 @@ function renderLiveActivity(activity, rows) {
 async function readReply(body, output) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
+  let markdownSource = output?.dataset.assistantSource || "";
   let answerArrived = false;
   const runningTools = new Map();
   let block = null;
@@ -793,7 +932,10 @@ async function readReply(body, output) {
           if (event.text.trim()) {
             answerArrived = true;
           }
-          if (event.text) output.append(document.createTextNode(event.text));
+          if (event.text) {
+            markdownSource += event.text;
+            renderAssistantMarkdown(output, markdownSource);
+          }
         }
       }
     }

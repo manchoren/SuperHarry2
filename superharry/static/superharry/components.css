@@ -288,6 +288,16 @@
 .sh-schedule-line { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; color: var(--sh-muted); font-size: .86rem; }
 .sh-transcript { display: grid; gap: 1rem; margin: 1.2rem 0; padding-top: 1.2rem; border-top: 1px solid var(--sh-line); }
 .sh-message { max-width: 300ch; padding: .15rem .65rem; overflow-wrap: anywhere; }
+.assistant-markdown { max-width: 100%; line-height: 1.55; }
+.assistant-markdown > :first-child { margin-top: 0; }
+.assistant-markdown > :last-child { margin-bottom: 0; }
+.assistant-markdown blockquote { margin-inline: 0; padding-left: .75rem; border-left: 3px solid var(--sh-line); color: var(--sh-muted); }
+.assistant-markdown pre { max-width: 100%; overflow-x: auto; padding: .75rem; border: 1px solid var(--sh-line); border-radius: .55rem; background: var(--sh-panel); }
+.assistant-markdown code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.assistant-markdown :not(pre) > code { padding: .08rem .25rem; border-radius: .25rem; background: var(--sh-panel); }
+.markdown-table-scroll { max-width: 100%; overflow-x: auto; }
+.assistant-markdown table { border-collapse: collapse; min-width: 32rem; }
+.assistant-markdown th, .assistant-markdown td { padding: .45rem .65rem; border: 1px solid var(--sh-line); text-align: left; }
 .sh-message-user { padding: .65rem .8rem; border-radius: var(--sh-radius); background: var(--sh-panel); }
 .sh .sh-message-label { margin-bottom: .15rem; color: var(--sh-muted); font-size: .8rem; font-weight: 650; }
 .sh-composer { padding: .65rem; border: 1px solid var(--sh-control-line); border-radius: .85rem; background: var(--sh-surface); }
