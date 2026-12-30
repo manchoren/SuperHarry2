@@ -82,6 +82,23 @@ try:
         clipboard_text = page.evaluate("navigator.clipboard.readText()")
         assert clipboard_text.replace("\r\n", "\n") == "print('hello <world>')\n  values = [1, 2]", repr(clipboard_text)
 
+        page.evaluate("""() => {
+          Object.defineProperty(navigator.clipboard, "writeText", {
+            configurable: true,
+            value: () => Promise.reject(new Error("clipboard denied")),
+          });
+          document.execCommand = () => false;
+          const copyButton = document.querySelector(".code-block-copy");
+          copyButton.click();
+          return true;
+        }""")
+        page.wait_for_timeout(100)
+        failed_copy = blocks.nth(0).get_by_role("button", name="Copy failed")
+        assert failed_copy.get_attribute("data-copied") == "false"
+        assert failed_copy.get_attribute("data-copy-failed") == "true"
+        assert blocks.nth(0).locator(".code-block-status").inner_text() == "Code could not be copied."
+        page.wait_for_timeout(1900)
+
         page.evaluate("document.documentElement.dataset.theme='light'")
         page.screenshot(path="docs/issue-328-code-blocks-light.png", full_page=True)
         page.evaluate("document.documentElement.dataset.theme='dark'")

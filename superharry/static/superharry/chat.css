@@ -67,6 +67,7 @@ pre { overflow-x: auto; }
 .code-block-copy:hover { background: var(--accent-soft); }
 .code-block-copy:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .code-block-copy[data-copied="true"] { color: var(--success, #137333); }
+.code-block-copy[data-copy-failed="true"] { color: var(--danger, #b42318); }
 .code-block pre { margin: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .75rem; color: var(--text); background: var(--code-bg, #f7f8fa); white-space: pre; tab-size: 2; }
 :root[data-theme="dark"] .code-block pre, :root[data-theme="dark"] .code-block { --code-bg: #151922; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .code-block pre, :root:not([data-theme]) .code-block { --code-bg: #151922; } }

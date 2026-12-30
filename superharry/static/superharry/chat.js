@@ -486,8 +486,10 @@ function highlightCode(codeElement, code, language) {
 }
 
 async function copyCode(code, button) {
+  let copied = false;
   try {
     await navigator.clipboard.writeText(code);
+    copied = true;
   } catch (_) {
     const textarea = document.createElement("textarea");
     textarea.value = code;
@@ -495,13 +497,32 @@ async function copyCode(code, button) {
     textarea.style.position = "fixed";
     textarea.style.opacity = "0";
     document.body.append(textarea);
-    textarea.select();
-    document.execCommand("copy");
-    textarea.remove();
+    try {
+      textarea.select();
+      copied = typeof document.execCommand === "function"
+        && document.execCommand("copy") === true;
+    } finally {
+      textarea.remove();
+    }
   }
+  const status = button.closest(".code-block").querySelector(".code-block-status");
+  if (!copied) {
+    button.dataset.copied = "false";
+    button.dataset.copyFailed = "true";
+    button.textContent = gettext("Copy failed");
+    button.setAttribute("aria-label", gettext("Copy failed"));
+    if (status) status.textContent = gettext("Code could not be copied.");
+    window.setTimeout(() => {
+      button.dataset.copyFailed = "false";
+      button.textContent = gettext("Copy code");
+      button.setAttribute("aria-label", gettext("Copy code"));
+      if (status) status.textContent = "";
+    }, 1800);
+    return;
+  }
+  button.dataset.copyFailed = "false";
   button.dataset.copied = "true";
   button.textContent = gettext("Copied");
-  const status = button.closest(".code-block").querySelector(".code-block-status");
   if (status) status.textContent = gettext("Code copied.");
   window.setTimeout(() => {
     button.dataset.copied = "false";
