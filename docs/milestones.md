@@ -65,6 +65,34 @@ This document owns current acceptance scope and retained validation evidence. Us
 
 The Django history seam verifies independent Rendered / Raw Markdown controls and the exact Unicode, HTML and whitespace source available to Copy response. The Chromium smoke `python tests/ui_assistant_response_view_smoke.py` verifies two responses toggle independently, raw source remains exact, and clipboard confirmation reports success. Windows browser evidence normalizes returned clipboard line endings to CRLF, while the source passed to the clipboard retains its original whitespace.
 
+### Issue #334 integrated assistant response formatting
+
+The integrated lifecycle has open draft component PR heads, but approved and integrated heads must be combined into one deterministic browser-test revision before acceptance:
+
+- #327: PR [#337](https://github.com/manchoren/SuperHarry2/pull/337)
+- #328: PR [#340](https://github.com/manchoren/SuperHarry2/pull/340)
+- #329: PR [#335](https://github.com/manchoren/SuperHarry2/pull/335)
+- #330: PR [#342](https://github.com/manchoren/SuperHarry2/pull/342)
+- #331: PR [#336](https://github.com/manchoren/SuperHarry2/pull/336)
+- #332: PR [#339](https://github.com/manchoren/SuperHarry2/pull/339)
+- #333: PR [#341](https://github.com/manchoren/SuperHarry2/pull/341)
+
+No approved or integrated component head was present at the `8ebd801218ce70a295e81f5578ddc621ff3009c3` evidence revision. This classification is independent of whether a component PR is open, draft, approved, or merged; integrated browser acceptance requires the selected component heads to be present in the tested main revision.
+
+The focused Django stream and interruption seams passed at revision `8ebd801218ce70a295e81f5578ddc621ff3009c3`:
+
+```text
+python -m django test tests.test_chat_turns.CoordinatedTurnTests.test_turn_streams_events_in_order_and_persists_completion tests.test_chat_turns.CoordinatedTurnTests.test_early_close_preserves_partial_reply_and_releases_submission
+```
+
+Result: 2 tests passed in `0.044s`.
+
+Environment status:
+
+- Docker Desktop Engine `29.9.3`: compose smoke setup is blocked before acceptance because `/run/secrets/workspace_worker_token` resolves to a directory (`IsADirectoryError: [Errno 21]`).
+- Deployment and live-provider boundaries remain unresolved.
+- The broad Django chat/turn suite does not pass on this host/revision and is not formatting acceptance evidence.
+
 ### Issue #318 OCR
 
 On Docker Desktop, the latest real disposable-image rerun passed `scripts/ocr_docker_smoke.py` with exact command:
