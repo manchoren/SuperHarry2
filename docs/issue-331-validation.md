@@ -8,7 +8,8 @@ Issue #331 adds local, safe Mermaid rendering to web chat assistant responses.
 - Mermaid uses the bundled local `mermaid.min.js` asset. Supported diagram syntax comes from that pinned bundle.
 - Mermaid uses strict rendering and theme-aware initialization. Click actions and executable or external resource syntax are rejected or stripped.
 - Diagram source length, line count and statement complexity are bounded. Failure and oversized cases preserve the Mermaid source and show a subtle error.
-- Chromium smoke coverage exercises a representative flowchart, an incomplete sequence diagram, unsafe input, an oversized block and theme refresh.
+- Chromium smoke coverage exercises representative flowchart, sequence, class, state, ER, Gantt, pie and Git graph diagrams.
+- Smoke coverage also exercises an incomplete sequence fence, unsafe input, an oversized block, theme refresh, page reload, and Mermaid source split across an interleaved tool activity event.
 
 ## Commands
 

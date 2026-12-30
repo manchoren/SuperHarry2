@@ -903,7 +903,6 @@ async function readReply(body, output) {
           return "complete";
         }
         if (event.activity) {
-          answerSource = "";
           const row = event.activity;
           const isTool = row.kind === "tool";
           const previous = isTool && row.state !== "running" && runningTools.get(row.label);
